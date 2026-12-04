@@ -39,6 +39,7 @@ public sealed unsafe class TrackDecoder : IDisposable
     private bool _flushSent;
     private bool _finished;
     private int _lossyErrors;
+    private int _pendingDamaged;
 
     private TrackDecoder(string path, AVFormatContext* format, AVCodecContext* codec, int streamIndex)
     {
@@ -48,6 +49,15 @@ public sealed unsafe class TrackDecoder : IDisposable
         _streamIndex = streamIndex;
         _packet = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
+        if (_packet == null || _frame == null)
+        {
+            // Free only what this constructor allocated; Open still owns format and codec.
+            var packet = _packet;
+            var frame = _frame;
+            ffmpeg.av_packet_free(&packet);
+            ffmpeg.av_frame_free(&frame);
+            throw new OutOfMemoryException($"FFmpeg could not allocate decoding buffers for '{path}'.");
+        }
 
         var stream = format->streams[streamIndex];
         var par = stream->codecpar;
@@ -89,6 +99,12 @@ public sealed unsafe class TrackDecoder : IDisposable
 
     /// <summary>Frames (samples per channel) decoded so far, after gapless trimming.</summary>
     public long DecodedFrames { get; private set; }
+
+    /// <summary>
+    /// Damaged frames of a lossy file that the decoder skipped (tolerated up to a small limit).
+    /// Errors after the last good frame (a cut-off final frame) are not counted.
+    /// </summary>
+    public int DamagedFrames { get; private set; }
 
     /// <summary>True once a packet carried skip-samples side data (LAME/Xing gapless info).</summary>
     public bool SawSkipSamples { get; private set; }
@@ -236,6 +252,8 @@ public sealed unsafe class TrackDecoder : IDisposable
                 }
 
                 DecodedFrames += _frame->nb_samples;
+                DamagedFrames += _pendingDamaged;
+                _pendingDamaged = 0;
                 return true;
             }
 
@@ -310,6 +328,7 @@ public sealed unsafe class TrackDecoder : IDisposable
     {
         if (_lossy && error == ffmpeg.AVERROR_INVALIDDATA && ++_lossyErrors <= MaxTolerableLossyErrors)
         {
+            _pendingDamaged++;
             return;
         }
 

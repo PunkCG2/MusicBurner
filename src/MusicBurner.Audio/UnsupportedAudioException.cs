@@ -11,6 +11,9 @@ public enum UnsupportedAudioReason
 
     /// <summary>The file is damaged or truncated.</summary>
     Corrupt,
+
+    /// <summary>The file no longer matches the project (its length changed since import).</summary>
+    Changed,
 }
 
 /// <summary>

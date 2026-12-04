@@ -9,7 +9,10 @@ namespace MusicBurner.Audio;
 /// <param name="Codec">FFmpeg codec name ("mp3", "flac", "pcm_s16le", "wmav2", ...).</param>
 /// <param name="HasGaplessInfo">False for lossy files without encoder delay/padding information
 /// (MP3 without a LAME/Xing header, WMA): they are accepted as decoded.</param>
-public sealed record AudioInfo(long Frames44k, int SampleRate, int Bits, int Channels, string Codec, bool HasGaplessInfo);
+/// <param name="DamagedFrames">Damaged frames of a lossy file that were skipped (the file is still
+/// usable, but the UI should warn). Always 0 for lossless files, which are rejected instead.</param>
+public sealed record AudioInfo(long Frames44k, int SampleRate, int Bits, int Channels, string Codec, bool HasGaplessInfo,
+                               int DamagedFrames = 0);
 
 /// <summary>Reads the format and exact decoded length of a source file (spec §8).</summary>
 public static class AudioProbe
@@ -37,7 +40,8 @@ public static class AudioProbe
             decoder.BitsPerSample,
             decoder.Channels,
             decoder.Codec,
-            decoder.HasGaplessInfo);
+            decoder.HasGaplessInfo,
+            decoder.DamagedFrames);
     }
 
     /// <summary>Length in 44.1 kHz frames of <paramref name="frames"/> at <paramref name="sampleRate"/> (rounded).</summary>

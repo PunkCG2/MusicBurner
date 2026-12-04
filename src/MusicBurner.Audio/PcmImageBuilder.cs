@@ -119,25 +119,61 @@ public static class PcmImageBuilder
 
     private static void CheckFreeSpace(string tempDir, long bytes)
     {
-        long available;
+        if (AvailableBytes(tempDir) is { } available && available < bytes)
+        {
+            throw new InsufficientDiskSpaceException(tempDir, bytes, available);
+        }
+    }
+
+    /// <summary>
+    /// Free bytes on the volume that holds <paramref name="directory"/>: the mounted volume whose
+    /// root is the longest prefix of the full path (so folder mount points and Linux mounts count),
+    /// falling back to the path root. Null when unknown (network share, ...): the writes will then
+    /// report a full disk.
+    /// </summary>
+    internal static long? AvailableBytes(string directory)
+    {
         try
         {
-            var root = Path.GetPathRoot(Path.GetFullPath(tempDir));
-            if (string.IsNullOrEmpty(root))
+            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            DriveInfo? best = null;
+            var bestLength = -1;
+            foreach (var drive in DriveInfo.GetDrives())
             {
-                return;
+                string root;
+                try
+                {
+                    if (!drive.IsReady)
+                    {
+                        continue;
+                    }
+
+                    root = Path.TrimEndingDirectorySeparator(drive.RootDirectory.FullName) + Path.DirectorySeparatorChar;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (root.Length > bestLength && full.StartsWith(root, comparison))
+                {
+                    best = drive;
+                    bestLength = root.Length;
+                }
             }
 
-            available = new DriveInfo(root).AvailableFreeSpace;
+            if (best is not null)
+            {
+                return best.AvailableFreeSpace;
+            }
+
+            var pathRoot = Path.GetPathRoot(full);
+            return string.IsNullOrEmpty(pathRoot) ? null : new DriveInfo(pathRoot).AvailableFreeSpace;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
-            return; // Unknown (network share, ...): let the writes report a full disk.
-        }
-
-        if (available < bytes)
-        {
-            throw new InsufficientDiskSpaceException(tempDir, bytes, available);
+            return null;
         }
     }
 
@@ -280,6 +316,7 @@ public static class PcmImageBuilder
                 if (!g.BitExact)
                 {
                     converter ??= new FloatConverter(decoder);
+                    converter.CurrentPath = track.SourcePath;
                 }
 
                 while (decoder.ReadFrame())
@@ -298,6 +335,8 @@ public static class PcmImageBuilder
                         progress.Advance(produced);
                     }
                 }
+
+                CheckTrackLength(track, decoder, g.BitExact);
             }
 
             if (converter is not null)
@@ -313,13 +352,29 @@ public static class PcmImageBuilder
             converter?.Dispose();
         }
 
-        // Frames short of the group's length stay zero; a large difference means the files changed.
-        if (Math.Abs(sink.Produced - total) > LengthTolerance)
+        // Every track matched its SourceFrames; the resampler output can still differ by a few frames
+        // (filter delay). Missing frames at the very end stay zero, extra ones are dropped.
+        if (Math.Abs(sink.Produced - total) > (g.BitExact ? 0 : LengthTolerance))
         {
             var path = p.Tracks[g.First].SourcePath;
-            throw new UnsupportedAudioException(path, UnsupportedAudioReason.Corrupt,
-                $"The audio of tracks {g.First + 1}–{g.First + g.Count} decodes to {sink.Produced} frames " +
+            throw new UnsupportedAudioException(path, UnsupportedAudioReason.Changed,
+                $"The audio of tracks {g.First + 1}–{g.First + g.Count} produces {sink.Produced} frames " +
                 $"but the project expects {total}; re-add the files.");
+        }
+    }
+
+    /// <summary>
+    /// A track must still decode to the length measured at import: exactly on the bit-exact path,
+    /// within one sector when resampled. Otherwise the file changed and the layout is wrong.
+    /// </summary>
+    private static void CheckTrackLength(TrackItem track, TrackDecoder decoder, bool bitExact)
+    {
+        var actual = AudioProbe.To44k(decoder.DecodedFrames, decoder.SampleRate);
+        if (Math.Abs(actual - track.SourceFrames) > (bitExact ? 0 : LengthTolerance))
+        {
+            throw new UnsupportedAudioException(track.SourcePath, UnsupportedAudioReason.Changed,
+                $"'{track.SourcePath}' changed since import: it decodes to {actual} frames " +
+                $"but the project expects {track.SourceFrames}; re-add the file.");
         }
     }
 

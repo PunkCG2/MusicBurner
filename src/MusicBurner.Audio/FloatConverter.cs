@@ -23,6 +23,7 @@ internal sealed unsafe class FloatConverter : IDisposable
 
     public FloatConverter(TrackDecoder decoder)
     {
+        CurrentPath = decoder.SourcePath;
         var format = decoder.Format;
         _outChannels = format.Channels == 1 ? 1 : 2;
 
@@ -50,6 +51,13 @@ internal sealed unsafe class FloatConverter : IDisposable
             _swr = swr;
             Check(ffmpeg.av_opt_set_int(swr, "filter_size", FilterSize, 0), decoder.SourcePath);
             Check(ffmpeg.av_opt_set_int(swr, "phase_shift", PhaseShift, 0), decoder.SourcePath);
+
+            // swresample would pick s16 internally for s16 input, resampling in integer arithmetic.
+            // Force float (double only for double sources) so every path resamples in float.
+            var internalFormat = format.SampleFormat is AVSampleFormat.AV_SAMPLE_FMT_DBL or AVSampleFormat.AV_SAMPLE_FMT_DBLP
+                ? AVSampleFormat.AV_SAMPLE_FMT_DBLP
+                : AVSampleFormat.AV_SAMPLE_FMT_FLTP;
+            Check(ffmpeg.av_opt_set_sample_fmt(swr, "internal_sample_fmt", internalFormat, 0), decoder.SourcePath);
             Check(ffmpeg.swr_init(swr), decoder.SourcePath);
         }
         catch
@@ -63,6 +71,9 @@ internal sealed unsafe class FloatConverter : IDisposable
             ffmpeg.av_channel_layout_uninit(&outLayout);
         }
     }
+
+    /// <summary>Source file being converted, named in error messages (a converter can span several tracks).</summary>
+    public string CurrentPath { get; set; }
 
     /// <summary>Interleaved stereo output of the last <see cref="Convert"/> or <see cref="Flush"/> call.</summary>
     public ReadOnlySpan<float> Output => (_outChannels == 1 ? _stereo : _raw).AsSpan(0, _count * 2);
@@ -90,7 +101,7 @@ internal sealed unsafe class FloatConverter : IDisposable
 
         if (produced < 0)
         {
-            throw new InvalidOperationException($"Resampling failed ({TrackDecoder.ErrorText(produced)}).");
+            throw TrackDecoder.Unsupported(CurrentPath, UnsupportedAudioReason.Format, "could not be resampled", produced);
         }
 
         if (_outChannels == 1)
@@ -124,7 +135,7 @@ internal sealed unsafe class FloatConverter : IDisposable
     {
         if (result < 0)
         {
-            throw new InvalidOperationException($"Cannot set up the resampler for '{path}' ({TrackDecoder.ErrorText(result)}).");
+            throw TrackDecoder.Unsupported(path, UnsupportedAudioReason.Format, "cannot be converted by the resampler", result);
         }
     }
 }

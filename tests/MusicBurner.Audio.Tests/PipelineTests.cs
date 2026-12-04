@@ -377,6 +377,93 @@ public sealed class PipelineTests : IDisposable
         PcmImageBuilder.RequiredBytes(l).Should().Be(1150L * 588 * 4);
     }
 
+    [SkippableFact]
+    public void Build_S16_48k_ResampledToFullLength()
+    {
+        RequireFfmpeg();
+        const int frames = 2 * 48000;
+        var samples = new short[frames * 2];
+        for (var i = 0; i < frames; i++)
+        {
+            samples[2 * i] = samples[2 * i + 1] = (short)Math.Round(0.5 * 32767 * Math.Sin(2 * Math.PI * 1000 * i / 48000.0));
+        }
+
+        var p = Project(WriteWav("s16_48k.wav", 2, samples, rate: 48000));
+        p.Tracks[0].SourceFrames.Should().Be(88200);
+        var l = DiscLayoutBuilder.Build(p);
+
+        using var image = Build(p, l);
+        var bytes = ReadAll(image);
+
+        var offset = (int)l.Tracks[0].AudioFrameOffset;
+        var peak = Enumerable.Range(offset + 1000, 80000)
+            .Max(n => Math.Abs((int)BinaryPrimitives.ReadInt16LittleEndian(bytes.AsSpan(n * 4))));
+        peak.Should().BeInRange(16300, 16420, "a 0.5 full-scale sine keeps its level through the float resampler");
+        LastFramesAreSound(bytes, offset + 88200).Should().BeTrue("the resampler output fills the whole track");
+    }
+
+    [SkippableFact]
+    public void Build_Flac24_96k_FillsTheWholeTrack()
+    {
+        var p = Project(Fixture("flac24_96k.flac"));
+        var l = DiscLayoutBuilder.Build(p);
+
+        using var image = Build(p, l);
+        var bytes = ReadAll(image);
+
+        LastFramesAreSound(bytes, (int)(l.Tracks[0].AudioFrameOffset + p.Tracks[0].SourceFrames)).Should().BeTrue();
+    }
+
+    [SkippableFact]
+    public void Build_BitExactTrackLengthChanged_Throws()
+    {
+        RequireFfmpeg();
+        var p = Project(WriteWav("x.wav", 2, Sine(0.5, 5)));
+        p.Tracks[0].SourceFrames -= 1;
+        var l = DiscLayoutBuilder.Build(p);
+
+        var act = () => Build(p, l);
+
+        act.Should().Throw<UnsupportedAudioException>().Which.Reason.Should().Be(UnsupportedAudioReason.Changed);
+        Directory.GetFiles(_temp, "*.mbimg").Should().BeEmpty();
+    }
+
+    [SkippableFact]
+    public void Build_ResampledTrackLengthChanged_Throws()
+    {
+        var p = Project(Fixture("flac24_96k.flac"));
+        p.Tracks[0].SourceFrames += 2 * Fps;
+        var l = DiscLayoutBuilder.Build(p);
+
+        var act = () => Build(p, l);
+
+        act.Should().Throw<UnsupportedAudioException>().Which.Reason.Should().Be(UnsupportedAudioReason.Changed);
+    }
+
+    [SkippableFact]
+    public void Probe_CleanFiles_HaveNoDamagedFrames()
+    {
+        AudioProbe.Probe(Fixture("mp3_lame.mp3")).DamagedFrames.Should().Be(0);
+        AudioProbe.Probe(Fixture("wma.wma")).DamagedFrames.Should().Be(0);
+    }
+
+    [SkippableFact]
+    public void Probe_Mp3WithDamagedFrame_AcceptedAndCounted()
+    {
+        var bytes = File.ReadAllBytes(Fixture("mp3_lame.mp3"));
+        var path = Path.Combine(_temp, "damaged.mp3");
+        DamageMp3Frame(bytes, frameIndex: 40);
+        File.WriteAllBytes(path, bytes);
+
+        var info = AudioProbe.Probe(path);
+
+        info.DamagedFrames.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public void AvailableBytes_TempFolder_IsKnownAndPositive() =>
+        PcmImageBuilder.AvailableBytes(_temp).Should().BePositive();
+
     // ------------------------------------------------------------------ Dither (no FFmpeg)
 
     [Fact]
@@ -445,6 +532,37 @@ public sealed class PipelineTests : IDisposable
         return bytes;
     }
 
+    /// <summary>True if each of the 4 frames before <paramref name="endFrame"/> has a non-zero sample.</summary>
+    private static bool LastFramesAreSound(byte[] bytes, int endFrame) =>
+        Enumerable.Range(endFrame - 4, 4).All(n => BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(n * 4)) != 0);
+
+    /// <summary>
+    /// Walks the MPEG-1 Layer III frames from the start of the file and fills the side info of
+    /// frame number <paramref name="frameIndex"/> with 0xFF (big_values out of range).
+    /// </summary>
+    private static void DamageMp3Frame(byte[] bytes, int frameIndex)
+    {
+        int[] bitrates = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+        int[] rates = [44100, 48000, 32000];
+        var i = 0;
+        for (var n = 0; n <= frameIndex; n++)
+        {
+            if (bytes[i] != 0xFF || (bytes[i + 1] & 0xFE) != 0xFA)
+            {
+                throw new InvalidDataException($"No MPEG-1 Layer III frame at {i}.");
+            }
+
+            if (n == frameIndex)
+            {
+                bytes.AsSpan(i + 4, 32).Fill(0xFF);
+                return;
+            }
+
+            var b2 = bytes[i + 2];
+            i += 144000 * bitrates[b2 >> 4] / rates[(b2 >> 2) & 3] + ((b2 >> 1) & 1);
+        }
+    }
+
     private static float[] ToFloat(ReadOnlySpan<byte> s16)
     {
         var result = new float[s16.Length / 2];
@@ -469,7 +587,7 @@ public sealed class PipelineTests : IDisposable
         return samples;
     }
 
-    private string WriteWav(string name, int channels, short[] interleaved)
+    private string WriteWav(string name, int channels, short[] interleaved, int rate = 44100)
     {
         var path = Path.Combine(_temp, name);
         var data = interleaved.Length * 2;
@@ -481,8 +599,8 @@ public sealed class PipelineTests : IDisposable
         BinaryPrimitives.WriteInt32LittleEndian(s[16..], 16);
         BinaryPrimitives.WriteInt16LittleEndian(s[20..], 1);
         BinaryPrimitives.WriteInt16LittleEndian(s[22..], (short)channels);
-        BinaryPrimitives.WriteInt32LittleEndian(s[24..], 44100);
-        BinaryPrimitives.WriteInt32LittleEndian(s[28..], 44100 * 2 * channels);
+        BinaryPrimitives.WriteInt32LittleEndian(s[24..], rate);
+        BinaryPrimitives.WriteInt32LittleEndian(s[28..], rate * 2 * channels);
         BinaryPrimitives.WriteInt16LittleEndian(s[32..], (short)(2 * channels));
         BinaryPrimitives.WriteInt16LittleEndian(s[34..], 16);
         "data"u8.CopyTo(s[36..]);
