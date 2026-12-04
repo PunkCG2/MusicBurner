@@ -98,7 +98,16 @@ public static class Composition
         if (!OperatingSystem.IsWindows()) return new NoDriveWatcher();
         try
         {
-            return new MusicBurner.Platform.Windows.ImapiDriveWatcher();
+            // Created from an MTA pool thread: constructing it on the STA UI thread deadlocks (observed: the
+            // constructor never returns when called from Avalonia's STA main thread).
+            var created = Task.Run(() => new MusicBurner.Platform.Windows.ImapiDriveWatcher());
+            if (!created.Wait(TimeSpan.FromSeconds(30)))
+            {
+                System.Diagnostics.Trace.TraceError("IMAPI2 drive watcher did not start within 30 s.");
+                return new NoDriveWatcher();
+            }
+
+            return created.Result;
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
