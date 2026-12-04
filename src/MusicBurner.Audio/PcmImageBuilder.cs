@@ -126,50 +126,21 @@ public static class PcmImageBuilder
     }
 
     /// <summary>
-    /// Free bytes on the volume that holds <paramref name="directory"/>: the mounted volume whose
-    /// root is the longest prefix of the full path (so folder mount points and Linux mounts count),
-    /// falling back to the path root. Null when unknown (network share, ...): the writes will then
-    /// report a full disk.
+    /// Free bytes on the drive of <paramref name="directory"/>'s path root (drive letter on Windows,
+    /// "/" on Unix). Null for UNC paths or when unknown: the writes will then report a full disk.
+    /// Folder mount points are not resolved.
     /// </summary>
     internal static long? AvailableBytes(string directory)
     {
         try
         {
-            var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory)) + Path.DirectorySeparatorChar;
-            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            DriveInfo? best = null;
-            var bestLength = -1;
-            foreach (var drive in DriveInfo.GetDrives())
+            var root = Path.GetPathRoot(Path.GetFullPath(directory));
+            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal) || root.StartsWith("//", StringComparison.Ordinal))
             {
-                string root;
-                try
-                {
-                    if (!drive.IsReady)
-                    {
-                        continue;
-                    }
-
-                    root = Path.TrimEndingDirectorySeparator(drive.RootDirectory.FullName) + Path.DirectorySeparatorChar;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (root.Length > bestLength && full.StartsWith(root, comparison))
-                {
-                    best = drive;
-                    bestLength = root.Length;
-                }
+                return null;
             }
 
-            if (best is not null)
-            {
-                return best.AvailableFreeSpace;
-            }
-
-            var pathRoot = Path.GetPathRoot(full);
-            return string.IsNullOrEmpty(pathRoot) ? null : new DriveInfo(pathRoot).AvailableFreeSpace;
+            return new DriveInfo(root).AvailableFreeSpace;
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {
@@ -336,7 +307,7 @@ public static class PcmImageBuilder
                     }
                 }
 
-                CheckTrackLength(track, decoder, g.BitExact);
+                CheckTrackLength(track, decoder, resampled: g.Format.SampleRate != AudioProbe.CdSampleRate);
             }
 
             if (converter is not null)
@@ -354,7 +325,7 @@ public static class PcmImageBuilder
 
         // Every track matched its SourceFrames; the resampler output can still differ by a few frames
         // (filter delay). Missing frames at the very end stay zero, extra ones are dropped.
-        if (Math.Abs(sink.Produced - total) > (g.BitExact ? 0 : LengthTolerance))
+        if (Math.Abs(sink.Produced - total) > (g.Format.SampleRate != AudioProbe.CdSampleRate ? LengthTolerance : 0))
         {
             var path = p.Tracks[g.First].SourcePath;
             throw new UnsupportedAudioException(path, UnsupportedAudioReason.Changed,
@@ -364,13 +335,13 @@ public static class PcmImageBuilder
     }
 
     /// <summary>
-    /// A track must still decode to the length measured at import: exactly on the bit-exact path,
-    /// within one sector when resampled. Otherwise the file changed and the layout is wrong.
+    /// A track must still decode to the length measured at import: exactly for 44.1 kHz sources,
+    /// within one sector when resampled from another rate. Otherwise the file changed and the layout is wrong.
     /// </summary>
-    private static void CheckTrackLength(TrackItem track, TrackDecoder decoder, bool bitExact)
+    private static void CheckTrackLength(TrackItem track, TrackDecoder decoder, bool resampled)
     {
         var actual = AudioProbe.To44k(decoder.DecodedFrames, decoder.SampleRate);
-        if (Math.Abs(actual - track.SourceFrames) > (bitExact ? 0 : LengthTolerance))
+        if (Math.Abs(actual - track.SourceFrames) > (resampled ? LengthTolerance : 0))
         {
             throw new UnsupportedAudioException(track.SourcePath, UnsupportedAudioReason.Changed,
                 $"'{track.SourcePath}' changed since import: it decodes to {actual} frames " +

@@ -429,6 +429,20 @@ public sealed class PipelineTests : IDisposable
     }
 
     [SkippableFact]
+    public void Build_ProcessedButNotResampledLengthChanged_ThrowsOnOneFrame()
+    {
+        RequireFfmpeg();
+        var p = Project(WriteWav("x.wav", 2, Sine(0.5, 5)));
+        p.Tracks[0].SourceFrames += 1;
+        var l = DiscLayoutBuilder.Build(p);
+
+        // Album gain sends the 44.1 kHz source through the float path, without resampling.
+        var act = () => Build(p, l, ReplayGainMode.Album);
+
+        act.Should().Throw<UnsupportedAudioException>().Which.Reason.Should().Be(UnsupportedAudioReason.Changed);
+    }
+
+    [SkippableFact]
     public void Build_ResampledTrackLengthChanged_Throws()
     {
         var p = Project(Fixture("flac24_96k.flac"));
