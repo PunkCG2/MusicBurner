@@ -1,0 +1,416 @@
+using System.Buffers.Binary;
+using MusicBurner.Core.Audio;
+using MusicBurner.Core.CdText;
+using MusicBurner.Core.Layout;
+using MusicBurner.Optical.Burn;
+using MusicBurner.Optical.Mmc;
+
+namespace MusicBurner.Optical.Tests;
+
+/// <summary>Deterministic PCM image: every byte is a function of its absolute position.</summary>
+internal sealed class PatternPcmImage(long totalFrames) : IPcmImage
+{
+    public long TotalFrames { get; } = totalFrames;
+
+    public static byte ByteAt(long pos) => (byte)((pos * 31 + (pos >> 11)) & 0xFF);
+
+    public int Read(long frameOffset, Span<byte> dest)
+    {
+        var frames = Math.Clamp(TotalFrames - frameOffset, 0, dest.Length / 4);
+        var n = (int)frames * 4;
+        var start = frameOffset * 4;
+        for (var i = 0; i < n; i++)
+        {
+            dest[i] = ByteAt(start + i);
+        }
+
+        return n;
+    }
+}
+
+/// <summary>Synchronous progress sink (Progress&lt;T&gt; would post asynchronously).</summary>
+internal sealed class ListProgress : IProgress<BurnProgress>
+{
+    public List<BurnProgress> Items { get; } = [];
+
+    public void Report(BurnProgress value) => Items.Add(value);
+}
+
+public class SaoBurnerTests
+{
+    private const long LeadOut = 700;
+    private static readonly CdTextBlock Text = new(0x09, new byte[18 * 4]);
+
+    // Three distinct 96-byte lead-in sectors so cycling is observable.
+    private static byte[] LeadInStub(CdTextBlock _)
+    {
+        var r = new byte[3 * 96];
+        for (var i = 0; i < r.Length; i++)
+        {
+            r[i] = (byte)(i / 96 + 1);
+        }
+
+        return r;
+    }
+
+    private static DiscLayout Layout() => new(
+    [
+        new TrackLayout(1, -150, 0, 400, 150 * 588, null),
+        new TrackLayout(2, 400, 400, LeadOut, 550 * 588, null),
+    ], LeadOut, null);
+
+    private static PatternPcmImage Image() => new((LeadOut + 150) * 588);
+
+    private static SaoBurner Burner() => new(LeadInStub) { Delay = _ => { } };
+
+    private static FakeTransport Burn(FakeTransport t, BurnOptions? o = null, CdTextBlock? text = null,
+                                      ListProgress? p = null, CancellationToken ct = default)
+    {
+        Burner().Burn(t, Layout(), Image(), text, o ?? new BurnOptions(24, false, true), p ?? new ListProgress(), ct);
+        return t;
+    }
+
+    private static int WriteLba(FakeCall c) => BinaryPrimitives.ReadInt32BigEndian(c.Cdb.AsSpan(2));
+
+    private static int WriteSectors(FakeCall c) => BinaryPrimitives.ReadUInt16BigEndian(c.Cdb.AsSpan(7));
+
+    [Fact]
+    public void Burn_SendsCommandsInOrder()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), text: Text);
+
+        // READ BUFFER CAPACITY (5Ch) is pacing only; consecutive WRITEs collapse to one.
+        var seq = new List<byte>();
+        foreach (var op in t.Opcodes.Where(o => o != 0x5C))
+        {
+            if (seq.Count == 0 || seq[^1] != op || op != 0x2A)
+            {
+                seq.Add(op);
+            }
+        }
+
+        // Deviations from the brief's list (see task-5 report): SEND OPC INFORMATION (54h) is attempted after
+        // SET CD SPEED (spec §9.3, tolerated if unsupported), and MODE SENSE (5Ah) precedes MODE SELECT because
+        // SPC-4 requires the page length sent in MODE SELECT to equal the one the drive reports.
+        seq.Should().Equal(0x00, 0x51, 0x43, 0xBB, 0x54, 0x5A, 0x55, 0x5D, 0x1E, 0x2A, 0x35, 0x1E);
+
+        var prevents = t.CallsOf(0x1E);
+        prevents[0].Cdb[4].Should().Be(1);
+        prevents[1].Cdb[4].Should().Be(0);
+
+        var writes = t.CallsOf(0x2A);
+        WriteLba(writes[0]).Should().Be((int)SyntheticDrive.LeadInLba);
+        writes.Should().Contain(w => WriteLba(w) == -150);
+        writes.Should().Contain(w => WriteLba(w) == 0);
+        t.Calls.IndexOf(prevents[0]).Should().BeLessThan(t.Calls.IndexOf(writes[0]));
+        t.Calls.IndexOf(prevents[1]).Should().BeGreaterThan(t.Calls.IndexOf(t.CallsOf(0x35).Single()));
+
+        t.Events[0].Should().Be("acquire");
+        t.Events[^1].Should().Be("release");
+    }
+
+    [Fact]
+    public void Burn_SetCdSpeed_ConvertsXToKbps()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr());
+
+        t.CallsOf(0xBB).Single().Cdb.Should().Equal(Cdb.SetCdSpeed(0xFFFF, 4234));
+    }
+
+    [Theory]
+    [InlineData(false, false, 0x02)]
+    [InlineData(true, false, 0x12)]
+    [InlineData(false, true, 0x42)]
+    [InlineData(true, true, 0x52)]
+    public void Burn_ModeSelectPage05_SaoTestWriteBufe(bool testWrite, bool bufe, byte expected)
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        Burn(t, new BurnOptions(24, testWrite, bufe));
+
+        // MMC-6 §7.5.4 Write Parameters page: byte 2 = BUFE(6) LS_V(5) TestWrite(4) WriteType(0–3), 02h = SAO.
+        var data = t.CallsOf(0x55).Single().DataOut;
+        var page = data.AsSpan(8);
+        page[0].Should().Be(0x05, "PS must be zero in MODE SELECT");
+        page[1].Should().Be(0x32, "the page length reported by MODE SENSE is preserved");
+        page[2].Should().Be(expected);
+        page[3].Should().Be(0x00, "no multi-session, no FP, no copy, audio track mode 0");
+        page[4].Should().Be(0x00, "data block type 0 (raw 2352)");
+        page[8].Should().Be(0x00, "session format CD-DA/CD-ROM");
+    }
+
+    [Fact]
+    public void Burn_LeadInCyclesCdTextToFillLeadIn()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), text: Text);
+        var leadIn = LeadInStub(Text);
+        var leadInSectors = leadIn.Length / 96;
+
+        var writes = t.CallsOf(0x2A).Where(w => WriteLba(w) < -150).ToList();
+        writes.Sum(WriteSectors).Should().Be((int)(-SyntheticDrive.LeadInLba - 150));
+
+        var expectedLba = (int)SyntheticDrive.LeadInLba;
+        var sector = 0;
+        foreach (var w in writes)
+        {
+            WriteLba(w).Should().Be(expectedLba);
+            w.DataOut.Length.Should().Be(WriteSectors(w) * 96);
+            for (var i = 0; i < WriteSectors(w); i++, sector++)
+            {
+                var src = leadIn.AsSpan(sector % leadInSectors * 96, 96);
+                w.DataOut.AsSpan(i * 96, 96).SequenceEqual(src).Should().BeTrue($"lead-in sector {sector}");
+            }
+
+            expectedLba += WriteSectors(w);
+        }
+
+        expectedLba.Should().Be(-150);
+    }
+
+    [Fact]
+    public void Burn_NoCdText_SkipsLeadInAndUsesDataForm01()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr());
+
+        t.CallsOf(0x2A).Should().OnlyContain(w => WriteLba(w) >= -150);
+        t.CallsOf(0x5D).Single().DataOut[3].Should().Be(0x01);
+    }
+
+    [Fact]
+    public void Burn_ProgramArea_WritesImageInOrder()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), text: Text);
+
+        var writes = t.CallsOf(0x2A).Where(w => WriteLba(w) >= -150).ToList();
+        var lba = -150;
+        foreach (var w in writes)
+        {
+            WriteLba(w).Should().Be(lba);
+            w.DataOut.Length.Should().Be(WriteSectors(w) * 2352);
+            var start = (long)(lba + 150) * 2352;
+            for (var i = 0; i < w.DataOut.Length; i += 997)
+            {
+                w.DataOut[i].Should().Be(PatternPcmImage.ByteAt(start + i));
+            }
+
+            lba += WriteSectors(w);
+        }
+
+        lba.Should().Be((int)LeadOut);
+    }
+
+    [Fact]
+    public void Burn_WriteChunks_NeverExceedMaxTransfer()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.MaxTransferBytes = 65536;
+
+        Burn(t, text: Text);
+
+        t.CallsOf(0x2A).Should().OnlyContain(w => w.DataOut.Length <= 65536);
+        t.CallsOf(0x2A).Where(w => WriteLba(w) >= -150).Should().OnlyContain(w => WriteSectors(w) <= 27);
+        t.CallsOf(0x2A).Should().OnlyContain(w => w.Timeout == TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void Burn_SmallerMaxTransfer_IsHonoured()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.MaxTransferBytes = 32768;
+
+        Burn(t, text: Text);
+
+        t.CallsOf(0x2A).Should().OnlyContain(w => w.DataOut.Length <= 32768);
+    }
+
+    [Fact]
+    public void Burn_TransportThrowsMidWrite_ReleasesExclusiveAndRethrowsBurnException()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var writes = 0;
+        t.ThrowWhen(c => c.Opcode == 0x2A && ++writes == 3, () => new IOException("USB bridge reset"));
+
+        var act = () => Burn(t, text: Text);
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Should().BeAssignableTo<OpticalException>();
+        ex.Cause.Should().BeOfType<IOException>();
+        t.ExclusiveHeld.Should().BeFalse();
+        t.Events[^1].Should().Be("release");
+        t.CallsOf(0x1E).Last().Cdb[4].Should().Be(0, "the tray is unlocked again");
+        t.CallsOf(0x2A).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void Burn_DriveError_WrapsSenseInBurnException()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x2A, FakeResponse.Check(3, 0x0C, 0x09));
+
+        var act = () => Burn(t);
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Sense.Should().Be(new MmcSense(3, 0x0C, 0x09));
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_Cancelled_StopsBetweenWritesAndThrowsOperationCanceled()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        using var cts = new CancellationTokenSource();
+        var writes = 0;
+        t.On(c => c[0] == 0x2A, _ =>
+        {
+            if (++writes == 5)
+            {
+                cts.Cancel();
+            }
+
+            return FakeResponse.Ok;
+        });
+
+        var act = () => Burn(t, text: Text, ct: cts.Token);
+
+        act.Should().Throw<OperationCanceledException>();
+        t.CallsOf(0x2A).Should().HaveCount(5);
+        t.CallsOf(0x35).Should().BeEmpty();
+        t.ExclusiveHeld.Should().BeFalse();
+        t.CallsOf(0x1E).Last().Cdb[4].Should().Be(0);
+    }
+
+    [Fact]
+    public void Burn_TestWrite_AfterwardsChecksDiscStillBlank()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), new BurnOptions(24, true, true));
+
+        t.Opcodes[^1].Should().Be(0x51);
+    }
+
+    [Fact]
+    public void Burn_TestWrite_DiscWritten_ThrowsTestWriteNotHonored()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var reads = 0;
+        t.On(c => c[0] == 0x51, _ => FakeResponse.Data(SyntheticDrive.DiscInformation(status: (byte)(++reads == 1 ? 0 : 2))));
+
+        var act = () => Burn(t, new BurnOptions(24, true, true));
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Code.Should().Be("TestWriteNotHonored");
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_DiscNotBlank_ThrowsBeforeWriting()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x51, SyntheticDrive.DiscInformation(status: 2));
+
+        var act = () => Burn(t);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("DiscNotBlank");
+        t.CallsOf(0x2A).Should().BeEmpty();
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_OpcUnsupported_IsTolerated()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x54, FakeResponse.Check(5, 0x20, 0));
+
+        Burn(t);
+
+        t.CallsOf(0x35).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Burn_ImageSizeMismatch_ThrowsArgumentBeforeTouchingDrive()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        var act = () => Burner().Burn(t, Layout(), new PatternPcmImage(10), null, new BurnOptions(24, false, true),
+                                      new ListProgress(), CancellationToken.None);
+
+        act.Should().Throw<ArgumentException>();
+        t.Calls.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Burn_SynchronizeCacheUsesLongTimeout()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr());
+
+        t.CallsOf(0x35).Single().Timeout.Should().Be(TimeSpan.FromMinutes(15));
+    }
+
+    [Fact]
+    public void Burn_PollsBufferEvery16Writes_AndWaitsWhenNearlyFull()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var polls = 0;
+        t.On(c => c[0] == 0x5C, _ => FakeResponse.Data(
+            ++polls <= 2 ? SyntheticDrive.BufferCapacity(1000, 100) : SyntheticDrive.BufferCapacity(1000, 900)));
+        var delays = new List<TimeSpan>();
+        var burner = new SaoBurner(LeadInStub) { Delay = delays.Add };
+
+        burner.Burn(t, Layout(), Image(), null, new BurnOptions(24, false, true), new ListProgress(), CancellationToken.None);
+
+        delays.Should().HaveCount(2).And.OnlyContain(d => d == TimeSpan.FromMilliseconds(50));
+        var writesBeforeFirstPoll = t.Opcodes.TakeWhile(o => o != 0x5C).Count(o => o == 0x2A);
+        writesBeforeFirstPoll.Should().Be(16);
+    }
+
+    [Fact]
+    public void Burn_LongWriteInProgress_RetriesWrite()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.Once(c => c[0] == 0x2A, FakeResponse.Check(2, 0x04, 0x08));
+
+        Burn(t);
+
+        var writes = t.CallsOf(0x2A);
+        WriteLba(writes[0]).Should().Be(-150);
+        WriteLba(writes[1]).Should().Be(-150, "the rejected WRITE is repeated");
+    }
+
+    [Fact]
+    public void Burn_ReportsPhasesInOrder()
+    {
+        var p = new ListProgress();
+
+        Burn(SyntheticDrive.BlankCdr(), text: Text, p: p);
+
+        var phases = p.Items.Select(i => i.Phase).Distinct().ToList();
+        phases.Should().Equal(BurnPhase.Preparing, BurnPhase.LeadIn, BurnPhase.Program, BurnPhase.Finalizing, BurnPhase.Done);
+        p.Items.Should().OnlyContain(i => i.Fraction >= 0 && i.Fraction <= 1);
+        p.Items.Where(i => i.Phase == BurnPhase.Program).Select(i => i.Fraction).Should().BeInAscendingOrder();
+        p.Items.Last(i => i.Phase == BurnPhase.Program).Fraction.Should().Be(1);
+    }
+
+    [Fact]
+    public void Erase_SendsBlankMinimal()
+    {
+        var t = new FakeTransport();
+
+        new QuickEraser().QuickErase(t, CancellationToken.None);
+
+        var blank = t.CallsOf(0xA1).Single();
+        blank.Cdb[0..2].Should().Equal(0xA1, 0x01);
+        blank.Timeout.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMinutes(10));
+        t.Events[0].Should().Be("acquire");
+        t.Events[^1].Should().Be("release");
+    }
+
+    [Fact]
+    public void Erase_DriveError_ReleasesAndThrows()
+    {
+        var t = new FakeTransport().On(0xA1, FakeResponse.Check(5, 0x30, 0x00));
+
+        var act = () => new QuickEraser().QuickErase(t, CancellationToken.None);
+
+        act.Should().Throw<OpticalException>().Which.Sense.Should().Be(new MmcSense(5, 0x30, 0));
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+}
