@@ -146,12 +146,12 @@ public class CdTextEncoderTests
     }
 
     [Fact]
-    public void Encode_AsciiOnly_SizeInfoCharacterCodeIsAscii()
+    public void Encode_AsciiOnly_SizeInfoCharacterCodeIsIso88591()
     {
         var block = CdTextEncoder.Encode(CdTextTestData.NochesProject(), new CdTextOptions(AsciiOnly: true));
         var size = CdTextTestData.Packs(block.Packs).First(x => x[0] == 0x8F && x[1] == 0);
 
-        size[4].Should().Be(0x01);
+        size[4].Should().Be(0x00, "ASCII is a subset of ISO-8859-1, the code players handle best");
     }
 
     [Fact]
@@ -330,6 +330,36 @@ public class CdTextEncoderTests
         var decoded = CdTextEncoder.Decode(twice);
 
         decoded[(CdTextField.Title, 0)].Should().Be("Joyful Nights");
+        decoded[(CdTextField.Title, 1)].Should().Be("Song of Joy");
+    }
+
+    [Fact]
+    public void Decode_SequenceGap_StopsThatTypeWithoutMergingStrings()
+    {
+        // Drop pack seq 2 (0x80, "y Humpty Dum"): titles after the gap must not be glued to "Song of Jo".
+        var packs = CdTextTestData.NightcatsPacks.Where((_, i) => i != 2).SelectMany(CdTextTestData.Hex).ToArray();
+
+        var decoded = CdTextEncoder.Decode(packs);
+
+        decoded[(CdTextField.Title, 0)].Should().Be("Joyful Nights");
+        decoded.Should().NotContainKey((CdTextField.Title, 1));
+        decoded.Should().NotContainKey((CdTextField.Title, 2));
+        decoded.Should().NotContainKey((CdTextField.Title, 3));
+        decoded[(CdTextField.Performer, 1)].Should().Be("Felix and The Purrs");
+        decoded[(CdTextField.Isrc, 3)].Should().Be("XYBLG1100006");
+    }
+
+    [Fact]
+    public void Decode_FirstPackOfTypeLost_DropsPartialString()
+    {
+        // Drop pack seq 5 (first 0x81 pack): seq 6 starts mid-way through track 1's performer.
+        var packs = CdTextTestData.NightcatsPacks.Where((_, i) => i != 5).SelectMany(CdTextTestData.Hex).ToArray();
+
+        var decoded = CdTextEncoder.Decode(packs);
+
+        decoded.Should().NotContainKey((CdTextField.Performer, 1));
+        decoded[(CdTextField.Performer, 2)].Should().Be("Catwalk Beauties");
+        decoded[(CdTextField.Performer, 3)].Should().Be("Mia Kitten");
         decoded[(CdTextField.Title, 1)].Should().Be("Song of Joy");
     }
 }
