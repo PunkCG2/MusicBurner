@@ -405,6 +405,53 @@ public sealed class BurnCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Burn_TestWriteNotHonored_VerifyCancelled_KeepsNotHonoredOutcome()
+    {
+        using var cts = new CancellationTokenSource();
+        _settings.TestWrite = true;
+        _burner.Throw = new BurnException("TestWriteNotHonored");
+        _verifier.OnVerify = () =>
+        {
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+        };
+
+        var outcome = await RunAsync(Project(), ct: cts.Token);
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("TestWriteNotHonored");
+        outcome.BurnedDespiteSimulation.Should().BeTrue();
+        outcome.Warnings.Should().Contain("VerifyCancelled");
+        BurnMessages.Warnings(outcome).Should().Contain("The verification was cancelled.");
+        _settings.TestWriteNotHonoredDrives.Should().ContainSingle("the drive is flagged even though the run was cancelled");
+        _images.Built.Single().Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Prompt_OnUiContext_HonoursCancellation()
+    {
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new SynchronizationContext());
+        try
+        {
+            using var cts = new CancellationTokenSource();
+            var prompts = new HangingPrompts();
+            _settings.TestWrite = true;
+
+            var run = Create().RunAsync(Project(), _settings, _ui, cts.Token, prompts);
+            (await Task.WhenAny(prompts.Asked.Task, Task.Delay(10_000))).Should().Be(prompts.Asked.Task);
+            cts.Cancel();
+
+            (await Task.WhenAny(run, Task.Delay(10_000))).Should().Be(run, "cancel completes a pending prompt");
+            (await run).Result.Should().Be(BurnResult.Cancelled);
+            _burner.Calls.Should().Be(0);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+    }
+    [Fact]
     public async Task Burn_FirstSimulation_WarnsDefaultNoThenConfirmsDrive()
     {
         _settings.TestWrite = true;
@@ -840,11 +887,14 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public Exception? Error { get; set; }
 
+        public Action? OnVerify { get; set; }
+
         public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
                                    IProgress<BurnProgress> p, CancellationToken ct)
         {
             Calls++;
             if (Calls == ThrowOnCall && Error is not null) throw Error;
+            OnVerify?.Invoke();
             p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
             var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
                 tr.Number == 1 ? FailingSectors : 0, 0, 0xDEADBEEF)).ToList();
@@ -885,6 +935,21 @@ public sealed class BurnCoordinatorTests : IDisposable
         {
             NoCdTextAsked++;
             return Task.FromResult(NoCdTextAnswer);
+        }
+    }
+
+    private sealed class HangingPrompts : IBurnPrompts
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<bool> ConfirmEraseAsync(bool simulation, CancellationToken ct) => new TaskCompletionSource<bool>().Task;
+
+        public Task<bool> ConfirmBurnWithoutCdTextAsync(CancellationToken ct) => new TaskCompletionSource<bool>().Task;
+
+        public Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct)
+        {
+            Asked.TrySetResult();
+            return new TaskCompletionSource<bool>().Task; // the user never answers
         }
     }
 

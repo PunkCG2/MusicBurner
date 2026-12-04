@@ -252,7 +252,18 @@ public partial class MainWindow : Window
                 if (!await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc["CloseBurningText"])) return;
                 _vm.CancelBurn();
                 // Wait for the run to wind down (the image is deleted, the tray unlocked) and its result dialog.
-                if (_vm.CurrentRec is { } rec) await rec;
+                if (_vm.CurrentRec is { } rec)
+                {
+                    try
+                    {
+                        await rec;
+                    }
+                    catch (Exception ex)
+                    {
+                        // A failing result dialog must not keep the window open.
+                        Trace.TraceError($"REC ended with an error while closing: {ex}");
+                    }
+                }
             }
 
             _busy = false;

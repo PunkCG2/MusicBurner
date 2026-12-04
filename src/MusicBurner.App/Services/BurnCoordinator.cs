@@ -364,9 +364,18 @@ public sealed class BurnCoordinator
                         {
                             c._flags.MarkTestWriteNotHonored(drive);
                             return Task.FromResult(true);
-                        }).ConfigureAwait(false);
+                        }, cancellable: false).ConfigureAwait(false);
                         CopiesDone++;
-                        await VerifyAsync(layout, image).ConfigureAwait(false);
+                        try
+                        {
+                            await VerifyAsync(layout, image).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Cancelling the verification must not hide that the disc was burned for real.
+                            _warnings.Add("VerifyCancelled");
+                        }
+
                         return Outcome(BurnResult.Failed, "TestWriteNotHonored");
                     }
 
@@ -378,7 +387,7 @@ public sealed class BurnCoordinator
                         {
                             c._flags.MarkTestWriteConfirmed(drive);
                             return Task.FromResult(true);
-                        }).ConfigureAwait(false);
+                        }, cancellable: false).ConfigureAwait(false);
                         continue;
                     }
 
@@ -401,19 +410,37 @@ public sealed class BurnCoordinator
             prompts is null ? Task.FromResult(false) : OnContext(() => question(prompts));
 
         /// <summary>Runs <paramref name="f"/> on the caller's (UI) context and awaits its result from any thread.</summary>
-        private Task<T> OnContext<T>(Func<Task<T>> f)
+        /// <param name="cancellable">False for state that must be recorded even after a cancel (drive flags).</param>
+        private Task<T> OnContext<T>(Func<Task<T>> f, bool cancellable = true)
         {
+            var token = cancellable ? ct : CancellationToken.None;
             if (context is null || SynchronizationContext.Current == context) return f();
             var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Cancelling the run completes the wait at once, even if a prompt is still open.
+            var registration = token.Register(() => tcs.TrySetCanceled(token));
             context.Post(async _ =>
             {
                 try
                 {
-                    tcs.SetResult(await f().ConfigureAwait(true));
+                    if (token.IsCancellationRequested)
+                    {
+                        tcs.TrySetCanceled(token);
+                        return;
+                    }
+
+                    tcs.TrySetResult(await f().ConfigureAwait(true));
+                }
+                catch (OperationCanceledException)
+                {
+                    tcs.TrySetCanceled(token);
                 }
                 catch (Exception ex)
                 {
-                    tcs.SetException(ex);
+                    tcs.TrySetException(ex);
+                }
+                finally
+                {
+                    registration.Dispose();
                 }
             }, null);
             return tcs.Task;

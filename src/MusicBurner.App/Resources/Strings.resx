@@ -238,4 +238,5 @@
   <data name="FirstSimulationText" xml:space="preserve"><value>Some drives ignore the simulation and burn for real. Continue?</value></data>
   <data name="EraseConfirmTextSimulation" xml:space="preserve"><value>The CD-RW contains data. The erase is REAL even in simulation mode: its current content is lost. Erase it and simulate?</value></data>
   <data name="Burn_SimulationDeclined" xml:space="preserve"><value>Simulation cancelled; nothing was written.</value></data>
+  <data name="Burn_VerifyCancelled" xml:space="preserve"><value>The verification was cancelled.</value></data>
 </root>

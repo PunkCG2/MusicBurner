@@ -238,4 +238,5 @@
   <data name="FirstSimulationText" xml:space="preserve"><value>Algunas unidades ignoran la simulación y graban de verdad. ¿Continuar?</value></data>
   <data name="EraseConfirmTextSimulation" xml:space="preserve"><value>El CD-RW tiene datos. El borrado es REAL aunque estés en modo simulación: su contenido actual se pierde. ¿Borrarlo y simular?</value></data>
   <data name="Burn_SimulationDeclined" xml:space="preserve"><value>Simulación cancelada; no se escribió nada.</value></data>
+  <data name="Burn_VerifyCancelled" xml:space="preserve"><value>Verificación cancelada.</value></data>
 </root>

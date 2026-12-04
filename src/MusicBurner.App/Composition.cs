@@ -92,7 +92,9 @@ public static class Composition
         {
             var images = new PcmImageFactory();
             // Leftover images of earlier runs are deleted in the background, not on the UI thread.
-            _ = Task.Run(images.DeleteStale);
+            _ = Task.Run(images.DeleteStale).ContinueWith(
+                t => System.Diagnostics.Trace.TraceWarning($"Deleting stale images failed: {t.Exception?.GetBaseException().Message}"),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
             return images;
         });
         services.AddSingleton<IDiscHandling, MmcDiscHandling>();
