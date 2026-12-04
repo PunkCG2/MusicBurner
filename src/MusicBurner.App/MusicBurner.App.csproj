@@ -12,15 +12,14 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Version">
+    <!-- Single source of truth: AssemblyVersion/FileVersion (1.0.0.0) and
+         InformationalVersion (1.0.0) are derived from it by the SDK. -->
     <Version>1.0.0</Version>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
-    <InformationalVersion>1.0.0</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>MusicBurner</Product>
     <AssemblyTitle>MusicBurner</AssemblyTitle>
     <Description>Audio CD burner with CD-Text</Description>
-    <Copyright>GPL-3.0-or-later</Copyright>
+    <Copyright>Copyright (c) 2026 MusicBurner contributors</Copyright>
   </PropertyGroup>
 
   <!-- Spec §3/§10: one self-contained MusicBurner.exe with FFmpeg embedded (scripts/publish-win.ps1).

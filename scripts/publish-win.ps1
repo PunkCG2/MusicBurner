@@ -8,6 +8,23 @@ $ErrorActionPreference = 'Stop'
 
 $repo = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $repo 'out/win-x64'
+$exePath = Join-Path $out 'MusicBurner.exe'
+$notices = Join-Path $repo 'THIRD-PARTY-NOTICES.md'
+$license = Join-Path $repo 'LICENSE'
+$maxBytes = 80MB  # Size budget of spec §10 (40-80 MB).
+
+foreach ($required in $notices, $license) {
+    if (-not (Test-Path $required -PathType Leaf)) {
+        throw "Missing $required; the release must ship with its license notices."
+    }
+}
+
+# A running copy locks the exe and makes the clean-up below fail with an obscure error.
+$running = Get-Process -Name 'MusicBurner', 'MusicBurner.App' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith((Join-Path $repo 'out'), [StringComparison]::OrdinalIgnoreCase) }
+if ($running) {
+    throw "MusicBurner is running from $($running[0].Path) (PID $($running.Id -join ', ')). Close it and run the script again."
+}
 
 if (Test-Path $out) {
     Remove-Item -Recurse -Force $out
@@ -22,11 +39,11 @@ if ($LASTEXITCODE -ne 0) {
 
 # The assembly keeps its name (MusicBurner.App, used by avares:// resource URIs); only the
 # shipped file is renamed. The bundle locates its embedded files independently of its name.
-Move-Item -Force (Join-Path $out 'MusicBurner.App.exe') (Join-Path $out 'MusicBurner.exe')
+Move-Item -Force (Join-Path $out 'MusicBurner.App.exe') $exePath
 
-# Ship the notices and the app license next to the executable.
-Copy-Item (Join-Path $repo 'THIRD-PARTY-NOTICES.md') $out
-Copy-Item (Join-Path $repo 'LICENSE') (Join-Path $out 'LICENSE.txt')
+# Ship the notices and the app license (as LICENSE.txt, the name the notices use) next to the exe.
+Copy-Item $notices $out
+Copy-Item $license (Join-Path $out 'LICENSE.txt')
 
 $unexpected = Get-ChildItem $out -File |
     Where-Object { $_.Name -notin 'MusicBurner.exe', 'THIRD-PARTY-NOTICES.md', 'LICENSE.txt' }
@@ -34,5 +51,8 @@ if ($unexpected) {
     throw "Single-file publish left extra files: $($unexpected.Name -join ', ')"
 }
 
-$exe = Get-Item (Join-Path $out 'MusicBurner.exe')
+$exe = Get-Item $exePath
 Write-Host ("Published {0} ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB))
+if ($exe.Length -gt $maxBytes) {
+    Write-Warning ("MusicBurner.exe is {0:N1} MB, over the 80 MB budget of spec §10." -f ($exe.Length / 1MB))
+}

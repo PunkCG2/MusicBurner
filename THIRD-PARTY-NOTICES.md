@@ -1,9 +1,23 @@
 # Third-party notices
 
-MusicBurner 1.0.0 is licensed under the GNU General Public License, version 3 or later
-(see `LICENSE`). The Windows release, `MusicBurner.exe`, is a self-contained single-file
-.NET application. It embeds the components listed below; each one stays under its own
-license. The full license texts are reproduced in the appendices at the end of this file.
+MusicBurner 1.0.0 is Copyright (c) 2026 MusicBurner contributors and is licensed under the
+GNU General Public License, version 3 or later. The full text of the GPL is in `LICENSE.txt`,
+shipped next to `MusicBurner.exe` (`LICENSE` in the source repository).
+
+> TODO before distribution: replace `<REPO_URL>` below with the public source repository URL.
+
+**Source code:** <REPO_URL>
+
+**Written offer.** The complete corresponding source code of MusicBurner, including the build
+scripts used to produce `MusicBurner.exe` (`scripts/publish-win.ps1`) and the FFmpeg libraries
+(`native/ffmpeg/build-win-x64.sh`), is available at the address above. For at least three
+years after the last distribution of this release, the MusicBurner contributors will also
+provide it to anyone who requests it through that address, at no charge beyond the cost of
+physically performing the transfer.
+
+The Windows release, `MusicBurner.exe`, is a self-contained single-file .NET application. It
+embeds the components listed below; each one stays under its own license. The full license
+texts are reproduced in the appendices at the end of this file.
 
 | Component | Version | License | Source |
 |---|---|---|---|
@@ -72,10 +86,23 @@ DLLs in that folder with yours. The extracted files are not overwritten on later
 
 ## TagLib#
 
-TagLib# (TagLibSharp) is used unmodified as a separate assembly, `TagLibSharp.dll`, under
-the GNU Lesser General Public License, version 2.1 (Appendix A).
+TagLib# (TagLibSharp) is used unmodified under the GNU Lesser General Public License,
+version 2.1 (Appendix A). Its assembly, `TagLibSharp.dll`, is embedded (compressed) inside
+the single-file `MusicBurner.exe` and is loaded from the bundle at run time.
 Copyright (c) 2006-2007 Brian Nickel. Copyright (c) 2009-2020 Other contributors.
 Source: https://github.com/mono/taglib-sharp (package `TagLibSharp` 2.3.0 on nuget.org).
+
+**Modifying TagLib#.** MusicBurner itself is GPL-3.0-or-later and its complete source code
+is available (see the top of this file), so you can rebuild the executable against a
+modified TagLib#:
+
+1. Get the MusicBurner source and build your modified TagLib# (from the source above).
+2. In `src/MusicBurner.Tags/MusicBurner.Tags.csproj`, replace
+   `<PackageReference Include="TagLibSharp" />` with either a `ProjectReference` to your
+   TagLib# project or a `PackageReference` to your own package (for a package, also change
+   the `TagLibSharp` version in `Directory.Packages.props` and add its feed to NuGet).
+3. Run `pwsh scripts/publish-win.ps1` (needs the .NET 10 SDK). The new
+   `out/win-x64/MusicBurner.exe` embeds your TagLib#.
 
 ## MIT-licensed components
 
@@ -92,7 +119,9 @@ copyright notices:
 - **Tmds.DBus.Protocol**: Copyright (c) Tom Deseyn.
 - **CommunityToolkit.Mvvm**: Copyright (c) .NET Foundation and Contributors.
 - **Microsoft.Extensions.DependencyInjection, System.IO.Hashing, .NET runtime**:
-  Copyright (c) .NET Foundation and Contributors.
+  Copyright (c) .NET Foundation and Contributors. The .NET runtime incorporates further
+  third-party components; their notices are published at
+  https://github.com/dotnet/runtime/blob/v10.0.15/THIRD-PARTY-NOTICES.TXT
 
 ## ANGLE
 
