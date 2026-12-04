@@ -3,12 +3,14 @@
 //
 // Usage:
 //   BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]
-//             [--metadata <file.json>] [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only]
+//             [--metadata <file.json>] [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only] [--trace]
 //
 //   (no action)   plan only (same as --plan-only): no image is built and nothing is written.
 //   --simulate    builds the PCM image, runs SaoBurner with TestWrite=true, then checks that the disc is still blank.
 //   --burn        real burn (TestWrite=false). Needs --i-understand-this-writes-the-disc AND typing YES at the prompt.
 //   --verify      after --burn: MediaRefresher + DiscVerifier. Alone: verifies an already burned disc against the album.
+//
+//   --trace       logs every MMC command (opcode, LBA, length, duration, status, sense).
 //
 //   --metadata    UTF-8 JSON overriding CD-Text: { "albumTitle", "albumPerformer", "tracks": [ { "file", "title", "performer" } ] }.
 //                 "file" is an exact file name in the album folder (case-insensitive). When "tracks" is present it must list
@@ -51,6 +53,7 @@ var burn = false;
 var confirmed = false;
 var verify = false;
 var planOnly = false;
+var trace = false;
 string? metadataPath = null;
 
 for (var i = 0; i < args.Length; i++)
@@ -73,6 +76,7 @@ for (var i = 0; i < args.Length; i++)
         case ConfirmFlag: confirmed = true; break;
         case "--verify": verify = true; break;
         case "--plan-only": planOnly = true; break;
+        case "--trace": trace = true; break;
         case "--metadata" when hasValue: metadataPath = args[++i]; break;
         default:
             Console.Error.WriteLine($"Unknown or malformed argument: {a}");
@@ -345,7 +349,7 @@ int Run()
     if (drive is not null)
     {
         // In --simulate the transport refuses SEND CUE SHEET / WRITE unless page 05h was selected with Test Write.
-        transport = new LoggingTransport(watcher.Open(drive)) { RequireTestWrite = simulate };
+        transport = new LoggingTransport(watcher.Open(drive)) { RequireTestWrite = simulate, Trace = trace };
         activeTransport = transport;
         try
         {
@@ -689,6 +693,7 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
     Log.Line("TOC present.");
 
     VerifyReport report;
+    var verifyClock = System.Diagnostics.Stopwatch.StartNew();
     try
     {
         report = new DiscVerifier().Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
@@ -710,6 +715,7 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
         Log.Line(string.Create(inv, $"{t.Number,2}   {(t.Ok ? "OK  " : "FAIL")}    {t.DifferingSectors,9}  {t.C2Errors,10}  {t.Crc32:X8}"));
     }
 
+    Log.Line(string.Create(inv, $"Verify time: {verifyClock.Elapsed.TotalSeconds:0} s"));
     Log.Line($"RESULT: verify {(report.Ok ? "OK" : "FAILED")}");
     return report.Ok;
 }
@@ -826,6 +832,6 @@ static int Usage()
 {
     Console.Error.WriteLine(
         "Usage: BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]\n" +
-        "                 [--metadata <file.json>] [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only]");
+        "                 [--metadata <file.json>] [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only] [--trace]");
     return 2;
 }

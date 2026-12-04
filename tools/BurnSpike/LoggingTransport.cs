@@ -11,6 +11,8 @@ namespace BurnSpike;
 /// retries) are collapsed into one line plus a count.
 /// <para>Simulation guard: with <see cref="RequireTestWrite"/>, SEND CUE SHEET and WRITE(10) are refused unless the
 /// last MODE SELECT of page 05h had the Test Write bit set.</para>
+/// <para>With <see cref="Trace"/> (--trace), every command is also logged: opcode, LBA and length (where the CDB has
+/// them), duration, status, bytes transferred and sense.</para>
 /// <para>ReleaseExclusive failures are logged as warnings and swallowed (<see cref="ReleaseFailure"/>), so they never
 /// turn a successful burn into a failure nor mask the original error of a failed one.</para>
 /// </summary>
@@ -29,6 +31,9 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
     public int MaxTransferBytes => inner.MaxTransferBytes;
 
     public int Failures { get; private set; }
+
+    /// <summary>Logs every CDB with its duration, status and sense (--trace).</summary>
+    public bool Trace { get; set; }
 
     /// <summary>Simulation guard: refuse cue sheet and writes unless page 05h was selected with Test Write.</summary>
     public bool RequireTestWrite { get; set; }
@@ -74,12 +79,24 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
         Guard(op, cdb, dataOut);
 
         MmcResult r;
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (Trace)
+        {
+            Log.Line($"[trace] > {Name(op)} {Fields(cdb)} cdb={Convert.ToHexString(cdb)} in={dataIn.Length} out={dataOut.Length} timeout={timeout.TotalSeconds:0}s");
+        }
+
         try
         {
             r = inner.Execute(cdb, dataIn, dataOut, timeout);
         }
         catch (Exception ex)
         {
+            if (Trace)
+            {
+                Log.Line(string.Create(CultureInfo.InvariantCulture,
+                    $"[trace] < {Name(op)} THREW {ex.GetType().Name} after {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms"));
+            }
+
             Flush();
             Failures++;
             Log.Exception($"[mmc] {Name(op)} cdb={Convert.ToHexString(cdb)} threw", ex);
@@ -87,6 +104,12 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
         }
 
         var s = r.Sense;
+        if (Trace)
+        {
+            Log.Line(string.Create(CultureInfo.InvariantCulture,
+                $"[trace] < {Name(op)} {(r.Ok ? "OK" : "CHECK")} {System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds:0} ms xfer={r.BytesTransferred} sense={s.Key:X2}/{s.Asc:X2}/{s.Ascq:X2}"));
+        }
+
         if (!r.Ok)
         {
             Failures++;
@@ -189,6 +212,17 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
         testWrite = (data[start + 2] & 0x10) != 0;
         return true;
     }
+
+    // LBA / length of the read/write commands, for the trace.
+    private static string Fields(ReadOnlySpan<byte> cdb) => cdb[0] switch
+    {
+        0xBE when cdb.Length >= 12 => string.Create(CultureInfo.InvariantCulture,
+            $"lba={BinaryPrimitives.ReadInt32BigEndian(cdb[2..])} len={(cdb[6] << 16) | (cdb[7] << 8) | cdb[8]} flags={cdb[9]:X2}"),
+        0x2A or 0x28 when cdb.Length >= 10 => string.Create(CultureInfo.InvariantCulture,
+            $"lba={BinaryPrimitives.ReadInt32BigEndian(cdb[2..])} len={BinaryPrimitives.ReadUInt16BigEndian(cdb[7..])}"),
+        0x43 when cdb.Length >= 10 => string.Create(CultureInfo.InvariantCulture, $"format={cdb[2] & 0x0F} track={cdb[6]}"),
+        _ => string.Empty,
+    };
 
     private static string Name(byte op) => op switch
     {
