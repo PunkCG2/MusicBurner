@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:c="using:MusicBurner.App.Controls"
         xmlns:loc="using:MusicBurner.App.Localization"
         xmlns:vm="using:MusicBurner.App.ViewModels"
         x:Class="MusicBurner.App.MainWindow"
@@ -11,8 +12,7 @@
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">
     <!-- 1. LCD panel -->
-    <Border Grid.Row="0" x:Name="LcdRegion" Margin="10" Height="150" CornerRadius="6"
-            Background="{DynamicResource LcdBackgroundBrush}" />
+    <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}" />
 
     <!-- 2 + 3. Album header and track table: provided by Task 15 (placeholder region). -->
     <Grid Grid.Row="1" x:Name="TrackRegion" RowDefinitions="Auto,*" Margin="10,0">

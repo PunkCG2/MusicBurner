@@ -26,6 +26,7 @@ public static class Composition
         if (demo) RegisterDemo(services);
         else RegisterPlatform(services);
 
+        services.AddSingleton<LcdViewModel>();
         services.AddSingleton<MainWindowViewModel>();
         return services.BuildServiceProvider();
     }
@@ -36,6 +37,8 @@ public static class Composition
         services.AddSingleton<IMediaInfoProvider, FakeMediaInfo>();
         services.AddSingleton<IDiscBurner, FakeBurner>();
         services.AddSingleton<IDiscVerifier, FakeVerifier>();
+        services.AddSingleton(new ProjectSummary(DemoProject.Album, DemoProject.Artist, DemoProject.UsedSectors,
+                                                 DemoProject.Tracks, DemoProject.CdTextPercent));
     }
 
     private static void RegisterPlatform(IServiceCollection services)
@@ -43,5 +46,6 @@ public static class Composition
         // The MMC engine (Optical) and the Windows transport/watcher are delivered by other streams;
         // until they are wired here the app starts with no drive (LCD "NO DISC").
         services.AddSingleton<IDriveWatcher, NoDriveWatcher>();
+        services.AddSingleton(ProjectSummary.Empty);
     }
 }

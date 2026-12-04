@@ -18,4 +18,24 @@
   <data name="LanguageName_en" xml:space="preserve"><value>English</value></data>
   <data name="ThemeDark" xml:space="preserve"><value>☾ Dark</value></data>
   <data name="ThemeLight" xml:space="preserve"><value>☀ Light</value></data>
+  <!-- LCD (spec §6.2) -->
+  <data name="LcdNoDrive" xml:space="preserve"><value>NO DRIVE</value></data>
+  <data name="LcdNoDisc" xml:space="preserve"><value>NO DISC</value></data>
+  <data name="LcdEraseRw" xml:space="preserve"><value>CD-RW · ERASE?</value></data>
+  <data name="LcdUnusable" xml:space="preserve"><value>DISC NOT USABLE</value></data>
+  <data name="LcdMediumOther" xml:space="preserve"><value>UNKNOWN MEDIUM</value></data>
+  <data name="LcdCdTextOn" xml:space="preserve"><value>CD-TEXT ON</value></data>
+  <data name="LcdCdTextOff" xml:space="preserve"><value>CD-TEXT OFF</value></data>
+  <data name="LcdOver" xml:space="preserve"><value>OVER {0}</value></data>
+  <data name="LcdOverHint" xml:space="preserve"><value>REMOVE TRACKS</value></data>
+  <data name="LcdCdTextOver" xml:space="preserve"><value>CD-TEXT OVER</value></data>
+  <data name="LcdCdTextOverHint" xml:space="preserve"><value>SHORTEN THE TEXTS</value></data>
+  <data name="LcdRec" xml:space="preserve"><value>REC {0}% · {1}x</value></data>
+  <data name="LcdVerify" xml:space="preserve"><value>VERIFY {0}%</value></data>
+  <data name="LcdVerifyOk" xml:space="preserve"><value>VERIFY OK</value></data>
+  <data name="LcdVerifyErr" xml:space="preserve"><value>VERIFY ERR {0}</value></data>
+  <data name="LcdInsertDisc" xml:space="preserve"><value>INSERT DISC {0}/{1}</value></data>
+  <data name="LcdCloseTray" xml:space="preserve"><value>CLOSE THE TRAY</value></data>
+  <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} TRACKS · INITIAL PAUSE {2}s · FREE {3}</value></data>
+  <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
 </root>

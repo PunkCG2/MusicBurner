@@ -1,0 +1,147 @@
+using System.Globalization;
+using MusicBurner.App.Fakes;
+using MusicBurner.App.Localization;
+using MusicBurner.App.Settings;
+using MusicBurner.App.ViewModels;
+using MusicBurner.Optical;
+
+namespace MusicBurner.App.Tests;
+
+public sealed class LcdViewModelTests : IDisposable
+{
+    private const long Sectors57m10s = ((57 * 60) + 10) * 75;
+    private static readonly MediaInfo Blank80 = FakeMediaInfo.BlankCdR80;
+
+    private readonly string _previousLanguage = Localizer.Instance.Language;
+    private readonly LcdViewModel _lcd;
+
+    public LcdViewModelTests()
+    {
+        Localizer.Instance.Language = "en";
+        _lcd = new LcdViewModel(new AppSettings(CultureInfo.InvariantCulture)) { DriveName = "F: GU90N" };
+    }
+
+    public void Dispose() => Localizer.Instance.Language = _previousLanguage;
+
+    [Fact]
+    public void Lcd_NoMedia_StateNoDisc_CapacityAssumed80()
+    {
+        _lcd.Update(null, 0, 0, 0, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.NoDisc);
+        _lcd.TimeText.Should().Be("0:00 / 80:00");
+        _lcd.CapacityMinutes.Should().Be(80);
+        _lcd.IsInactive.Should().BeTrue();
+        _lcd.CanRecord.Should().BeFalse();
+        _lcd.StateText.Should().Be("NO DISC");
+
+        _lcd.Update(Blank80 with { Kind = MediaKind.None, State = MediaState.None }, 0, 0, 0, 3, TimeSpan.Zero);
+        _lcd.State.Should().Be(LcdState.NoDisc);
+    }
+
+    [Fact]
+    public void Lcd_UsedOverCapacity_StateOver_TextPlusMmSs()
+    {
+        const long used = ((82 * 60) + 11) * 75; // 82:11 on a 79:57 disc
+
+        _lcd.Update(Blank80, used, 41, 14, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.Over);
+        _lcd.StateText.Should().Be("OVER +2:14");
+        _lcd.AlertLine.Should().StartWith("OVER +2:14");
+        _lcd.TimeText.Should().Be("82:11 / 79:57");
+        _lcd.FillFraction.Should().Be(1);
+        _lcd.IsOver.Should().BeTrue();
+        _lcd.CanRecord.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Lcd_CdTextOver100_StateCdTextOver()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 100.4, 12, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.CdTextOver);
+        _lcd.StateText.Should().Be("CD-TEXT OVER");
+        _lcd.CanRecord.Should().BeFalse();
+
+        _lcd.Update(Blank80, Sectors57m10s, 100, 12, 3, TimeSpan.Zero);
+        _lcd.State.Should().Be(LcdState.Ready);
+    }
+
+    [Fact]
+    public void Lcd_TimeText_Format()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.FromSeconds(485));
+
+        _lcd.TimeText.Should().Be("57:10 / 79:57");
+        _lcd.UsedText.Should().Be("57:10");
+        _lcd.CapacityText.Should().Be("79:57");
+        _lcd.State.Should().Be(LcdState.Ready);
+        _lcd.CanRecord.Should().BeTrue();
+        _lcd.FillFraction.Should().BeApproximately(Sectors57m10s / 359_843.0, 1e-12);
+    }
+
+    [Fact]
+    public void Lcd_Lines_MatchMockup()
+    {
+        _lcd.Album = "Noches de ruta";
+        _lcd.Artist = "Los Faros";
+        _lcd.SpeedX = 16;
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.FromSeconds(485));
+
+        _lcd.StatusLine.Should().Be("F: GU90N · CD-R · CD-TEXT ON · 16x");
+        _lcd.AlbumLine.Should().Be("NOCHES DE RUTA — LOS FAROS");
+        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 TRACKS · INITIAL PAUSE 3s · FREE 22:47 · ≈ 8:05");
+        _lcd.HasAlert.Should().BeFalse();
+
+        Localizer.Instance.Language = "es";
+        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 PISTAS · PAUSA INICIAL 3s · LIBRE 22:47 · ≈ 8:05");
+    }
+
+    [Theory]
+    [InlineData(MediaKind.CdRw, MediaState.Closed, LcdState.EraseRw)]
+    [InlineData(MediaKind.CdRw, MediaState.Blank, LcdState.Ready)]
+    [InlineData(MediaKind.CdR, MediaState.Closed, LcdState.Unusable)]
+    [InlineData(MediaKind.CdR, MediaState.Appendable, LcdState.Unusable)]
+    [InlineData(MediaKind.Other, MediaState.Blank, LcdState.Unusable)]
+    public void Lcd_MediumStates(MediaKind kind, MediaState state, LcdState expected)
+    {
+        _lcd.Update(Blank80 with { Kind = kind, State = state }, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Lcd_MiniCd_UsesMiniLabelAndScale()
+    {
+        _lcd.Update(Blank80 with { LastLeadOutLba = 24 * 60 * 75 }, 0, 0, 0, 3, TimeSpan.Zero);
+
+        _lcd.CapacityMinutes.Should().Be(24);
+        _lcd.StatusLine.Should().Contain("MINI CD-R");
+    }
+
+    [Fact]
+    public void Lcd_Operations_ShowAndEnd()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+
+        _lcd.ShowRec(0.425, 16);
+        _lcd.State.Should().Be(LcdState.Rec);
+        _lcd.StateText.Should().Be("REC 42% · 16x");
+
+        _lcd.ShowVerify(0.5);
+        _lcd.StateText.Should().Be("VERIFY 50%");
+        _lcd.ShowVerifyResult(0);
+        _lcd.State.Should().Be(LcdState.VerifyOk);
+        _lcd.ShowVerifyResult(3);
+        _lcd.StateText.Should().Be("VERIFY ERR 3");
+        _lcd.ShowInsertDisc(2, 3);
+        _lcd.StateText.Should().Be("INSERT DISC 2/3");
+        _lcd.ShowCloseTray();
+        _lcd.State.Should().Be(LcdState.CloseTray);
+
+        _lcd.EndOperation();
+        _lcd.State.Should().Be(LcdState.Ready);
+        _lcd.HasAlert.Should().BeFalse();
+    }
+}
