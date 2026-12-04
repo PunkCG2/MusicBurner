@@ -221,7 +221,7 @@
   <data name="Burn_AudioChanged" xml:space="preserve"><value>{0}: file changed since import. Remove it and add it again.</value></data>
   <data name="Burn_ImageFailed" xml:space="preserve"><value>The disc image could not be built: {0}</value></data>
   <data name="Burn_NoAtip" xml:space="preserve"><value>The drive cannot read the disc&apos;s ATIP (needed for CD-Text). Try another disc.</value></data>
-  <data name="Burn_TestWriteNotHonored" xml:space="preserve"><value>The drive ignored the simulation: the disc is no longer blank. Simulation is turned off for this drive until MusicBurner restarts.</value></data>
+  <data name="Burn_TestWriteNotHonored" xml:space="preserve"><value>The drive IGNORED the simulation and BURNED THE DISC FOR REAL. The CD is now written and cannot be reused.</value></data>
   <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Another program is using the recorder. Close it and try again.</value></data>
   <data name="Burn_DiscNotBlank" xml:space="preserve"><value>The disc is not blank.</value></data>
   <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>The drive does not accept the session-at-once write mode.</value></data>
@@ -233,4 +233,9 @@
   <data name="Burn_VerifyNoToc" xml:space="preserve"><value>The drive still does not show the disc&apos;s contents after the reload: the verification was skipped.</value></data>
   <data name="Burn_VerifyFailed" xml:space="preserve"><value>The verification could not finish: {0}</value></data>
   <data name="Burn_Unknown" xml:space="preserve"><value>Error {0}. {1}</value></data>
+  <data name="BurnRealDespiteSimulationTitle" xml:space="preserve"><value>⚠ THE DISC WAS BURNED FOR REAL</value></data>
+  <data name="FirstSimulationTitle" xml:space="preserve"><value>Simulation (Test Write)</value></data>
+  <data name="FirstSimulationText" xml:space="preserve"><value>Some drives ignore the simulation and burn for real. Continue?</value></data>
+  <data name="EraseConfirmTextSimulation" xml:space="preserve"><value>The CD-RW contains data. The erase is REAL even in simulation mode: its current content is lost. Erase it and simulate?</value></data>
+  <data name="Burn_SimulationDeclined" xml:space="preserve"><value>Simulation cancelled; nothing was written.</value></data>
 </root>

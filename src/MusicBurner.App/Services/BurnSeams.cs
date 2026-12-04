@@ -121,33 +121,3 @@ public sealed class MmcDiscHandling : IDiscHandling
     public void Eject(IMmcTransport t) => new MmcDevice(t).StartStop(eject: true);
 }
 
-/// <summary>
-/// Drives that did not honour Test Write during this session (spec §9.3): the simulation option is hidden for them
-/// until the app restarts.
-/// </summary>
-public sealed class SessionDriveFlags
-{
-    private readonly HashSet<string> _noTestWrite = new(StringComparer.Ordinal);
-    private readonly Lock _lock = new();
-
-    /// <summary>Raised after a drive was flagged.</summary>
-    public event EventHandler? Changed;
-
-    /// <summary>True when <paramref name="driveId"/> may offer simulation.</summary>
-    public bool TestWriteAvailable(string? driveId)
-    {
-        if (driveId is null) return true;
-        lock (_lock) return !_noTestWrite.Contains(driveId);
-    }
-
-    /// <summary>Hides simulation for <paramref name="driveId"/> for the rest of the session.</summary>
-    public void MarkTestWriteNotHonored(string driveId)
-    {
-        lock (_lock)
-        {
-            if (!_noTestWrite.Add(driveId)) return;
-        }
-
-        Changed?.Invoke(this, EventArgs.Empty);
-    }
-}

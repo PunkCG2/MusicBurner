@@ -89,4 +89,10 @@ public sealed class AppSettings
 
     /// <summary>Selected recorder's <c>DriveId.Id</c> when several are present; null = first.</summary>
     public string? DriveId { get; set; }
+
+    /// <summary>Drive identities (vendor|product|firmware) that ignored Test Write and burned for real: no simulation for them.</summary>
+    public List<string> TestWriteNotHonoredDrives { get; set; } = [];
+
+    /// <summary>Drive identities whose simulation left the disc blank: no warning before simulating on them.</summary>
+    public List<string> TestWriteConfirmedDrives { get; set; } = [];
 }

@@ -275,7 +275,18 @@ public sealed partial class TrackListViewModel : ObservableObject
     {
         ArgumentNullException.ThrowIfNull(row);
         var importer = _importer ?? throw new InvalidOperationException("No import service.");
-        var info = await Task.Run(() => importer.Probe(path)).ConfigureAwait(true);
+        if (IsLocked || IsRelinking) return;
+        IsRelinking = true;
+        AudioInfo info;
+        try
+        {
+            info = await Task.Run(() => importer.Probe(path)).ConfigureAwait(true);
+        }
+        finally
+        {
+            IsRelinking = false;
+        }
+
         row.Item.SourcePath = Path.GetFullPath(path);
         row.Item.SourceFrames = info.Frames44k;
         row.Item.IsMissing = false;
@@ -283,8 +294,13 @@ public sealed partial class TrackListViewModel : ObservableObject
         RaiseChanged();
     }
 
+    /// <summary>A "Locate…" probe runs (REC and eject wait for it).</summary>
+    [ObservableProperty]
+    private bool isRelinking;
+
     /// <summary>Some track's source file is missing (REC is blocked).</summary>
     public bool HasMissing => Project.Tracks.Any(t => t.IsMissing);
+
     /// <summary>Re-reads the settings (initial silence) and every cell (charset or language changed).</summary>
     public void RefreshAll()
     {

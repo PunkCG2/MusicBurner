@@ -221,7 +221,7 @@
   <data name="Burn_AudioChanged" xml:space="preserve"><value>{0}: archivo cambiado desde la importación. Quítalo y vuelve a agregarlo.</value></data>
   <data name="Burn_ImageFailed" xml:space="preserve"><value>No se pudo generar la imagen del disco: {0}</value></data>
   <data name="Burn_NoAtip" xml:space="preserve"><value>La unidad no puede leer el ATIP del disco (necesario para el CD-Text). Prueba con otro disco.</value></data>
-  <data name="Burn_TestWriteNotHonored" xml:space="preserve"><value>La unidad ignoró la simulación: el disco ya no está en blanco. La simulación queda desactivada para esta unidad hasta reiniciar MusicBurner.</value></data>
+  <data name="Burn_TestWriteNotHonored" xml:space="preserve"><value>La unidad IGNORÓ la simulación y GRABÓ EL DISCO DE VERDAD. El CD quedó grabado y no se puede reutilizar.</value></data>
   <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Otro programa está usando la grabadora. Ciérralo y vuelve a intentarlo.</value></data>
   <data name="Burn_DiscNotBlank" xml:space="preserve"><value>El disco no está en blanco.</value></data>
   <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>La unidad no acepta el modo de escritura session-at-once.</value></data>
@@ -233,4 +233,9 @@
   <data name="Burn_VerifyNoToc" xml:space="preserve"><value>La unidad sigue sin mostrar el contenido del disco tras recargarlo: se omitió la verificación.</value></data>
   <data name="Burn_VerifyFailed" xml:space="preserve"><value>La verificación no pudo terminar: {0}</value></data>
   <data name="Burn_Unknown" xml:space="preserve"><value>Error {0}. {1}</value></data>
+  <data name="BurnRealDespiteSimulationTitle" xml:space="preserve"><value>⚠ EL DISCO SE GRABÓ DE VERDAD</value></data>
+  <data name="FirstSimulationTitle" xml:space="preserve"><value>Simulación (Test Write)</value></data>
+  <data name="FirstSimulationText" xml:space="preserve"><value>Algunas unidades ignoran la simulación y graban de verdad. ¿Continuar?</value></data>
+  <data name="EraseConfirmTextSimulation" xml:space="preserve"><value>El CD-RW tiene datos. El borrado es REAL aunque estés en modo simulación: su contenido actual se pierde. ¿Borrarlo y simular?</value></data>
+  <data name="Burn_SimulationDeclined" xml:space="preserve"><value>Simulación cancelada; no se escribió nada.</value></data>
 </root>

@@ -27,18 +27,24 @@ public sealed class BurnCoordinatorTests : IDisposable
     private readonly RecordingVerifier _verifier = new();
     private readonly FakeImageFactory _images = new();
     private readonly FakeDiscHandling _handling = new();
-    private readonly SessionDriveFlags _flags = new();
+    private readonly DriveFlags _flags;
     private readonly RecordingPrompts _prompts = new();
     private readonly ListProgress _ui = new();
 
-    public BurnCoordinatorTests() => Localizer.Instance.Language = "en";
+    public BurnCoordinatorTests()
+    {
+        Localizer.Instance.Language = "en";
+        _flags = new DriveFlags(_settings, () => _saves++);
+    }
+
+    private int _saves;
 
     public void Dispose() => Localizer.Instance.Language = _previousLanguage;
 
     private Func<TimeSpan, CancellationToken, Task> _delay = (_, _) => Task.CompletedTask;
 
     private BurnCoordinator Create(DriveMonitor? monitor = null) =>
-        new(new DriveMediaSource(_watcher, _media), _burner, _eraser, _verifier, _images, _handling, _flags, monitor)
+        new(new DriveMediaSource(_watcher, _media) { Flags = _flags }, _burner, _eraser, _verifier, _images, _handling, _flags, monitor)
         {
             FileExists = _ => true,
             Delay = (t, ct) => _delay(t, ct),
@@ -360,20 +366,77 @@ public sealed class BurnCoordinatorTests : IDisposable
     [Fact]
     public async Task Burn_TestWriteNotHonored_ShowsMessageAndHidesOptionForDrive()
     {
+        _watcher.Transport = () => new InquiryTransport("HL-DT-ST", "DVD+-RW GU90N", "A1C2");
         _settings.TestWrite = true;
+        _settings.Verify = false;
         _burner.Throw = new BurnException("TestWriteNotHonored");
 
         var outcome = await RunAsync(Project());
 
         outcome.Result.Should().Be(BurnResult.Failed);
         outcome.Code.Should().Be("TestWriteNotHonored");
-        BurnMessages.Describe(outcome).Should().Contain("ignored the simulation");
-        _flags.TestWriteAvailable(Drive.Id).Should().BeFalse();
+        outcome.BurnedDespiteSimulation.Should().BeTrue();
+        outcome.Simulated.Should().BeFalse("the disc was burned for real");
+        outcome.CopiesDone.Should().Be(1);
+        BurnMessages.Describe(outcome).Should().Be(
+            "The drive IGNORED the simulation and BURNED THE DISC FOR REAL. The CD is now written and cannot be reused.");
+        Localizer.Instance.Language = "es";
+        BurnMessages.Describe(outcome).Should().Be(
+            "La unidad IGNORÓ la simulación y GRABÓ EL DISCO DE VERDAD. El CD quedó grabado y no se puede reutilizar.");
+
+        // It is a real burn: verified automatically, even with verification off.
+        _verifier.Calls.Should().Be(1);
+        outcome.Reports.Should().ContainSingle();
+
+        // Persisted per drive identity (vendor|product|firmware), not per session.
+        _settings.TestWriteNotHonoredDrives.Should().Equal("HL-DT-ST|DVD+-RW GU90N|A1C2");
         _settings.TestWrite.Should().BeFalse();
+        _saves.Should().BeGreaterThan(0);
+        var afterRestart = new DriveFlags(_settings);
+        afterRestart.Learn(new DriveId("other-imapi-id", "HL-DT-ST DVD+-RW GU90N (G:\\)"), "HL-DT-ST|DVD+-RW GU90N|A1C2");
+        afterRestart.TestWriteAvailable(new DriveId("other-imapi-id", "x")).Should().BeFalse();
 
         var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
         using var options = new OptionsViewModel(_settings, store, _watcher, _flags);
         options.TestWriteAvailable.Should().BeFalse("the simulation option is hidden for this drive");
+
+        _settings.TestWrite = true;
+        (await RunAsync(Project())).Code.Should().Be("TestWriteUnsupported");
+    }
+
+    [Fact]
+    public async Task Burn_FirstSimulation_WarnsDefaultNoThenConfirmsDrive()
+    {
+        _settings.TestWrite = true;
+        _prompts.FirstSimulationAnswer = false;
+
+        var declined = await RunAsync(Project());
+
+        declined.Code.Should().Be("SimulationDeclined");
+        _burner.Calls.Should().Be(0);
+
+        _prompts.FirstSimulationAnswer = true;
+        (await RunAsync(Project())).Simulated.Should().BeTrue();
+        _flags.TestWriteConfirmed(Drive).Should().BeTrue("the disc stayed blank");
+
+        await RunAsync(Project());
+        _prompts.FirstSimulationAsked.Should().Be(2, "a confirmed drive is not warned again");
+    }
+
+    [Fact]
+    public async Task Burn_SimulationOnUsedCdrw_ErasePromptSaysEraseIsReal()
+    {
+        var blankRw = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
+        _media.Current = blankRw with { State = MediaState.Closed };
+        _eraser.OnErase = () => _media.Current = blankRw;
+        _settings.TestWrite = true;
+        _prompts.EraseAnswer = true;
+
+        await RunAsync(Project());
+
+        _prompts.EraseAskedInSimulation.Should().BeTrue();
+        _eraser.Count.Should().Be(1);
+        Localizer.Instance["EraseConfirmTextSimulation"].Should().Contain("REAL");
     }
 
     [Fact]
@@ -391,6 +454,27 @@ public sealed class BurnCoordinatorTests : IDisposable
         _verifier.Calls.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(typeof(IOException))]
+    [InlineData(typeof(UnauthorizedAccessException))]
+    [InlineData(typeof(MusicBurner.Audio.Native.AudioBackendException))]
+    [InlineData(typeof(OpticalException))]
+    public async Task Burn_VerifyThrows_WarningKeepsCopiesAndReports(Type error)
+    {
+        _settings.Verify = true;
+        _settings.Copies = 2;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+        _verifier.ThrowOnCall = 2;
+        _verifier.Error = error == typeof(OpticalException) ? new OpticalException("read failed") : (Exception)Activator.CreateInstance(error, "read failed")!;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success, "a good burn is not a failure because verification broke");
+        outcome.CopiesDone.Should().Be(2);
+        outcome.Reports.Should().ContainSingle("the first copy's report is kept");
+        outcome.Warnings.Should().Contain("VerifyFailed:read failed");
+    }
     [Fact]
     public void Estimate_IncludesVerify()
     {
@@ -680,6 +764,27 @@ public sealed class BurnCoordinatorTests : IDisposable
         public void Dispose() { }
     }
 
+    private sealed class InquiryTransport(string vendor, string product, string revision) : IMmcTransport
+    {
+        public int MaxTransferBytes => 65536;
+
+        public void AcquireExclusive(string appName) { }
+
+        public void ReleaseExclusive() { }
+
+        public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
+        {
+            if (cdb[0] != 0x12) return new MmcResult(true, default, 0);
+            dataIn.Clear();
+            System.Text.Encoding.ASCII.GetBytes(vendor.PadRight(8)).CopyTo(dataIn[8..]);
+            System.Text.Encoding.ASCII.GetBytes(product.PadRight(16)).CopyTo(dataIn[16..]);
+            System.Text.Encoding.ASCII.GetBytes(revision.PadRight(4)).CopyTo(dataIn[32..]);
+            return new MmcResult(true, default, 36);
+        }
+
+        public void Dispose() { }
+    }
+
     private sealed class RecordingBurner : IDiscBurner
     {
         public int Calls { get; private set; }
@@ -731,10 +836,15 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public int FailingSectors { get; set; }
 
+        public int ThrowOnCall { get; set; }
+
+        public Exception? Error { get; set; }
+
         public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
                                    IProgress<BurnProgress> p, CancellationToken ct)
         {
             Calls++;
+            if (Calls == ThrowOnCall && Error is not null) throw Error;
             p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
             var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
                 tr.Number == 1 ? FailingSectors : 0, 0, 0xDEADBEEF)).ToList();
@@ -748,12 +858,25 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public bool NoCdTextAnswer { get; set; }
 
+        public bool FirstSimulationAnswer { get; set; } = true;
+
+        public int FirstSimulationAsked { get; private set; }
+
+        public bool? EraseAskedInSimulation { get; private set; }
+
         public int EraseAsked { get; private set; }
 
         public int NoCdTextAsked { get; private set; }
 
-        public Task<bool> ConfirmEraseAsync(CancellationToken ct)
+        public Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct)
         {
+            FirstSimulationAsked++;
+            return Task.FromResult(FirstSimulationAnswer);
+        }
+
+        public Task<bool> ConfirmEraseAsync(bool simulation, CancellationToken ct)
+        {
+            EraseAskedInSimulation = simulation;
             EraseAsked++;
             return Task.FromResult(EraseAnswer);
         }

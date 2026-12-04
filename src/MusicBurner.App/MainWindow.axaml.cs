@@ -132,7 +132,7 @@ public partial class MainWindow : Window
     /// <summary>Runs one file action at a time, never during a burn; errors are logged, never thrown into the UI loop.</summary>
     private async Task Guard(Func<Task> action)
     {
-        if (_busy || _vm is null || _vm.IsBurning) return;
+        if (_busy || _vm is null || _vm.IsBurning || _vm.IsBusy) return;
         _busy = true;
         try
         {
@@ -160,7 +160,7 @@ public partial class MainWindow : Window
     private async Task NewAsync()
     {
         if (_vm?.Session is null || !await ConfirmDiscardAsync()) return;
-        _vm.NewProject();
+        await _vm.NewProjectAsync();
     }
 
     private async Task OpenAsync()
@@ -171,7 +171,7 @@ public partial class MainWindow : Window
         var loc = Localizer.Instance;
         try
         {
-            await _vm.OpenProjectAsync(path);
+            if (!await _vm.OpenProjectAsync(path)) return;
         }
         catch (Exception ex) when (ex is ProjectFileException or IOException or UnauthorizedAccessException)
         {
@@ -215,20 +215,12 @@ public partial class MainWindow : Window
     /// <summary>"Save tags to files" (spec §11.2): always asks first; never automatic.</summary>
     private async Task SaveTagsAsync()
     {
-        if (_vm?.TagSaver is not { } saver || _vm.Tracks is not { } tracks || tracks.Project.Tracks.Count == 0) return;
+        if (_vm?.TagSaver is null || _vm.Tracks is not { } tracks || tracks.Project.Tracks.Count == 0) return;
         var loc = Localizer.Instance;
         var title = loc["TagsConfirmTitle"];
         if (!await Dialogs.ConfirmAsync(this, title, loc.Format("TagsConfirmText", tracks.Project.Tracks.Count))) return;
-        tracks.IsLocked = true;
-        TagSaveResult result;
-        try
-        {
-            result = await Task.Run(() => saver.SaveAll(tracks.Project));
-        }
-        finally
-        {
-            tracks.IsLocked = _vm.IsBurning;
-        }
+        // Busy for its whole length: REC, eject and editing wait for it.
+        if (await _vm.SaveTagsAsync() is not { } result) return;
 
         var text = loc.Format("TagsDone", result.Saved);
         if (result.Failed.Count == 0)
@@ -259,8 +251,8 @@ public partial class MainWindow : Window
                 var loc = Localizer.Instance;
                 if (!await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc["CloseBurningText"])) return;
                 _vm.CancelBurn();
-                // Wait for the run to wind down (the image is deleted, the tray unlocked).
-                while (_vm.IsBurning) await Task.Delay(200);
+                // Wait for the run to wind down (the image is deleted, the tray unlocked) and its result dialog.
+                if (_vm.CurrentRec is { } rec) await rec;
             }
 
             _busy = false;
@@ -281,10 +273,16 @@ public partial class MainWindow : Window
     /// <summary>Burn confirmations as modal dialogs over the main window.</summary>
     private sealed class WindowBurnPrompts(Window owner) : IBurnPrompts
     {
-        public Task<bool> ConfirmEraseAsync(CancellationToken ct)
+        public Task<bool> ConfirmEraseAsync(bool simulation, CancellationToken ct)
         {
             var loc = Localizer.Instance;
-            return Dialogs.ConfirmAsync(owner, loc["EraseConfirmTitle"], loc["EraseConfirmText"]);
+            return Dialogs.ConfirmAsync(owner, loc["EraseConfirmTitle"], loc[simulation ? "EraseConfirmTextSimulation" : "EraseConfirmText"]);
+        }
+
+        public Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct)
+        {
+            var loc = Localizer.Instance;
+            return Dialogs.ConfirmAsync(owner, loc["FirstSimulationTitle"], loc["FirstSimulationText"]);
         }
 
         public Task<bool> ConfirmBurnWithoutCdTextAsync(CancellationToken ct)

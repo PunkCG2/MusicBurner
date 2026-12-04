@@ -61,6 +61,11 @@ public sealed partial class ActionBarViewModel : ObservableObject
     [NotifyCanExecuteChangedFor(nameof(EjectCommand), nameof(RecCommand), nameof(AddCommand), nameof(CancelBurnCommand))]
     private bool isBurning;
 
+    /// <summary>A project/file operation runs (open, new, save tags, locate, import): REC, eject and add wait for it.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(EjectCommand), nameof(RecCommand), nameof(AddCommand))]
+    private bool isBusy;
+
     /// <summary>The LCD state allows recording (usable blank disc, everything fits).</summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RecCommand))]
@@ -108,17 +113,17 @@ public sealed partial class ActionBarViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanAdd))]
     private void Add() => AddRequested?.Invoke(this, EventArgs.Empty);
 
-    private bool CanAdd() => !IsBurning;
+    private bool CanAdd() => !IsBurning && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanEject))]
     private void Eject() => _drive?.Eject();
 
-    private bool CanEject() => _drive is not null && HasDrive && !IsBurning;
+    private bool CanEject() => _drive is not null && HasDrive && !IsBurning && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRec))]
     private void Rec() => RecRequested?.Invoke(this, EventArgs.Empty);
 
-    private bool CanRec() => CanRecord && !IsBurning;
+    private bool CanRec() => CanRecord && !IsBurning && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(IsBurning))]
     private void CancelBurn() => CancelRequested?.Invoke(this, EventArgs.Empty);

@@ -171,7 +171,7 @@ internal static class Dialogs
     }
 
     /// <summary>Message with an OK button; <paramref name="details"/> (optional) is shown in a read-only box.</summary>
-    public static async Task ShowMessageAsync(Window owner, string title, string text, string? details = null)
+    public static async Task ShowMessageAsync(Window owner, string title, string text, string? details = null, bool critical = false)
     {
         var loc = Localizer.Instance;
         var dialog = CreateWindow(title);
@@ -188,7 +188,15 @@ internal static class Dialogs
                 MaxHeight = 320,
                 MinWidth = 460,
             };
-        dialog.Content = Layout(Text(text), middle, ok, null);
+        var message = Text(text);
+        if (critical)
+        {
+            // Critical: bold, in the warning color.
+            message.FontWeight = FontWeight.Bold;
+            message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("WarningBrush"));
+        }
+
+        dialog.Content = Layout(message, middle, ok, null);
         await dialog.ShowDialog(owner);
     }
 
@@ -204,7 +212,9 @@ internal static class Dialogs
         var notes = BurnMessages.Warnings(o);
         if (notes.Count > 0) text += Environment.NewLine + Environment.NewLine + loc["BurnNotes"] + Environment.NewLine + string.Join(Environment.NewLine, notes);
         if (!o.VerifyOk) text += Environment.NewLine + Environment.NewLine + loc["VerifySuggest"];
-        return ShowMessageAsync(owner, loc["BurnResultTitle"], text, o.Reports.Count == 0 ? null : VerifyReportText(o));
+        // The drive burned for real during a simulation: its own title, so it cannot be mistaken for a routine error.
+        var title = o.BurnedDespiteSimulation ? loc["BurnRealDespiteSimulationTitle"] : loc["BurnResultTitle"];
+        return ShowMessageAsync(owner, title, text, o.Reports.Count == 0 ? null : VerifyReportText(o), o.BurnedDespiteSimulation);
     }
 
     /// <summary>Per-track report: OK, differing sectors, C2 errors, CRC32, plus TOC, CD-Text and read offset.</summary>

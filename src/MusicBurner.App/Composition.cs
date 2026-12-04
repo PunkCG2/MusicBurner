@@ -32,13 +32,15 @@ public static class Composition
         if (demo) RegisterDemo(services);
         else RegisterPlatform(services);
 
-        services.AddSingleton<SessionDriveFlags>();
+        // Persisted per-drive simulation flags (written on the UI thread by the coordinator).
+        services.AddSingleton(sp => new DriveFlags(sp.GetRequiredService<AppSettings>(),
+            () => sp.GetRequiredService<SettingsStore>().Save(sp.GetRequiredService<AppSettings>())));
         services.AddSingleton(sp => new DriveMonitor(sp.GetRequiredService<DriveMediaSource>(), sp.GetRequiredService<AppSettings>()));
         services.AddSingleton(sp => new BurnCoordinator(
             sp.GetRequiredService<DriveMediaSource>(), sp.GetRequiredService<IDiscBurner>(),
             sp.GetRequiredService<IDiscEraser>(), sp.GetRequiredService<IDiscVerifier>(),
             sp.GetRequiredService<IPcmImageFactory>(), sp.GetRequiredService<IDiscHandling>(),
-            sp.GetRequiredService<SessionDriveFlags>(), sp.GetRequiredService<DriveMonitor>())
+            sp.GetRequiredService<DriveFlags>(), sp.GetRequiredService<DriveMonitor>())
         {
             // The demo project's files are fictitious.
             FileExists = demo ? _ => true : File.Exists,
@@ -61,7 +63,10 @@ public static class Composition
     {
         services.AddSingleton<IDriveWatcher, FakeDriveWatcher>(_ => new FakeDriveWatcher());
         services.AddSingleton<IMediaInfoProvider, FakeMediaInfo>();
-        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), sp.GetRequiredService<IMediaInfoProvider>()));
+        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), sp.GetRequiredService<IMediaInfoProvider>())
+        {
+            Flags = sp.GetRequiredService<DriveFlags>(),
+        });
         services.AddSingleton<IDiscBurner, FakeBurner>();
         services.AddSingleton<IDiscEraser, FakeEraser>();
         services.AddSingleton<IDiscVerifier, FakeVerifier>();
@@ -76,14 +81,18 @@ public static class Composition
     {
         services.AddSingleton(_ => CreateWatcher());
         // One MediaInfoProvider per drive: its CD-Text probe cache is keyed by the medium only.
-        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), _ => new MediaInfoProvider()));
+        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), _ => new MediaInfoProvider())
+        {
+            Flags = sp.GetRequiredService<DriveFlags>(),
+        });
         services.AddSingleton<IDiscBurner>(_ => new SaoBurner(CdTextEncoder.ToLeadInSectors));
         services.AddSingleton<IDiscEraser, QuickEraser>();
         services.AddSingleton<IDiscVerifier, DiscVerifier>();
-        services.AddSingleton<IPcmImageFactory>(_ =>
+        services.AddSingleton<IPcmImageFactory>(sp =>
         {
             var images = new PcmImageFactory();
-            images.DeleteStale();
+            // Leftover images of earlier runs are deleted in the background, not on the UI thread.
+            _ = Task.Run(images.DeleteStale);
             return images;
         });
         services.AddSingleton<IDiscHandling, MmcDiscHandling>();
@@ -96,24 +105,9 @@ public static class Composition
     private static IDriveWatcher CreateWatcher()
     {
         if (!OperatingSystem.IsWindows()) return new NoDriveWatcher();
-        try
-        {
-            // Created from an MTA pool thread: constructing it on the STA UI thread deadlocks (observed: the
-            // constructor never returns when called from Avalonia's STA main thread).
-            var created = Task.Run(() => new MusicBurner.Platform.Windows.ImapiDriveWatcher());
-            if (!created.Wait(TimeSpan.FromSeconds(30)))
-            {
-                System.Diagnostics.Trace.TraceError("IMAPI2 drive watcher did not start within 30 s.");
-                return new NoDriveWatcher();
-            }
 
-            return created.Result;
-        }
-        catch (Exception ex) when (ex is not OutOfMemoryException)
-        {
-            // IMAPI2 unavailable (service disabled, stripped Windows): the app still edits projects.
-            System.Diagnostics.Trace.TraceError($"IMAPI2 drive watcher unavailable: {ex.Message}");
-            return new NoDriveWatcher();
-        }
+        // Starts empty and swaps the IMAPI2 watcher in when it is ready: creating it can take seconds (or hang on a
+        // busy drive), and on the STA UI thread it never returns. IMAPI2 unavailable leaves the list empty.
+        return new DeferredDriveWatcher(() => new MusicBurner.Platform.Windows.ImapiDriveWatcher());
     }
 }

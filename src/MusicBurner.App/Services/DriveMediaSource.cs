@@ -58,12 +58,28 @@ public sealed class DriveMediaSource
         try
         {
             using var t = Drives.Open(drive);
+            if (Flags is { } flags && !flags.Knows(drive)) LearnIdentity(flags, drive, t);
             return For(drive).Query(t);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             System.Diagnostics.Trace.TraceWarning($"Medium query of {drive.DisplayName} failed: {ex.Message}");
             return null;
+        }
+    }
+
+    /// <summary>Per-drive simulation flags: the drive identity (INQUIRY) is learned on the first query.</summary>
+    public DriveFlags? Flags { get; init; }
+
+    private static void LearnIdentity(DriveFlags flags, DriveId drive, IMmcTransport t)
+    {
+        try
+        {
+            if (DriveFlags.ReadIdentity(t) is { } id) flags.Learn(drive, id);
+        }
+        catch (OpticalException ex)
+        {
+            System.Diagnostics.Trace.TraceWarning($"INQUIRY of {drive.DisplayName} failed: {ex.Message}");
         }
     }
 
