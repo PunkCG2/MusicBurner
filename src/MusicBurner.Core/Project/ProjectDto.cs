@@ -1,0 +1,38 @@
+namespace MusicBurner.Core.Project;
+
+/// <summary>On-disk shape of a <c>.mbproj</c> file (JSON, camelCase).</summary>
+internal sealed class ProjectDto
+{
+    /// <summary>Format version; see <see cref="ProjectFile.CurrentVersion"/>.</summary>
+    public int? Version { get; set; }
+
+    public BurnSettingsSnapshot? Settings { get; set; }
+
+    /// <summary><see cref="Model.BurnProject.InitialSilenceSectors"/>.</summary>
+    public int InitialSilenceSectors { get; set; }
+
+    public int DitherSeed { get; set; }
+
+    /// <summary>Disc values keyed by <see cref="Model.CdTextField"/> name. "" is an explicit empty value; null values are not written.</summary>
+    public Dictionary<string, string>? Disc { get; set; }
+
+    public List<TrackDto>? Tracks { get; set; }
+}
+
+/// <summary>One track of a <c>.mbproj</c> file.</summary>
+internal sealed class TrackDto
+{
+    /// <summary>Source path, relative to the project file's folder when possible, always with "/" separators.</summary>
+    public string? Path { get; set; }
+
+    public int PauseBeforeSectors { get; set; }
+
+    /// <summary>
+    /// Own values keyed by <see cref="Model.CdTextField"/> name. An absent key inherits from the disc;
+    /// "" is an explicit empty value that overrides the disc.
+    /// </summary>
+    public Dictionary<string, string>? Own { get; set; }
+
+    /// <summary>Extra (non-CD-Text) values, stored as-is (null values included).</summary>
+    public Dictionary<string, string?>? Extra { get; set; }
+}
