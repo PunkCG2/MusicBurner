@@ -7,7 +7,45 @@
     <!-- Neutral resources (Strings.resx) are English; Strings.es.resx is the Spanish satellite. -->
     <NeutralLanguage>en</NeutralLanguage>
     <SatelliteResourceLanguages>en;es</SatelliteResourceLanguages>
+    <!-- AssemblyName stays MusicBurner.App (avares:// URIs); publish-win.ps1 renames the exe. -->
+    <ApplicationIcon>Assets\MusicBurner.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <PropertyGroup Label="Version">
+    <Version>1.0.0</Version>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <FileVersion>1.0.0.0</FileVersion>
+    <InformationalVersion>1.0.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>MusicBurner</Product>
+    <AssemblyTitle>MusicBurner</AssemblyTitle>
+    <Description>Audio CD burner with CD-Text</Description>
+    <Copyright>GPL-3.0-or-later</Copyright>
+  </PropertyGroup>
+
+  <!-- Spec §3/§10: one self-contained MusicBurner.exe with FFmpeg embedded (scripts/publish-win.ps1).
+       Native libraries self-extract on first run; no trimming and no Native AOT (Avalonia
+       compiled bindings and FFmpeg.AutoGen's dynamic loader are not trim-annotated). -->
+  <PropertyGroup Label="Publish" Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishTrimmed>false</PublishTrimmed>
+    <PublishAot>false</PublishAot>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <!-- ~109 MB uncompressed; compressed it fits the 40-80 MB budget of §10. -->
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+  </PropertyGroup>
+
+  <!-- SkiaSharp/HarfBuzzSharp ship ~100 MB of native .pdb files that single-file leaves
+       next to the exe. They are not needed to run; drop them from the publish output. -->
+  <Target Name="DropNativePackageSymbolsFromPublish" AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(PublishSingleFile)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(Extension)' == '.pdb' and '%(ResolvedFileToPublish.NuGetPackageId)' != ''" />
+    </ItemGroup>
+  </Target>
 
   <ItemGroup>
     <!-- Embedded OFL fonts (Inter, DSEG7 Classic, Share Tech Mono) with their licenses. -->

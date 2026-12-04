@@ -36,3 +36,6 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 .claude/worktrees/
+
+# Publish output (scripts/publish-win.ps1)
+out/
