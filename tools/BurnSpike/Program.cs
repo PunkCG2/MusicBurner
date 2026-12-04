@@ -1,0 +1,741 @@
+// BurnSpike: hardware spike for plan task 18 (reworked). Builds the plan of a real album (layout, CD-Text, media),
+// and on explicit request simulates (Test Write) or really burns it with SaoBurner over ImapiTransport, then verifies.
+//
+// Usage:
+//   BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]
+//             [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only]
+//
+//   (no action)   plan only (same as --plan-only): no image is built and nothing is written.
+//   --simulate    builds the PCM image, runs SaoBurner with TestWrite=true, then checks that the disc is still blank.
+//   --burn        real burn (TestWrite=false). Needs --i-understand-this-writes-the-disc AND typing YES at the prompt.
+//   --verify      after --burn: MediaRefresher + DiscVerifier. Alone: verifies an already burned disc against the album.
+//
+// Every MMC CHECK CONDITION (SK/ASC/ASCQ) and every exception is logged to the console and %TEMP%\BurnSpike\*.log.
+
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using BurnSpike;
+using MusicBurner.Audio;
+using MusicBurner.Audio.Native;
+using MusicBurner.Core.CdText;
+using MusicBurner.Core.Layout;
+using MusicBurner.Core.Model;
+using MusicBurner.Optical;
+using MusicBurner.Optical.Burn;
+using MusicBurner.Optical.Mmc;
+using MusicBurner.Optical.Verify;
+using MusicBurner.Platform.Windows;
+using MusicBurner.Tags;
+
+const string ConfirmFlag = "--i-understand-this-writes-the-disc";
+string[] supportedExtensions = [".mp3", ".flac", ".wav", ".wma"];
+var inv = CultureInfo.InvariantCulture;
+
+Console.OutputEncoding = Encoding.UTF8;
+
+// ---------------------------------------------------------------- arguments
+string? album = null;
+string? driveLetter = null;
+var speed = 16;
+var pauseSec = 0.0;
+var initialSilenceSec = 3.0;
+var noCdText = false;
+var simulate = false;
+var burn = false;
+var confirmed = false;
+var verify = false;
+var planOnly = false;
+
+for (var i = 0; i < args.Length; i++)
+{
+    var a = args[i];
+    var hasValue = i + 1 < args.Length;
+    switch (a)
+    {
+        case "--album" when hasValue: album = args[++i]; break;
+        case "--drive" when hasValue: driveLetter = args[++i]; break;
+        case "--speed" when hasValue && int.TryParse(args[i + 1], NumberStyles.Integer, inv, out var sp) && sp >= 0:
+            speed = sp; i++; break;
+        case "--pause-sec" when hasValue && double.TryParse(args[i + 1], NumberStyles.Float, inv, out var ps) && ps >= 0:
+            pauseSec = ps; i++; break;
+        case "--initial-silence-sec" when hasValue && double.TryParse(args[i + 1], NumberStyles.Float, inv, out var si) && si >= 0:
+            initialSilenceSec = si; i++; break;
+        case "--no-cdtext": noCdText = true; break;
+        case "--simulate": simulate = true; break;
+        case "--burn": burn = true; break;
+        case ConfirmFlag: confirmed = true; break;
+        case "--verify": verify = true; break;
+        case "--plan-only": planOnly = true; break;
+        default:
+            Console.Error.WriteLine($"Unknown or malformed argument: {a}");
+            return Usage();
+    }
+}
+
+if (album is null)
+{
+    return Usage();
+}
+
+if (simulate && burn)
+{
+    Console.Error.WriteLine("--simulate and --burn are mutually exclusive.");
+    return 2;
+}
+
+if (burn && !confirmed)
+{
+    Console.Error.WriteLine($"--burn writes the disc for real and needs {ConfirmFlag}.");
+    return 2;
+}
+
+if (planOnly && (simulate || burn || verify))
+{
+    Console.Error.WriteLine("--plan-only cannot be combined with --simulate, --burn or --verify.");
+    return 2;
+}
+
+if (simulate && verify)
+{
+    Console.Error.WriteLine("--verify is meaningless after --simulate (the disc stays blank).");
+    return 2;
+}
+
+var mode = simulate ? "SIMULATE (Test Write)" : burn ? "REAL BURN" : verify ? "VERIFY existing disc" : "PLAN ONLY";
+
+using var cts = new CancellationTokenSource();
+LoggingTransport? activeTransport = null;
+DateTime? lastCtrlC = null;
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    if (cts.IsCancellationRequested)
+    {
+        return;
+    }
+
+    // Real burn already writing: cancelling ruins the CD-R, so require a second Ctrl+C within 5 s.
+    if (burn && activeTransport is { WriteStarted: true })
+    {
+        var now = DateTime.UtcNow;
+        if (lastCtrlC is not { } prev || now - prev > TimeSpan.FromSeconds(5))
+        {
+            lastCtrlC = now;
+            Log.Error("Ctrl+C during a REAL BURN: cancelling now leaves the CD-R unusable. Press Ctrl+C again within 5 s to cancel anyway.");
+            return;
+        }
+    }
+
+    Log.Error("Ctrl+C: cancelling." + (burn ? " NOTE: a real burn cancelled mid-way leaves a CD-R unusable." : string.Empty));
+    cts.Cancel();
+};
+var ct = cts.Token;
+
+Log.Open();
+Log.Line("Console: " + NativeMethods.DisableQuickEdit());
+try
+{
+    return Run();
+}
+catch (OperationCanceledException)
+{
+    Log.Error("Cancelled.");
+    return 130;
+}
+catch (Exception ex)
+{
+    Log.Exception("Unhandled failure", ex);
+    return 1;
+}
+finally
+{
+    Log.Line($"Log file: {Log.FilePath}");
+    Log.Close();
+}
+
+int Run()
+{
+    Log.Line($"BurnSpike  mode: {mode}");
+    Log.Line($"Album folder: {Path.GetFullPath(album)}");
+    Log.Line(string.Create(inv, $"Options: speed={SpeedText(speed)} pause={pauseSec}s initial-silence={initialSilenceSec}s cdtext={(noCdText ? "off" : "on")}"));
+    Log.Line();
+
+    // ---------------------------------------------------------------- tracks
+    if (!Directory.Exists(album))
+    {
+        Log.Error($"Folder not found: {album}");
+        return 2;
+    }
+
+    var files = Directory.EnumerateFiles(album)
+        .Where(f => supportedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+        .OrderBy(f => Path.GetFileName(f), NaturalComparer.Instance)
+        .ToList();
+    if (files.Count == 0)
+    {
+        Log.Error($"No supported audio files ({string.Join(", ", supportedExtensions)}) in {album}");
+        return 2;
+    }
+
+    Log.Line($"FFmpeg {FfmpegLoader.EnsureLoaded()}");
+
+    var tags = new List<TrackTags>();
+    var infos = new List<AudioInfo>();
+    foreach (var f in files)
+    {
+        ct.ThrowIfCancellationRequested();
+        TrackTags t;
+        try
+        {
+            t = TagReader.Read(f);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Error($"Tags unreadable for {Path.GetFileName(f)} ({ex.GetType().Name}: {ex.Message}); using no tags.");
+            t = new TrackTags(new Dictionary<CdTextField, string>(), new Dictionary<string, string>(), null, null, null, null, null, null);
+        }
+
+        tags.Add(t);
+        Log.Progress($"Probing {Path.GetFileName(f)}", toFile: false);
+        infos.Add(AudioProbe.Probe(f, ct));
+    }
+
+    var project = new BurnProject
+    {
+        InitialSilenceSectors = (int)Math.Round(initialSilenceSec * 75),
+        // Fixed seed: simulate and burn runs must produce a bit-identical image (compare the logged SHA-256).
+        DitherSeed = 0,
+    };
+    foreach (var (k, v) in DiscDefaults.FromTracks(tags))
+    {
+        if (!string.IsNullOrWhiteSpace(v))
+        {
+            project.Disc.Values[k] = v;
+        }
+    }
+
+    var titleFromFileName = new HashSet<int>();
+    for (var i = 0; i < files.Count; i++)
+    {
+        var item = new TrackItem
+        {
+            SourcePath = files[i],
+            SourceFrames = infos[i].Frames44k,
+            PauseBeforeSectors = i == 0 ? 0 : (int)Math.Round(pauseSec * 75),
+        };
+        foreach (var (f, v) in tags[i].CdText)
+        {
+            if (InheritableValue.IsDiscOnly(f) || string.IsNullOrWhiteSpace(v))
+            {
+                continue;
+            }
+
+            // Inherit (leave unset) when equal to the disc value.
+            if (!InheritableValue.IsTrackOnly(f) && project.Disc.Values.TryGetValue(f, out var dv) && string.Equals(dv, v, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            item.Own[f] = v;
+        }
+
+        if (project.Effective(item, CdTextField.Title) is null)
+        {
+            item.Own[CdTextField.Title] = Path.GetFileNameWithoutExtension(files[i]);
+            titleFromFileName.Add(i);
+        }
+
+        project.Tracks.Add(item);
+    }
+
+    var layout = DiscLayoutBuilder.Build(project);
+
+    // ---------------------------------------------------------------- drive and media
+    using var watcher = new ImapiDriveWatcher();
+    DriveId? drive = SelectDrive(watcher);
+    LoggingTransport? transport = null;
+    MediaInfo? media = null;
+    if (drive is not null)
+    {
+        // In --simulate the transport refuses SEND CUE SHEET / WRITE unless page 05h was selected with Test Write.
+        transport = new LoggingTransport(watcher.Open(drive)) { RequireTestWrite = simulate };
+        activeTransport = transport;
+        try
+        {
+            media = new MediaInfoProvider().Query(transport);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Exception("MediaInfoProvider.Query failed", ex);
+        }
+    }
+
+    using var transportScope = transport;
+
+    // ---------------------------------------------------------------- CD-Text
+    var cdOptions = new CdTextOptions();
+    var cdUsage = CdTextUsage.Percent(project, cdOptions);
+    CdTextBlock? cdText = null;
+    string? cdError = null;
+    if (!noCdText)
+    {
+        try
+        {
+            var block = CdTextEncoder.Encode(project, cdOptions);
+            cdText = block.Packs.IsEmpty ? null : block;
+        }
+        catch (InvalidOperationException ex)
+        {
+            cdError = ex.Message;
+        }
+    }
+
+    // ---------------------------------------------------------------- validation
+    var capacity = media is { LastLeadOutLba: > 0 } ? media.LastLeadOutLba : 0;
+    var issues = LayoutValidation.Validate(layout, capacity > 0 ? capacity : long.MaxValue);
+
+    // ---------------------------------------------------------------- plan
+    PrintPlan(project, layout, infos, titleFromFileName, files);
+    Log.Line();
+    Log.Line("== CD-Text ==");
+    if (noCdText)
+    {
+        Log.Line("  disabled (--no-cdtext)");
+    }
+    else
+    {
+        Log.Line(string.Create(inv, $"  usage: {cdUsage:0.0}% of {CdTextEncoder.MaxTextPacks} text packs (language 0x{cdOptions.LanguageCode:X2}, ISO-8859-1)"));
+        if (cdError is not null)
+        {
+            Log.Error("  " + cdError);
+        }
+        else if (cdText is null)
+        {
+            Log.Line("  no CD-Text in this album (nothing to write)");
+        }
+        else
+        {
+            Log.Line($"  block: {cdText.Packs.Length / CdTextEncoder.PackSize} packs, lead-in cycle {CdTextEncoder.ToLeadInSectors(cdText).Length / SaoBurner.LeadInSectorBytes} sectors");
+        }
+    }
+
+    Log.Line();
+    Log.Line("== Fingerprints (compare between simulate and burn runs) ==");
+    var layoutJson = JsonSerializer.Serialize(layout);
+    Log.Line($"  layout SHA-256: {Sha(Encoding.UTF8.GetBytes(layoutJson))}");
+    Log.Line($"  layout JSON: {layoutJson}");
+    if (cdText is not null)
+    {
+        Log.Line($"  CD-Text packs SHA-256: {Sha(cdText.Packs.Span)} ({cdText.Packs.Length} bytes)");
+        Log.Line($"  CD-Text lead-in SHA-256: {Sha(CdTextEncoder.ToLeadInSectors(cdText))}");
+    }
+    else
+    {
+        Log.Line("  CD-Text: none");
+    }
+
+    Log.Line();
+    Log.Line("== Drive / media ==");
+    if (drive is null)
+    {
+        Log.Line("  no drive");
+    }
+    else
+    {
+        Log.Line($"  drive: {drive.DisplayName}");
+        Log.Line($"  MaxTransferBytes: {transport!.MaxTransferBytes}");
+        if (media is null)
+        {
+            Log.Line("  media: query failed (see above)");
+        }
+        else
+        {
+            Log.Line($"  kind: {media.Kind}   state: {media.State}");
+            Log.Line($"  lead-in start LBA: {media.LeadInStartLba}   last lead-out LBA: {media.LastLeadOutLba}" +
+                     (media.LastLeadOutLba > 0 ? $" ({Msf(media.LastLeadOutLba)})" : string.Empty));
+            Log.Line($"  write speeds: {(media.WriteSpeedsX.Count == 0 ? "(none reported)" : string.Join(", ", media.WriteSpeedsX.Select(s => s + "x")))}");
+            Log.Line($"  CdTextCapable: {media.CdTextCapable}   TestWriteCapable: {media.TestWriteCapable}   BufeCapable: {media.BufeCapable}");
+        }
+    }
+
+    Log.Line();
+    Log.Line("== Capacity / validation ==");
+    Log.Line($"  program length: {layout.LeadOutLba} sectors ({Msf(layout.LeadOutLba)})");
+    if (capacity > 0)
+    {
+        Log.Line(string.Create(inv, $"  capacity: {capacity} sectors ({Msf(capacity)}), used {100.0 * layout.LeadOutLba / capacity:0.0}%, free {Msf(Math.Max(0, capacity - layout.LeadOutLba))}"));
+    }
+    else
+    {
+        Log.Line("  capacity: unknown (no blank CD in the drive) — capacity check skipped");
+    }
+
+    if (issues.Count == 0)
+    {
+        Log.Line("  layout: OK (<= 99 tracks, every track >= 4 s, fits)");
+    }
+    else
+    {
+        foreach (var issue in issues)
+        {
+            Log.Error($"  layout issue: {issue.Kind}{(issue.Track is { } n ? $" (track {n})" : string.Empty)}");
+        }
+    }
+
+    var damaged = infos.Select((x, i) => (x, i)).Where(p => p.x.DamagedFrames > 0).ToList();
+    foreach (var (x, i) in damaged)
+    {
+        Log.Error($"  warning: track {i + 1} has {x.DamagedFrames} damaged frames (skipped by the decoder)");
+    }
+
+    if (media is not null && media.WriteSpeedsX.Count > 0 && speed > 0 && !media.WriteSpeedsX.Contains(speed))
+    {
+        Log.Error($"  warning: {speed}x is not a reported write speed; the drive will pick the nearest one");
+    }
+
+    if (!simulate && !burn && !verify)
+    {
+        Log.Line();
+        Log.Line("Plan only: no image built, nothing written.");
+        return issues.Count == 0 && cdError is null ? 0 : 3;
+    }
+
+    // ---------------------------------------------------------------- preconditions for drive actions
+    if (transport is null || media is null)
+    {
+        Log.Error("No usable drive/media: cannot continue.");
+        return 1;
+    }
+
+    if (issues.Count > 0 || cdError is not null)
+    {
+        Log.Error("Plan has errors: refusing to continue.");
+        return 3;
+    }
+
+    if (simulate || burn)
+    {
+        if (media.Kind is not (MediaKind.CdR or MediaKind.CdRw) || media.State != MediaState.Blank)
+        {
+            Log.Error($"Need a blank CD-R/RW; found {media.Kind} / {media.State}.");
+            return 1;
+        }
+
+        if (capacity <= 0)
+        {
+            Log.Error("Disc capacity unknown: refusing to write.");
+            return 1;
+        }
+
+        if (cdText is not null && !media.CdTextCapable)
+        {
+            Log.Error("Drive/media did not pass the CD-Text (SAO + R-W + page 05h) probe. Re-run with --no-cdtext to write without CD-Text.");
+            return 1;
+        }
+
+        if (simulate && !media.TestWriteCapable)
+        {
+            Log.Error("Drive does not report Test Write for this media: simulation is not possible.");
+            return 1;
+        }
+    }
+    else if (media.State is MediaState.Blank or MediaState.None)
+    {
+        Log.Error($"--verify needs a burned disc; found {media.Kind} / {media.State}.");
+        return 1;
+    }
+
+    if (burn)
+    {
+        Log.Line();
+        Log.Line("!!! REAL BURN: this writes the CD-R permanently (it cannot be erased). !!!");
+        Log.Line(string.Create(inv, $"!!! {project.Tracks.Count} tracks, {Msf(layout.LeadOutLba)}, {SpeedText(speed)},CD-Text {(cdText is null ? "off" : "on")} on {drive!.DisplayName}"));
+        if (Console.IsInputRedirected)
+        {
+            Log.Error("stdin is redirected: the YES confirmation must be typed interactively. Aborting.");
+            return 2;
+        }
+
+        Log.Drain();
+        Console.Write("Type YES (uppercase) to burn, anything else aborts: ");
+        var answer = Console.ReadLine();
+        if (!string.Equals(answer?.Trim(), "YES", StringComparison.Ordinal))
+        {
+            Log.Line("Not confirmed. Nothing written.");
+            return 2;
+        }
+
+        Log.Line("Confirmed by user.");
+    }
+
+    // Keep the system awake for the whole image/burn/verify run (same thread sets and clears the state).
+    Log.Line(NativeMethods.KeepAwake() ? "System sleep blocked (SetThreadExecutionState)." : "!! SetThreadExecutionState failed: disable sleep manually.");
+    try
+    {
+        return Act(transport, media, project, layout, cdText);
+    }
+    finally
+    {
+        NativeMethods.AllowSleep();
+    }
+}
+
+int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLayout layout, CdTextBlock? cdText)
+{
+    // ---------------------------------------------------------------- image
+    var tempDir = Path.Combine(Path.GetTempPath(), "BurnSpike");
+    Log.Line();
+    Log.Line($"== Building PCM image in {tempDir} ({PcmImageBuilder.RequiredBytes(layout) / (1024.0 * 1024.0):0.0} MiB) ==");
+    using var image = PcmImageBuilder.Build(project, layout, new PipelineOptions(), tempDir, new FractionProgress("image"), ct);
+    Log.Line("Image ready.");
+    Log.Line($"  PCM image SHA-256: {ImageSha(image)} ({image.TotalFrames} frames)");
+
+    if (simulate || burn)
+    {
+        var opts = new BurnOptions(speed, TestWrite: simulate, Bufe: media.BufeCapable);
+        Log.Line();
+        Log.Line($"== {(simulate ? "Simulation (TestWrite=true)" : "Burn (TestWrite=false)")}: speed {SpeedText(opts.SpeedX)}, BUFE {opts.Bufe}, CD-Text {(cdText is null ? "off" : "on")} ==");
+        var burner = new SaoBurner(CdTextEncoder.ToLeadInSectors);
+        var started = DateTime.Now;
+        try
+        {
+            burner.Burn(transport, layout, image, cdText, opts, new PhaseProgress(), ct);
+        }
+        catch (BurnException ex) when (ex.Code == "TestWriteNotHonored")
+        {
+            transport.Flush();
+            Log.Exception("SIMULATION NOT HONORED: the drive reports the disc is no longer blank", ex);
+            return 1;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            transport.Flush();
+            Log.Exception(simulate ? "Simulation failed" : "Burn failed", ex);
+            return 1;
+        }
+
+        transport.Flush();
+        Log.Line($"SaoBurner.Burn returned OK after {(DateTime.Now - started).TotalSeconds:0}s.");
+        if (transport.ReleaseFailure is { } rel)
+        {
+            Log.Error($"WARNING: ReleaseExclusive failed after the {(simulate ? "simulation" : "burn")} ({rel.GetType().Name}: {rel.Message}). " +
+                      "The write itself completed; continuing.");
+        }
+
+        if (simulate)
+        {
+            // Independent blank check: raw READ DISC INFORMATION plus a fresh MediaInfo (no cache).
+            int status;
+            MediaInfo after;
+            try
+            {
+                var di = new MmcDevice(transport).ReadDiscInformation();
+                status = di.Length > 2 ? di[2] & 0x03 : -1;
+                after = new MediaInfoProvider(probeCdText: false).Query(transport);
+            }
+            catch (OpticalException ex)
+            {
+                transport.Flush();
+                Log.Exception("Post-simulation blank check could not read the disc state", ex);
+                Log.Error("RESULT: simulation finished but its blank check is INCONCLUSIVE. Do NOT burn yet: eject, reinsert, " +
+                          "run --plan-only and confirm 'state: Blank' first.");
+                return 1;
+            }
+
+            Log.Line($"READ DISC INFORMATION disc status = {status} ({(status == 0 ? "blank" : status == 1 ? "appendable" : status < 0 ? "short reply" : "complete")})");
+            Log.Line($"MediaInfo after simulation: {after.Kind} / {after.State}");
+            if (status == 0 && after.State == MediaState.Blank)
+            {
+                Log.Line("RESULT: simulation completed and the disc is still BLANK.");
+                Log.Line("NEXT: eject the disc, reinsert it, run this tool with --plan-only and confirm 'state: Blank' " +
+                         "(and the same layout / CD-Text SHA-256) before running --burn.");
+                return 0;
+            }
+
+            Log.Error("RESULT: simulation NOT respected: the disc is no longer blank.");
+            return 1;
+        }
+
+        Log.Line("RESULT: real burn completed without drive errors.");
+        if (!verify)
+        {
+            return 0;
+        }
+    }
+
+    return RunVerify(transport, layout, image, cdText) ? 0 : 1;
+}
+
+bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.Audio.IPcmImage image, CdTextBlock? cdText)
+{
+    Log.Line();
+    Log.Line("== Verify ==");
+    var dev = new MmcDevice(transport);
+    Log.Line("Refreshing media (waiting for a TOC, up to 90 s)...");
+    var refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
+    if (refresh == RefreshResult.NeedsReload)
+    {
+        Log.Line("No TOC yet: ejecting. Close the tray (reinsert the disc) and press Enter.");
+        try
+        {
+            dev.StartStop(eject: true);
+        }
+        catch (OpticalException ex)
+        {
+            Log.Exception("Eject failed (eject manually)", ex);
+        }
+
+        transport.Flush();
+        Log.Drain();
+        Console.ReadLine();
+        refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
+        if (refresh == RefreshResult.NeedsReload)
+        {
+            Log.Error("Still no TOC after reload: cannot verify. Re-run later with --verify only.");
+            return false;
+        }
+    }
+
+    transport.Flush();
+    Log.Line("TOC present.");
+
+    VerifyReport report;
+    try
+    {
+        report = new DiscVerifier().Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        transport.Flush();
+        Log.Exception("Verification failed", ex);
+        return false;
+    }
+
+    transport.Flush();
+    Log.Line($"TOC: {(report.TocOk ? "OK" : "MISMATCH")}");
+    Log.Line($"CD-Text: {report.CdText}");
+    Log.Line($"Read offset (write+read, samples): {report.ReadOffsetSamples}");
+    Log.Line(" #   result  differing  C2-sectors  CRC32");
+    foreach (var t in report.Tracks)
+    {
+        Log.Line(string.Create(inv, $"{t.Number,2}   {(t.Ok ? "OK  " : "FAIL")}    {t.DifferingSectors,9}  {t.C2Errors,10}  {t.Crc32:X8}"));
+    }
+
+    Log.Line($"RESULT: verify {(report.Ok ? "OK" : "FAILED")}");
+    return report.Ok;
+}
+
+void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, HashSet<int> titleFromFileName, List<string> files)
+{
+    Log.Line();
+    Log.Line("== Disc ==");
+    foreach (var f in new[] { CdTextField.Title, CdTextField.Performer, CdTextField.Songwriter, CdTextField.Composer, CdTextField.Genre, CdTextField.UpcEan })
+    {
+        if (project.Disc.Values.TryGetValue(f, out var v) && v is not null)
+        {
+            Log.Line($"  {f,-10}: {v}");
+        }
+    }
+
+    Log.Line($"  MCN       : {layout.Mcn ?? "(none)"}");
+    Log.Line(string.Create(inv, $"  initial silence: {project.InitialSilenceSectors} sectors; pause between tracks: {(project.Tracks.Count > 1 ? project.Tracks[1].PauseBeforeSectors : 0)} sectors"));
+    Log.Line();
+    Log.Line("== Tracks ==");
+    for (var i = 0; i < project.Tracks.Count; i++)
+    {
+        var t = project.Tracks[i];
+        var l = layout.Tracks[i];
+        var info = infos[i];
+        var title = project.Effective(t, CdTextField.Title) + (titleFromFileName.Contains(i) ? " [title from file name]" : string.Empty);
+        var performer = project.Effective(t, CdTextField.Performer) ?? "-";
+        var inherited = t.Own.ContainsKey(CdTextField.Performer) ? string.Empty : " (disc)";
+        Log.Line(string.Create(inv, $"{l.Number,2}. {title}"));
+        Log.Line(string.Create(inv, $"    performer: {performer}{inherited}") +
+                 (project.Effective(t, CdTextField.Songwriter) is { } sw ? $"   songwriter: {sw}" : string.Empty) +
+                 (project.Effective(t, CdTextField.Composer) is { } co ? $"   composer: {co}" : string.Empty) +
+                 (t.Own.TryGetValue(CdTextField.Isrc, out var isrc) && isrc is not null ? $"   ISRC: {isrc}" : string.Empty));
+        Log.Line(string.Create(inv,
+            $"    audio {Dur(info.Frames44k)} ({info.Codec}, {info.SampleRate} Hz, {info.Bits} bit, {info.Channels} ch{(info.HasGaplessInfo ? string.Empty : ", no gapless info")})" +
+            $"   index0 {l.Index0Lba} index1 {l.Index1Lba} end {l.EndLba} ({Msf(l.EndLba - l.Index1Lba)})"));
+        Log.Line($"    file: {Path.GetFileName(files[i])}");
+    }
+
+    Log.Line();
+    Log.Line($"Total: {project.Tracks.Count} tracks, {Msf(layout.LeadOutLba)} ({layout.LeadOutLba} sectors incl. initial silence/pauses)");
+}
+
+DriveId? SelectDrive(ImapiDriveWatcher watcher)
+{
+    if (watcher.Drives.Count == 0)
+    {
+        Log.Error("No optical drive found.");
+        return null;
+    }
+
+    if (driveLetter is null)
+    {
+        if (watcher.Drives.Count > 1 && (simulate || burn))
+        {
+            Log.Error($"Several drives present: --drive is required with --simulate/--burn. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
+            return null;
+        }
+
+        if (watcher.Drives.Count > 1)
+        {
+            Log.Line($"Several drives; using the first. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
+        }
+
+        return watcher.Drives[0];
+    }
+
+    var tag = "(" + driveLetter.TrimEnd('\\', ':').ToUpperInvariant() + ":\\)";
+    var match = watcher.Drives.FirstOrDefault(d => d.DisplayName.EndsWith(tag, StringComparison.Ordinal));
+    if (match is null)
+    {
+        Log.Error($"Drive {driveLetter} not found. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
+    }
+
+    return match;
+}
+
+static string SpeedText(int x) => x <= 0 ? "max" : x.ToString(CultureInfo.InvariantCulture) + "x";
+
+static string Sha(ReadOnlySpan<byte> data) => Convert.ToHexString(SHA256.HashData(data));
+
+static string ImageSha(MusicBurner.Core.Audio.IPcmImage image)
+{
+    using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    var buf = new byte[1 << 20];
+    long frame = 0;
+    int n;
+    while ((n = image.Read(frame, buf)) > 0)
+    {
+        h.AppendData(buf, 0, n);
+        frame += n / 4;
+    }
+
+    return Convert.ToHexString(h.GetHashAndReset());
+}
+
+static string Msf(long sectors)
+{
+    var neg = sectors < 0;
+    var s = Math.Abs(sectors);
+    return string.Create(CultureInfo.InvariantCulture, $"{(neg ? "-" : string.Empty)}{s / 4500:00}:{s / 75 % 60:00}:{s % 75:00}");
+}
+
+static string Dur(long frames44k)
+{
+    var sec = frames44k / 44100.0;
+    return string.Create(CultureInfo.InvariantCulture, $"{(int)(sec / 60):00}:{sec % 60:00.000}");
+}
+
+static int Usage()
+{
+    Console.Error.WriteLine(
+        "Usage: BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]\n" +
+        "                 [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only]");
+    return 2;
+}
