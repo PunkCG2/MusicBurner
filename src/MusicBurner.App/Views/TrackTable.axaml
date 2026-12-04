@@ -135,6 +135,22 @@
           </DataGridTemplateColumn.CellEditingTemplate>
         </DataGridTemplateColumn>
 
+        <DataGridTemplateColumn Header="{loc:Loc ColDuration}" Width="88" MinWidth="88" IsReadOnly="True">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Duration}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColOrigin}" Width="1*" MinWidth="100" IsReadOnly="True">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell dim" Classes.warn="{Binding IsMissing}"
+                         Text="{Binding Origin}" ToolTip.Tip="{Binding OriginTip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
         <!-- Extra: CD-Text fields beyond the default view. -->
         <DataGridTemplateColumn Header="{loc:Loc ColSongwriter}" Tag="Songwriter" Width="1.2*" MinWidth="100" IsVisible="False">
           <DataGridTemplateColumn.CellTemplate>
@@ -231,22 +247,6 @@
           </DataGridTemplateColumn.CellEditingTemplate>
         </DataGridTemplateColumn>
 
-        <DataGridTemplateColumn Header="{loc:Loc ColDuration}" Width="88" MinWidth="88" IsReadOnly="True">
-          <DataGridTemplateColumn.CellTemplate>
-            <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <TextBlock Classes="cell" Text="{Binding Duration}" />
-            </DataTemplate>
-          </DataGridTemplateColumn.CellTemplate>
-        </DataGridTemplateColumn>
-
-        <DataGridTemplateColumn Header="{loc:Loc ColOrigin}" Width="1*" MinWidth="100" IsReadOnly="True">
-          <DataGridTemplateColumn.CellTemplate>
-            <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <TextBlock Classes="cell dim" Classes.warn="{Binding IsMissing}"
-                         Text="{Binding Origin}" ToolTip.Tip="{Binding OriginTip}" />
-            </DataTemplate>
-          </DataGridTemplateColumn.CellTemplate>
-        </DataGridTemplateColumn>
       </DataGrid.Columns>
     </DataGrid>
 

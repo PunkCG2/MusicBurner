@@ -141,4 +141,5 @@
   <data name="CellCharsetWarning" xml:space="preserve"><value>Not in the CD-Text character set; it will be written as: {0}</value></data>
   <data name="TableEmptyHint" xml:space="preserve"><value>Drag audio files or folders here, or use + Add</value></data>
   <data name="TableDragTip" xml:space="preserve"><value>Drag to reorder</value></data>
+  <data name="ImportTooManyTracks" xml:space="preserve"><value>A CD holds at most {0} tracks.</value></data>
 </root>

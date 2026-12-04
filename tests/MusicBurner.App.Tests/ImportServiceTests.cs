@@ -123,6 +123,80 @@ public sealed class ImportServiceTests : IDisposable
     }
 
     [Fact]
+    public void Import_ExplicitFiles_NaturalOrder()
+    {
+        var ten = Touch("10.flac");
+        var two = Touch("2.flac");
+        var one = Touch("1.flac");
+
+        var r = Service().Import([ten, two, one]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac", "2.flac", "10.flac");
+    }
+
+    [Fact]
+    public void Import_Over99Tracks_RejectsExtrasWithReason()
+    {
+        var files = new[] { Touch("1.flac"), Touch("2.flac"), Touch("3.flac") };
+
+        var r = Service().Import(files, existingTracks: 98);
+
+        r.Added.Should().ContainSingle();
+        r.Rejected.Should().HaveCount(2).And.OnlyContain(x => x.Reason.Contains("99"));
+    }
+
+    [Theory]
+    [InlineData(@"C:\m\01 Luz de neón.flac", "Luz de neón")]
+    [InlineData(@"C:\m\01 - Luz de neón.mp3", "Luz de neón")]
+    [InlineData(@"C:\m\3. Marea alta.wav", "Marea alta")]
+    [InlineData(@"C:\m\10.mp3", "10")]
+    [InlineData(@"C:\m\1999 remix.mp3", "1999 remix")]
+    [InlineData(@"C:\m\Sin número.ogg", "Sin número")]
+    public void TitleFromFileName_StripsExtensionAndTrackNumber(string path, string title) =>
+        ImportService.TitleFromFileName(path).Should().Be(title);
+
+    [Fact]
+    public void Import_NoTitleTag_TitleFromFileName_IsrcNormalized()
+    {
+        var file = Touch("07 - Ventanilla.flac");
+        var svc = new ImportService(new FakeProbe(), _ => new TrackTags(
+            new Dictionary<CdTextField, string> { [CdTextField.Isrc] = "es-a01-24-00007" },
+            new Dictionary<string, string>(), null, null, null, null, null, null));
+
+        var t = svc.Import([file]).Added.Single();
+
+        t.Own[CdTextField.Title].Should().Be("Ventanilla");
+        t.Own[CdTextField.Isrc].Should().Be("ESA012400007");
+    }
+
+    [SkippableFact]
+    public void Import_Folder_DoesNotFollowJunctions()
+    {
+        Touch(@"album\1.flac");
+        Touch(@"outside\9.flac");
+        var link = Path.Combine(_root, "album", "link");
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{Path.Combine(_root, "outside")}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        using (var p = System.Diagnostics.Process.Start(psi)!) p.WaitForExit();
+        Skip.IfNot(Directory.Exists(link), "junctions not available");
+
+        try
+        {
+            var r = Service().Import([Path.Combine(_root, "album")]);
+
+            r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac");
+        }
+        finally
+        {
+            Directory.Delete(link); // removes the junction only
+        }
+    }
+
+    [Fact]
     public void Import_UsesDefaultPauseFromSettings()
     {
         var settings = new AppSettings(CultureInfo.InvariantCulture) { PauseSectors = 150 };

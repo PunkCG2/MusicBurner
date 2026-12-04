@@ -27,12 +27,27 @@ public partial class MainWindow : Window
     /// <summary>"+ Add": pick audio files and append them to the table (spec §6.3).</summary>
     private async void OnAddRequested(object? sender, EventArgs e)
     {
-        if (_vm?.Tracks is not { } tracks) return;
-        var paths = await Dialogs.PickAudioFilesAsync(this);
-        if (paths.Count == 0) return;
-        var result = await tracks.ImportAsync(paths);
-        await Dialogs.ShowRejectedAsync(this, result);
+        if (_vm?.Tracks is not { } tracks || tracks.IsImporting || tracks.IsLocked || _picking) return;
+        _picking = true;
+        try
+        {
+            var paths = await Dialogs.PickAudioFilesAsync(this);
+            if (paths.Count == 0) return;
+            // Null: another import is running or a burn started; nothing was added.
+            var result = await tracks.ImportAsync(paths);
+            if (result is not null) await Dialogs.ShowRejectedAsync(this, result);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError($"Import failed: {ex}");
+        }
+        finally
+        {
+            _picking = false;
+        }
     }
+
+    private bool _picking;
 
     /// <summary>Opens Options (footer button or a click on the drive status line, spec §9.1).</summary>
     private async void OnOptions(object? sender, RoutedEventArgs e)

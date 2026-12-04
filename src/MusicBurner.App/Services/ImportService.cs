@@ -1,3 +1,4 @@
+using MusicBurner.App.Localization;
 using MusicBurner.Core.Model;
 using MusicBurner.Tags;
 
@@ -21,7 +22,7 @@ public sealed record ImportResult(IReadOnlyList<TrackItem> Added, IReadOnlyList<
 /// ("2.mp3" before "10.mp3") and only files with an audio extension are taken from them; files given
 /// explicitly are always probed.
 /// </summary>
-public sealed class ImportService
+public sealed partial class ImportService
 {
     /// <summary>Extensions picked up when walking a folder.</summary>
     public static readonly IReadOnlySet<string> AudioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -45,16 +46,30 @@ public sealed class ImportService
     /// <summary>Default pause before each new track, in sectors (from the burn defaults).</summary>
     public int DefaultPauseSectors { get; set; }
 
-    /// <summary>Probes and reads every file in <paramref name="paths"/> (folders expanded in natural order).</summary>
-    public ImportResult Import(IEnumerable<string> paths)
+    /// <summary>Most tracks a CD can hold (Red Book).</summary>
+    public const int MaxTracks = 99;
+
+    /// <summary>
+    /// Probes and reads every file in <paramref name="paths"/>. The given paths are taken in natural order;
+    /// folders are expanded in natural order too. Files beyond <see cref="MaxTracks"/> (counting
+    /// <paramref name="existingTracks"/>) are rejected without probing.
+    /// </summary>
+    public ImportResult Import(IEnumerable<string> paths, int existingTracks = 0)
     {
         ArgumentNullException.ThrowIfNull(paths);
         var added = new List<TrackItem>();
         var tags = new List<TrackTags>();
         var rejected = new List<(string, string)>();
+        var ordered = paths.OrderBy(p => p, NaturalComparer.Instance).ToList();
 
-        foreach (var file in Expand(paths, rejected))
+        foreach (var file in Expand(ordered, rejected))
         {
+            if (existingTracks + added.Count >= MaxTracks)
+            {
+                rejected.Add((file, Localizer.Instance.Format("ImportTooManyTracks", MaxTracks)));
+                continue;
+            }
+
             AudioInfo info;
             try
             {
@@ -86,7 +101,14 @@ public sealed class ImportService
             foreach (var (field, value) in t.CdText)
             {
                 // Disc-only fields (genre) go to the disc suggestions, not to the track.
-                if (!InheritableValue.IsDiscOnly(field) && !string.IsNullOrWhiteSpace(value)) item.Own[field] = value;
+                if (InheritableValue.IsDiscOnly(field) || string.IsNullOrWhiteSpace(value)) continue;
+                // A valid ISRC is stored in its 12-character form; an invalid one is kept (the cell warns, it is not burned).
+                item.Own[field] = field == CdTextField.Isrc && CodeValidation.TryNormalizeIsrc(value, out var isrc) ? isrc : value;
+            }
+
+            if (string.IsNullOrWhiteSpace(item.Own.TryGetValue(CdTextField.Title, out var title) ? title : null))
+            {
+                item.Own[CdTextField.Title] = TitleFromFileName(file);
             }
 
             foreach (var (key, value) in t.Extra)
@@ -107,7 +129,7 @@ public sealed class ImportService
         {
             if (Directory.Exists(p))
             {
-                foreach (var f in WalkFolder(p)) yield return f;
+                foreach (var f in WalkFolder(p, rejected)) yield return f;
             }
             else if (File.Exists(p))
             {
@@ -115,20 +137,32 @@ public sealed class ImportService
             }
             else
             {
-                rejected.Add((p, Localization.Localizer.Instance["ImportFileNotFound"]));
+                rejected.Add((p, Localizer.Instance["ImportFileNotFound"]));
             }
         }
     }
 
-    private static IEnumerable<string> WalkFolder(string dir)
+    /// <summary>Track title for a file without a title tag: its name without extension and leading track number.</summary>
+    public static string TitleFromFileName(string path)
     {
-        IEnumerable<string> entries;
+        var name = Path.GetFileNameWithoutExtension(path);
+        var stripped = LeadingTrackNumber().Replace(name, "").Trim();
+        return stripped.Length > 0 ? stripped : name;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*\d{1,3}(\s*[-._)\]]\s*|\s+)")]
+    private static partial System.Text.RegularExpressions.Regex LeadingTrackNumber();
+
+    private static IEnumerable<string> WalkFolder(string dir, List<(string, string)> rejected)
+    {
+        List<string> entries;
         try
         {
             entries = Directory.EnumerateFileSystemEntries(dir).ToList();
         }
-        catch (Exception)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
+            rejected.Add((dir, ex.Message));
             yield break;
         }
 
@@ -136,12 +170,26 @@ public sealed class ImportService
         {
             if (Directory.Exists(e))
             {
-                foreach (var f in WalkFolder(e)) yield return f;
+                // Junctions and symbolic links are not followed: they can loop or leave the dropped folder.
+                if (IsReparsePoint(e)) continue;
+                foreach (var f in WalkFolder(e, rejected)) yield return f;
             }
             else if (AudioExtensions.Contains(Path.GetExtension(e)))
             {
                 yield return e;
             }
+        }
+    }
+
+    private static bool IsReparsePoint(string path)
+    {
+        try
+        {
+            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
         }
     }
 }

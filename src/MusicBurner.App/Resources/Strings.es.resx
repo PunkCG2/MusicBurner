@@ -141,4 +141,5 @@
   <data name="CellCharsetWarning" xml:space="preserve"><value>Fuera del juego de caracteres del CD-Text; se grabará como: {0}</value></data>
   <data name="TableEmptyHint" xml:space="preserve"><value>Arrastra aquí archivos o carpetas de audio, o usa + Agregar</value></data>
   <data name="TableDragTip" xml:space="preserve"><value>Arrastra para reordenar</value></data>
+  <data name="ImportTooManyTracks" xml:space="preserve"><value>Un CD admite como máximo {0} pistas.</value></data>
 </root>

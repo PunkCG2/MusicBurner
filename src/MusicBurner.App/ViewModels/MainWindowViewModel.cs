@@ -111,6 +111,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         var speedChanged = Settings.SpeedX != _appliedSpeedX;
         _appliedSpeedX = Settings.SpeedX;
+        // Charset, CD-Text language and initial silence affect cell warnings and the LCD figures.
+        Tracks?.RefreshAll();
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
         {
             _ = RefreshMediaAsync(resetSpeed: speedChanged);
@@ -118,8 +120,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         if (speedChanged) ActionBar.SetDriveSpeeds(Media?.WriteSpeedsX ?? [], resetChoice: true);
-        // Charset, CD-Text language and initial silence affect cell warnings and the LCD figures.
-        if (Tracks is not null) Tracks.RefreshAll();
         RefreshLcd();
     }
 

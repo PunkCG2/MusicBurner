@@ -28,6 +28,7 @@ public sealed partial class TrackListViewModel : ObservableObject
         _settings = settings;
         _importer = importer;
         ExtraVisible = settings.ExtraDefault;
+        Project.InitialSilenceSectors = settings.InitialSilenceSectors;
         Header = new AlbumHeaderViewModel(project.Disc, () => _settings.AsciiOnly);
         Header.FieldChanged += (_, f) =>
         {
@@ -55,6 +56,11 @@ public sealed partial class TrackListViewModel : ObservableObject
     [ObservableProperty]
     private bool extraVisible;
 
+    /// <summary>Album header message field span: 3 columns, or 1 when the Extra UPC/EAN field is shown.</summary>
+    public int MessageColumnSpan => ExtraVisible ? 1 : 3;
+
+    partial void OnExtraVisibleChanged(bool value) => OnPropertyChanged(nameof(MessageColumnSpan));
+
     /// <summary>Editing is locked (burn in progress).</summary>
     [ObservableProperty]
     private bool isLocked;
@@ -70,7 +76,6 @@ public sealed partial class TrackListViewModel : ObservableObject
     {
         get
         {
-            Project.InitialSilenceSectors = _settings.InitialSilenceSectors;
             var used = Project.Tracks.Count == 0 ? 0 : DiscLayoutBuilder.Build(Project).TotalSectors;
             var cdText = Project.Tracks.Count == 0 ? 0 : CdTextUsage.Percent(Project, CdTextOptions);
             return new ProjectSummary(Header.Get(CdTextField.Title), Header.Get(CdTextField.Performer), used,
@@ -84,21 +89,46 @@ public sealed partial class TrackListViewModel : ObservableObject
     {
         var importer = _importer ?? throw new InvalidOperationException("No import service.");
         importer.DefaultPauseSectors = _settings.PauseSectors;
-        var result = importer.Import(paths);
+        var result = importer.Import(paths, Rows.Count);
         AddImported(result);
         return result;
     }
 
-    /// <summary>Like <see cref="Import"/>, probing on a worker thread and appending on the caller's context.</summary>
-    public async Task<ImportResult> ImportAsync(IEnumerable<string> paths)
+    /// <summary>An import is running (<see cref="ImportAsync"/>); another one is refused.</summary>
+    [ObservableProperty]
+    private bool isImporting;
+
+    /// <summary>
+    /// Like <see cref="Import"/>, probing on a worker thread and appending on the caller's context. Returns null
+    /// (nothing done) while another import runs or editing is locked; if a burn starts during the probe, the
+    /// result is discarded.
+    /// </summary>
+    public async Task<ImportResult?> ImportAsync(IEnumerable<string> paths)
     {
         var importer = _importer ?? throw new InvalidOperationException("No import service.");
-        importer.DefaultPauseSectors = _settings.PauseSectors;
-        var list = paths.ToList();
-        var result = await Task.Run(() => importer.Import(list)).ConfigureAwait(true);
-        AddImported(result);
-        return result;
+        if (IsImporting || IsLocked) return null;
+        IsImporting = true;
+        try
+        {
+            importer.DefaultPauseSectors = _settings.PauseSectors;
+            var list = paths.ToList();
+            var existing = Rows.Count;
+            var result = await Task.Run(() => importer.Import(list, existing)).ConfigureAwait(true);
+            if (IsLocked) return null;
+            AddImported(result);
+            return result;
+        }
+        finally
+        {
+            IsImporting = false;
+        }
     }
+
+    /// <summary>
+    /// Some ISRC or the UPC/EAN is not valid: it stays in the table (with a warning) but is not burned.
+    /// </summary>
+    public bool HasInvalidCodes =>
+        Header.UpcEan.HasWarning || Rows.Any(r => r.Isrc.HasWarning);
 
     /// <summary>
     /// Appends imported tracks. The first tracks of an empty project also set the empty album header fields
@@ -212,9 +242,10 @@ public sealed partial class TrackListViewModel : ObservableObject
         RaiseChanged();
     }
 
-    /// <summary>Re-reads every cell (charset or language changed).</summary>
+    /// <summary>Re-reads the settings (initial silence) and every cell (charset or language changed).</summary>
     public void RefreshAll()
     {
+        Project.InitialSilenceSectors = _settings.InitialSilenceSectors;
         Header.Refresh();
         foreach (var r in Rows) r.Refresh();
         RaiseChanged();
@@ -247,6 +278,7 @@ public sealed partial class TrackListViewModel : ObservableObject
         }
 
         _pendingChange = false;
+        OnPropertyChanged(nameof(HasInvalidCodes));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

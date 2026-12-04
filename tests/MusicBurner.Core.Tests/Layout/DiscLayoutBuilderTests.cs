@@ -133,6 +133,31 @@ public class DiscLayoutBuilderTests
         l.Tracks[1].Isrc.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("012345678905", "0012345678905")] // UPC-A → EAN-13
+    [InlineData("8 412345 678905", "8412345678905")]
+    [InlineData("12345", null)] // invalid: not burned
+    [InlineData("84123456789AB", null)]
+    public void Build_McnNormalizedOrDropped(string upc, string? mcn)
+    {
+        var p = Project(225, (441_000, 0));
+        p.Disc.Values[CdTextField.UpcEan] = upc;
+
+        DiscLayoutBuilder.Build(p).Mcn.Should().Be(mcn);
+    }
+
+    [Theory]
+    [InlineData("us-abc-24-00001", "USABC2400001")]
+    [InlineData("US-ABC-24-0001", null)] // 11 characters: not burned
+    [InlineData("1SABC2400001", null)]
+    public void Build_IsrcNormalizedOrDropped(string isrc, string? expected)
+    {
+        var p = Project(225, (441_000, 0));
+        p.Tracks[0].Own[CdTextField.Isrc] = isrc;
+
+        DiscLayoutBuilder.Build(p).Tracks[0].Isrc.Should().Be(expected);
+    }
+
     [Fact]
     public void Build_EmptyUpcEan_McnNull()
     {

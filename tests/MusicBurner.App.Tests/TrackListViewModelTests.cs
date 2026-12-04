@@ -241,6 +241,60 @@ public sealed class TrackListViewModelTests
     }
 
     [Fact]
+    public void HasInvalidCodes_FollowsIsrcAndUpc()
+    {
+        var vm = Create();
+        vm.HasInvalidCodes.Should().BeFalse();
+
+        vm.Rows[0].Isrc.Value = "bad";
+        vm.HasInvalidCodes.Should().BeTrue();
+        vm.Rows[0].Isrc.Value = "";
+        vm.HasInvalidCodes.Should().BeFalse();
+
+        vm.Header.UpcEan.Value = "123";
+        vm.HasInvalidCodes.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ImportAsync_Locked_DoesNothing()
+    {
+        var vm = new TrackListViewModel(new BurnProject(), _settings, new ImportService(new NeverProbe()));
+        vm.IsLocked = true;
+
+        (await vm.ImportAsync([@"C:\nope.flac"])).Should().BeNull();
+        vm.Rows.Should().BeEmpty();
+    }
+
+    private sealed class NeverProbe : IAudioProbe
+    {
+        public AudioInfo Probe(string path) => throw new InvalidOperationException("must not probe");
+    }
+
+    [Fact]
+    public void Summary_DoesNotWriteProject_RefreshAllAppliesInitialSilence()
+    {
+        var vm = Create(1);
+        _settings.InitialSilenceSectors = 0;
+        _ = vm.Summary;
+        vm.Project.InitialSilenceSectors.Should().Be(225, "reading the summary has no side effects");
+
+        vm.RefreshAll();
+
+        vm.Project.InitialSilenceSectors.Should().Be(0);
+        vm.Summary.UsedSectors.Should().Be(200 * 75);
+    }
+
+    [Fact]
+    public void MessageColumnSpan_FollowsExtra()
+    {
+        var vm = Create();
+        vm.ExtraVisible = false;
+        vm.MessageColumnSpan.Should().Be(3);
+        vm.ExtraVisible = true;
+        vm.MessageColumnSpan.Should().Be(1);
+    }
+
+    [Fact]
     public void ExtraVisible_DefaultsFromSettings()
     {
         _settings.ExtraDefault = true;

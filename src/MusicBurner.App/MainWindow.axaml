@@ -8,7 +8,7 @@
         x:DataType="vm:MainWindowViewModel"
         Title="{loc:Loc AppTitle}"
         Width="780" Height="640"
-        MinWidth="640" MinHeight="470"
+        MinWidth="640" MinHeight="510"
         WindowStartupLocation="CenterScreen">
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">

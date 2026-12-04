@@ -4,8 +4,8 @@
              xmlns:vm="using:MusicBurner.App.ViewModels"
              x:Class="MusicBurner.App.Views.AlbumHeader"
              x:DataType="vm:TrackListViewModel">
-  <!-- Spec §6.1 point 2: disc fields that the tracks inherit (§6.3). Album, performer and composer are always
-       shown; lyricist, arranger, genre, message and UPC/EAN appear with the Extra toggle. -->
+  <!-- Spec §6.1 point 2: disc fields that the tracks inherit (§6.3). Album, performer, composer, lyricist, arranger,
+       message and genre are always shown; UPC/EAN appears with the Extra toggle. -->
   <UserControl.Styles>
     <Style Selector="TextBox.field">
       <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
@@ -37,37 +37,38 @@
     </Style>
   </UserControl.Styles>
 
-  <StackPanel Margin="0,0,0,8" Spacing="6">
-    <Grid ColumnDefinitions="Auto,2*,Auto,1.5*,Auto,1.5*">
-      <TextBlock Grid.Column="0" Classes="label" Text="{loc:Loc HeaderAlbum}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
-      <TextBox Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Title.HasWarning}"
-               Text="{Binding Header.Title.Value}" ToolTip.Tip="{Binding Header.Title.Tip}" />
-      <TextBlock Grid.Column="2" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderPerformer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
-      <TextBox Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Performer.HasWarning}"
-               Text="{Binding Header.Performer.Value}" ToolTip.Tip="{Binding Header.Performer.Tip}" />
-      <TextBlock Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderComposer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
-      <TextBox Grid.Column="5" Classes="field" Classes.warn="{Binding Header.Composer.HasWarning}"
-               Text="{Binding Header.Composer.Value}" ToolTip.Tip="{Binding Header.Composer.Tip}" />
-    </Grid>
+  <!-- Two rows of four label/field pairs. UPC/EAN appears only with Extra; otherwise the message field takes its room.
+       Disabled while a burn runs (IsLocked). -->
+  <Grid Margin="0,0,0,8" RowDefinitions="Auto,Auto" RowSpacing="6"
+        ColumnDefinitions="Auto,1.6*,Auto,1.3*,Auto,1.2*,Auto,1*"
+        IsEnabled="{Binding !IsLocked}">
+    <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderAlbum}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+    <TextBox Grid.Row="0" Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Title.HasWarning}"
+             Text="{Binding Header.Title.Value}" ToolTip.Tip="{Binding Header.Title.Tip}" />
+    <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderPerformer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+    <TextBox Grid.Row="0" Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Performer.HasWarning}"
+             Text="{Binding Header.Performer.Value}" ToolTip.Tip="{Binding Header.Performer.Tip}" />
+    <TextBlock Grid.Row="0" Grid.Column="4" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderComposer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+    <TextBox Grid.Row="0" Grid.Column="5" Classes="field" Classes.warn="{Binding Header.Composer.HasWarning}"
+             Text="{Binding Header.Composer.Value}" ToolTip.Tip="{Binding Header.Composer.Tip}" />
+    <TextBlock Grid.Row="0" Grid.Column="6" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderGenre}" />
+    <TextBox Grid.Row="0" Grid.Column="7" Classes="field" Classes.warn="{Binding Header.Genre.HasWarning}"
+             Text="{Binding Header.Genre.Value}" ToolTip.Tip="{Binding Header.Genre.Tip}" />
 
-    <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6"
-          IsVisible="{Binding ExtraVisible}">
-      <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderSongwriter}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
-      <TextBox Grid.Row="0" Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Songwriter.HasWarning}"
-               Text="{Binding Header.Songwriter.Value}" ToolTip.Tip="{Binding Header.Songwriter.Tip}" />
-      <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderArranger}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
-      <TextBox Grid.Row="0" Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Arranger.HasWarning}"
-               Text="{Binding Header.Arranger.Value}" ToolTip.Tip="{Binding Header.Arranger.Tip}" />
-      <TextBlock Grid.Row="0" Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderGenre}" />
-      <TextBox Grid.Row="0" Grid.Column="5" Classes="field" Classes.warn="{Binding Header.Genre.HasWarning}"
-               Text="{Binding Header.Genre.Value}" ToolTip.Tip="{Binding Header.Genre.Tip}" />
-
-      <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderMessage}" />
-      <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Classes="field" Classes.warn="{Binding Header.Message.HasWarning}"
-               Text="{Binding Header.Message.Value}" ToolTip.Tip="{Binding Header.Message.Tip}" />
-      <TextBlock Grid.Row="1" Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderUpc}" />
-      <TextBox Grid.Row="1" Grid.Column="5" Classes="field" Classes.warn="{Binding Header.UpcEan.HasWarning}"
-               Text="{Binding Header.UpcEan.Value, UpdateSourceTrigger=LostFocus}" ToolTip.Tip="{Binding Header.UpcEan.Tip}" />
-    </Grid>
-  </StackPanel>
+    <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderSongwriter}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+    <TextBox Grid.Row="1" Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Songwriter.HasWarning}"
+             Text="{Binding Header.Songwriter.Value}" ToolTip.Tip="{Binding Header.Songwriter.Tip}" />
+    <TextBlock Grid.Row="1" Grid.Column="2" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderArranger}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+    <TextBox Grid.Row="1" Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Arranger.HasWarning}"
+             Text="{Binding Header.Arranger.Value}" ToolTip.Tip="{Binding Header.Arranger.Tip}" />
+    <TextBlock Grid.Row="1" Grid.Column="4" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderMessage}" />
+    <TextBox Grid.Row="1" Grid.Column="5" Grid.ColumnSpan="{Binding MessageColumnSpan}" Classes="field"
+             Classes.warn="{Binding Header.Message.HasWarning}"
+             Text="{Binding Header.Message.Value}" ToolTip.Tip="{Binding Header.Message.Tip}" />
+    <TextBlock Grid.Row="1" Grid.Column="6" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderUpc}"
+               IsVisible="{Binding ExtraVisible}" />
+    <TextBox Grid.Row="1" Grid.Column="7" Classes="field" Classes.warn="{Binding Header.UpcEan.HasWarning}"
+             Text="{Binding Header.UpcEan.Value, UpdateSourceTrigger=LostFocus}" ToolTip.Tip="{Binding Header.UpcEan.Tip}"
+             IsVisible="{Binding ExtraVisible}" />
+  </Grid>
 </UserControl>

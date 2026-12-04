@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -37,6 +38,7 @@ public partial class TrackTable : UserControl
         Table.PreparingCellForEdit += OnPreparingCellForEdit;
         Table.CellEditEnding += OnCellEditEnding;
         Table.AddHandler(KeyDownEvent, OnGridKeyDown, RoutingStrategies.Tunnel);
+        Table.AddHandler(TextInputEvent, OnGridTextInput, RoutingStrategies.Tunnel);
         Table.AddHandler(PointerPressedEvent, OnGridPointerPressed, RoutingStrategies.Tunnel);
         RowMenu.Opening += OnMenuOpening;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -76,19 +78,40 @@ public partial class TrackTable : UserControl
 
     // ---- Cell editing ---------------------------------------------------------------------------------
 
-    private static void OnPreparingCellForEdit(object? sender, DataGridPreparingCellForEditEventArgs e)
+    private void OnPreparingCellForEdit(object? sender, DataGridPreparingCellForEditEventArgs e)
     {
-        if (e.EditingElement is TextBox tb)
+        if (e.EditingElement is not TextBox tb) return;
+        // Typing on a selected cell starts the edit with that character (spreadsheet behaviour); F2 or a
+        // double-click starts it with the current text selected.
+        var typed = _typedText;
+        _typedText = null;
+        if (typed is not null) tb.Text = typed;
+        Prepare();
+        if (!tb.IsAttachedToVisualTree()) tb.AttachedToVisualTree += OnAttached;
+
+        void OnAttached(object? s, VisualTreeAttachmentEventArgs a)
         {
-            tb.AttachedToVisualTree += (_, _) => Focus(tb);
-            Focus(tb);
+            tb.AttachedToVisualTree -= OnAttached;
+            Prepare();
         }
 
-        static void Focus(TextBox tb)
+        void Prepare()
         {
             tb.Focus();
-            tb.SelectAll();
+            if (typed is null) tb.SelectAll();
+            else tb.CaretIndex = tb.Text?.Length ?? 0;
         }
+    }
+
+    private string? _typedText;
+
+    private void OnGridTextInput(object? sender, TextInputEventArgs e)
+    {
+        if (_editing || _vm is null || _vm.IsLocked || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+        if (Table.CurrentColumn is not { Tag: string, IsReadOnly: false } || Table.SelectedItem is null) return;
+        _typedText = e.Text;
+        if (Table.BeginEdit()) e.Handled = true;
+        else _typedText = null;
     }
 
     private static void OnCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
@@ -167,18 +190,32 @@ public partial class TrackTable : UserControl
 
     private void OnFillDown(object? sender, RoutedEventArgs e) => FillDown();
 
+    private bool _prompting;
+
     private async void OnApply(object? sender, RoutedEventArgs e)
     {
-        if (_vm is null || TopLevel.GetTopLevel(this) is not Window owner) return;
+        if (_vm is null || _prompting || TopLevel.GetTopLevel(this) is not Window owner) return;
         var (field, extra, header) = Target();
         var sel = Selection;
         if (sel.Count == 0 || (field is null && extra is null)) return;
-        var initial = field is { } f0 ? sel[0].Get(f0) ?? "" : sel[0].GetExtra(extra!) ?? "";
-        var loc = Localizer.Instance;
-        var value = await Dialogs.PromptAsync(owner, loc["PromptApplyTitle"], loc.Format("PromptApplyLabel", header, sel.Count), initial);
-        if (value is null) return;
-        if (field is { } f) _vm.ApplyToSelection(f, value, sel);
-        else _vm.ApplyToSelection(extra!, value, sel);
+        _prompting = true;
+        try
+        {
+            var initial = field is { } f0 ? sel[0].Get(f0) ?? "" : sel[0].GetExtra(extra!) ?? "";
+            var loc = Localizer.Instance;
+            var value = await Dialogs.PromptAsync(owner, loc["PromptApplyTitle"], loc.Format("PromptApplyLabel", header, sel.Count), initial);
+            if (value is null || _vm.IsLocked) return;
+            if (field is { } f) _vm.ApplyToSelection(f, value, sel);
+            else _vm.ApplyToSelection(extra!, value, sel);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"Apply to selection failed: {ex}");
+        }
+        finally
+        {
+            _prompting = false;
+        }
     }
 
     private void OnCopyPerformer(object? sender, RoutedEventArgs e) => _vm?.CopyAlbumPerformer(Selection);
@@ -213,9 +250,16 @@ public partial class TrackTable : UserControl
         var row = _gripRow;
         _gripPress = null;
         _gripRow = null;
-        var data = new DataTransfer();
-        data.Add(DataTransferItem.Create(RowFormat, row));
-        await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move);
+        try
+        {
+            var data = new DataTransfer();
+            data.Add(DataTransferItem.Create(RowFormat, row));
+            await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Move);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"Row drag failed: {ex}");
+        }
     }
 
     private void OnGripReleased(object? sender, PointerReleasedEventArgs e)
@@ -253,9 +297,17 @@ public partial class TrackTable : UserControl
             return;
         }
 
-        var paths = Dialogs.LocalPaths(e.DataTransfer.TryGetFiles());
-        if (paths.Count == 0) return;
-        var result = await _vm.ImportAsync(paths);
-        if (TopLevel.GetTopLevel(this) is Window owner) await Dialogs.ShowRejectedAsync(owner, result);
+        try
+        {
+            var paths = Dialogs.LocalPaths(e.DataTransfer.TryGetFiles());
+            if (paths.Count == 0 || _vm.IsImporting) return;
+            // Null: another import is running or a burn started; nothing was added.
+            var result = await _vm.ImportAsync(paths);
+            if (result is not null && TopLevel.GetTopLevel(this) is Window owner) await Dialogs.ShowRejectedAsync(owner, result);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"Import failed: {ex}");
+        }
     }
 }
