@@ -10,6 +10,8 @@ namespace MusicBurner.Optical.Burn;
 /// lead-in encoder is injected: it returns n·96 bytes of R-W packed sub-channel, one 96-byte block per sector.
 /// <paramref name="diagnostics"/>, when given, receives one-line notes on what the drive reports (page 05h read back,
 /// current write speed); with null those extra queries are skipped where they only serve diagnostics.
+/// A simulation returns normally with a final <see cref="BurnPhase.SimulationNeedsReload"/> report: whether the disc
+/// stayed blank can only be read after the caller has ejected and reloaded it.
 /// </summary>
 public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder, Action<string>? diagnostics = null) : IDiscBurner
 {
@@ -175,19 +177,12 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder, Action<st
             locked = false;
             p.Report(new BurnProgress(BurnPhase.Finalizing, 1));
 
-            // §9.3: a simulation must leave the disc blank; never trust the return codes alone.
-            if (o.TestWrite)
-            {
-                var after = dev.ReadDiscInformation();
-                if (after.Length <= 2 || (after[2] & 0x03) != 0)
-                {
-                    throw new BurnException("TestWriteNotHonored",
-                        $"disc status {after[2] & 0x03} after a simulation. The drive may report a phantom closed " +
-                        "state: eject and reinsert the disc and re-check it before assuming it was written");
-                }
-            }
-
-            p.Report(new BurnProgress(BurnPhase.Done, 1));
+            // §9.3: a simulation must leave the disc blank, but the drive's state right after it cannot be trusted
+            // (GU90N: phantom CLOSED disc with a full TOC and garbage on READ CD until it is ejected and reinserted).
+            // The caller reloads the disc and checks it then; the burner never judges a simulation by itself.
+            p.Report(o.TestWrite
+                ? new BurnProgress(BurnPhase.SimulationNeedsReload, 1)
+                : new BurnProgress(BurnPhase.Done, 1));
         }
         catch (OperationCanceledException)
         {

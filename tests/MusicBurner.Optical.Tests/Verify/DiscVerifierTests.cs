@@ -646,6 +646,194 @@ public class DiscVerifierTests
         p.Items[^1].Fraction.Should().Be(1);
     }
 
+    // ---------------------------------------------------------------- medium lost / not ready (real hardware)
+
+    private static bool IsToc0(byte[] c) => c[0] == 0x43 && (c[2] & 0x0F) == 0;
+
+    private static DiscVerifier Verifier(List<TimeSpan>? delays = null) =>
+        new() { Delay = d => delays?.Add(d) };
+
+    private static VerifyReport RunWith(DiscVerifier v, VerifyDrive d, FakeTransport t, CdTextBlock? text = null) =>
+        v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), text, new ListProgress(), CancellationToken.None);
+
+    /// <summary>After <paramref name="readCds"/> READ CDs, every command reports <paramref name="sense"/>.</summary>
+    private static void LoseMediumAfter(FakeTransport t, int readCds, MmcSense sense)
+    {
+        var gone = false;
+        var reads = 0;
+        t.On(c =>
+        {
+            if (!gone && c[0] == 0xBE && ++reads > readCds)
+            {
+                gone = true;
+            }
+
+            return gone;
+        }, _ => new FakeResponse(null, sense));
+    }
+
+    [Fact]
+    public void Verify_DiscEjectedBeforeVerify_AbortsWithNoMediumWithoutReadingAudio()
+    {
+        // GU90N: right after the burn the disc was ejected; every command reported 02/3A/02.
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        t.On(_ => true, _ => FakeResponse.Check(2, 0x3A, 0x02));
+
+        var act = () => RunWith(Verifier(), d, t, Text());
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("NoMedium");
+        t.CallsOf(0xBE).Should().BeEmpty("no READ CD is issued once the TOC read says there is no medium");
+    }
+
+    [Fact]
+    public void Verify_NoMediumDuringAudioPass_AbortsAtOnceWithoutPerSectorRetries()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        LoseMediumAfter(t, 4, new MmcSense(2, 0x3A, 0x02));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("NoMedium");
+        t.CallsOf(0xBE).Should().HaveCount(5, "the first READ CD that reports no medium ends the verification");
+    }
+
+    [Fact]
+    public void Verify_NoMediumOnPerSectorRetry_AbortsAtOnce()
+    {
+        // A MEDIUM ERROR chunk is retried per sector; the disc disappears during those retries.
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        var readCds = 0;
+        t.On(c => c[0] == 0xBE && ++readCds >= 3,
+             c => Count(c) > 1 ? FakeResponse.Check(3, 0x11, 0) : FakeResponse.Check(2, 0x3A, 0x00));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("NoMedium");
+        t.CallsOf(0xBE).Count.Should().BeLessThanOrEqualTo(4);
+    }
+
+    [Theory]
+    [InlineData((byte)0x28, (byte)0x00)] // UNIT ATTENTION, medium may have changed
+    [InlineData((byte)0x29, (byte)0x00)] // UNIT ATTENTION, power on / reset
+    [InlineData((byte)0x29, (byte)0x01)]
+    public void Verify_MediumChangedOrReset_AbortsWithMediumChanged(byte asc, byte ascq)
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        LoseMediumAfter(t, 3, new MmcSense(6, asc, ascq));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("MediumChanged");
+        t.CallsOf(0xBE).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void Verify_MediumChangedOnTocRead_AbortsBeforeAudio()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsToc0, _ => FakeResponse.Check(6, 0x28, 0x00));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("MediumChanged");
+        t.CallsOf(0xBE).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Verify_NotReadyOnce_WaitsForReadyThenRetriesChunkAndPasses()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.Once(IsReadCd, FakeResponse.Check(2, 0x04, 0x01)); // becoming ready
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(2, 0x04, 0x01));
+        var delays = new List<TimeSpan>();
+
+        var r = RunWith(Verifier(delays), d, t);
+
+        r.Ok.Should().BeTrue("the chunk was read again once the drive was ready");
+        delays.Should().ContainSingle("one TEST UNIT READY retry");
+        t.CallsOf(0x00).Should().HaveCount(2);
+        t.CallsOf(0xBE).Should().NotContain(c => Count(c) == 1, "a not-ready chunk is not re-read sector by sector");
+    }
+
+    [Fact]
+    public void Verify_NotReadyBecomesNoMedium_AbortsWithNoMedium()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsReadCd, _ => FakeResponse.Check(2, 0x04, 0x01));
+        t.On(c => c[0] == 0x00, _ => FakeResponse.Check(2, 0x3A, 0x01));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<MediumLostException>().Which.Code.Should().Be("NoMedium");
+        t.CallsOf(0xBE).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Verify_NotReadyForever_BoundedThenFails()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        t.On(IsReadCd, _ => FakeResponse.Check(2, 0x04, 0x01));
+        t.On(c => c[0] == 0x00, _ => FakeResponse.Check(2, 0x04, 0x01));
+
+        var act = () => RunWith(Verifier(), d, t);
+
+        act.Should().Throw<OpticalException>();
+        t.CallsOf(0xBE).Should().ContainSingle("a drive that never becomes ready is not hammered with READ CDs");
+        t.CallsOf(0x00).Count.Should().BeLessThanOrEqualTo(MusicBurner.Optical.Mmc.ReadyWaiter.MaxAttempts);
+    }
+
+    [Fact]
+    public void Verify_NotReadyAgainAfterRetry_ChunkUnreadableAndNoFalseOk()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.On(c => c[0] == 0xBE && BinaryPrimitives.ReadInt32BigEndian(c.AsSpan(2)) == 0 && ((c[6] << 16) | (c[7] << 8) | c[8]) > 1,
+             _ => FakeResponse.Check(2, 0x04, 0x01));
+
+        var r = RunWith(Verifier(), d, t);
+
+        r.Ok.Should().BeFalse("sectors that were never read are never reported as verified");
+        r.Tracks[0].Ok.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Verify_CdTextRead_UsesLongTimeout()
+    {
+        var d = Drive();
+        var t = d.Transport();
+
+        RunWith(Verifier(), d, t, Text());
+
+        t.Calls.Single(c => IsCdTextRead(c.Cdb)).Timeout.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(30));
+    }
+
+    [Fact]
+    public void Verify_CdTextReadTimesOutWithoutSense_NotVerifiableAndAudioVerifiedOnce()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.ThrowWhen(c => IsCdTextRead(c.Cdb), () => new OpticalException("MMC command 43h failed without sense data (timeout)."));
+
+        var r = RunWith(Verifier(), d, t, Text());
+
+        r.CdText.Should().Be(CdTextVerify.NotVerifiable);
+        r.Tracks.Should().OnlyContain(x => x.Ok);
+        t.Calls.Count(c => IsCdTextRead(c.Cdb)).Should().Be(1, "the CD-Text read is not retried");
+    }
+
     private sealed class SlowImage(ArrayPcmImage inner, ManualTime time) : MusicBurner.Core.Audio.IPcmImage
     {
         public long TotalFrames => inner.TotalFrames;

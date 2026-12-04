@@ -59,4 +59,29 @@ public class MediaRefresherTests
 
         Refresh(t, []).Should().Be(RefreshResult.NeedsReload);
     }
+
+    [Fact]
+    public void Refresh_NoMedium_NeedsReloadWithoutWaitingTheFullTimeout()
+    {
+        // GU90N: the disc was ejected right after the burn; TEST UNIT READY says 02/3A/02 (tray open).
+        var t = new FakeTransport();
+        t.On(c => c[0] == 0x00, _ => FakeResponse.Check(2, 0x3A, 0x02));
+        var delays = new List<TimeSpan>();
+
+        var r = Refresh(t, delays);
+
+        r.Should().Be(RefreshResult.NeedsReload);
+        delays.Count.Should().BeLessThan(MediaRefresher.NoMediumAttempts);
+        t.CallsOf(0x00).Should().HaveCount(MediaRefresher.NoMediumAttempts);
+    }
+
+    [Fact]
+    public void Refresh_NoMediumBriefly_KeepsWaitingForTheToc()
+    {
+        var t = new FakeTransport();
+        t.On(IsToc0, _ => FakeResponse.Data(VerifyDrive.Toc(VerifyDrive.ThreeTracks())));
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(2, 0x3A, 0x00));
+
+        Refresh(t, []).Should().Be(RefreshResult.TocReady);
+    }
 }
