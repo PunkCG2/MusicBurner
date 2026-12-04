@@ -494,7 +494,7 @@ public class DiscVerifierTests
         var t = d.Transport();
         var timeouts = 0;
         t.ThrowWhen(c => c.Opcode == 0xBE && (c.Cdb[9] & 0x02) == 0 && Lba(c) == 0 && Count(c) > 1 && timeouts++ == 1,
-                    () => new OpticalException("MMC command BEh failed without sense data (HRESULT 0xC0AA020D).", null));
+                    Timeout);
 
         var r = Run(d, t);
 
@@ -504,44 +504,162 @@ public class DiscVerifierTests
         t.CallsOf(0xBE).Should().NotContain(c => Count(c) == 1, "a timed-out chunk is not re-read sector by sector");
     }
 
+    private static OpticalException Timeout() =>
+        new("MMC command BEh failed without sense data (HRESULT 0xC0AA020D).", null);
+
     [Fact]
-    public void Verify_EveryReadTimesOut_StallGuardThrows()
+    public void Verify_EveryReadFailsWithoutSense_AbortsWithDriveError()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        t.ThrowWhen(c => c.Opcode == 0xBE, Timeout);
+
+        var act = () => Run(d, t);
+
+        act.Should().Throw<OpticalException>().WithMessage("Drive error: 3 consecutive*");
+        t.CallsOf(0xBE).Should().HaveCount(3);
+    }
+
+    [Fact]
+    public void Verify_NoSenseFailuresSeparatedBySuccesses_NotAborted()
+    {
+        // Three timeouts (anchor read, then two compare chunks), each followed by a successful read.
+        var d = Drive();
+        var t = d.Transport();
+        var bad = new HashSet<int> { 1, 3, 5 };
+        var n = 0;
+        t.ThrowWhen(c => c.Opcode == 0xBE && bad.Contains(++n), Timeout);
+
+        var r = Run(d, t);
+
+        r.Tracks.Should().Contain(x => !x.Ok);
+        t.CallsOf(0xBE).Should().NotContain(c => Count(c) == 1, "timed-out chunks are not re-read sector by sector");
+    }
+
+    [Fact]
+    public void Verify_EveryReadFailsSlowly_StallGuardThrows()
     {
         var l = VerifyDrive.Tracks(8);
         var d = new VerifyDrive(l, VerifyDrive.Image(l));
         var t = d.Transport();
         var time = new ManualTime();
-        t.ThrowWhen(c => c.Opcode == 0xBE, () =>
+        t.On(IsReadCd, _ =>
         {
-            time.Advance(TimeSpan.FromSeconds(60));
-            return new OpticalException("MMC command BEh failed without sense data (HRESULT 0xC0AA020D).", null);
+            time.Advance(TimeSpan.FromSeconds(60)); // MEDIUM ERROR after a long drive retry
+            return FakeResponse.Check(3, 0x11, 0x00);
         });
         var v = new DiscVerifier { Time = time, StallTimeout = TimeSpan.FromMinutes(3) };
 
         var act = () => v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None);
 
         act.Should().Throw<OpticalException>().WithMessage("*stalled*");
-        t.CallsOf(0xBE).Count.Should().BeLessThanOrEqualTo(5);
+        t.CallsOf(0xBE).Should().HaveCount(3);
     }
 
     [Fact]
-    public void Verify_SlowButSuccessfulReads_NoStall()
+    public void Verify_SlowSuccessesThenAFailedRead_NoStall()
     {
+        // Longer than the stall timeout: the TOC/CD-Text/feature queries before the first READ CD, every successful
+        // READ CD, and the work between reads (image decoding, progress consumers). Then the first compare chunk fails
+        // once (MEDIUM ERROR, 30 s) and its per-sector retries succeed. Only time inside failed READ CDs counts.
         var d = Drive();
         var t = d.Transport();
         var time = new ManualTime();
+        var failed = false;
+        bool IsFailing(byte[] c) => IsReadCd(c) && BinaryPrimitives.ReadInt32BigEndian(c.AsSpan(2)) == 27 && c[8] > 1 && !failed;
         t.ThrowWhen(c =>
         {
-            if (c.Opcode == 0xBE)
+            if (!IsFailing(c.Cdb))
             {
-                time.Advance(TimeSpan.FromMinutes(2)); // each read is slow but succeeds
+                time.Advance(TimeSpan.FromMinutes(4));
             }
 
             return false;
         }, () => new InvalidOperationException());
+        t.On(IsFailing, _ =>
+        {
+            failed = true;
+            time.Advance(TimeSpan.FromSeconds(30));
+            return FakeResponse.Check(3, 0x11, 0x00);
+        });
         var v = new DiscVerifier { Time = time, StallTimeout = TimeSpan.FromMinutes(3) };
 
-        v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None).Ok.Should().BeTrue();
+        var r = v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new SlowProgress(time), CancellationToken.None);
+
+        failed.Should().BeTrue();
+        r.Ok.Should().BeTrue();
+        t.CallsOf(0xBE).Should().Contain(c => Count(c) == 1, "the failed chunk was re-read sector by sector");
+    }
+
+    [Fact]
+    public void Verify_FirstReadCdFails_ImageDecodeBeforeItNotCounted()
+    {
+        // Decoding the image (anchor scan) before the first READ CD is slow; the first READ CD then fails once.
+        var d = Drive();
+        var t = d.Transport();
+        var time = new ManualTime();
+        t.Once(IsReadCd, FakeResponse.Check(3, 0x11, 0x00));
+        var v = new DiscVerifier { Time = time, StallTimeout = TimeSpan.FromMinutes(3) };
+
+        var act = () => v.Verify(t, d.Layout, new SlowImage(new ArrayPcmImage(d.Pcm), time), null, new ListProgress(),
+                                 CancellationToken.None);
+
+        act.Should().NotThrow();
+    }
+
+    [Fact]
+    public void Verify_GarbageDiscWithUnreadableAnchorWindow_SearchGivesUpEarlyAndCompletes()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { Garbage = true, C2Feature = true };
+        foreach (var s in new long[] { 0, 1, 2, 3 })
+        {
+            d.UnreadableSectors.Add(s); // inside the first anchor window
+        }
+
+        var t = d.Transport();
+
+        var r = Run(d, t);
+
+        r.ReadOffsetSamples.Should().Be(0);
+        r.Tracks.Should().OnlyContain(x => !x.Ok);
+        r.Tracks[0].DifferingSectors.Should().Be(100);
+        t.CallsOf(0xBE).Count(c => Count(c) > 1 && (c.Cdb[9] & 0x02) == 0 && Lba(c) != 0)
+         .Should().BeLessThanOrEqualTo(new DiscVerifier().MaxOffsetAnchors - 1);
+    }
+
+    [Fact]
+    public void Verify_OffsetSearch_VisibleWithinFirstTwoPercent()
+    {
+        // Garbage disc: each of the 3 anchors is one READ CD, then the compare pass.
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { Garbage = true };
+        var p = new ListProgress();
+
+        Run(d, p: p);
+
+        var search = p.Items.Skip(1).Take(3).Select(x => (int)Math.Floor(x.Fraction * 100)).ToList();
+        search.Should().OnlyContain(x => x <= 2);
+        search.Distinct().Count().Should().BeGreaterThan(1, "integer-percent dedup must still see the search move");
+        p.Items.Select(x => x.Fraction).Should().BeInAscendingOrder();
+        p.Items[^1].Fraction.Should().Be(1);
+    }
+
+    private sealed class SlowImage(ArrayPcmImage inner, ManualTime time) : MusicBurner.Core.Audio.IPcmImage
+    {
+        public long TotalFrames => inner.TotalFrames;
+
+        public int Read(long frameOffset, Span<byte> dest)
+        {
+            time.Advance(TimeSpan.FromMinutes(4));
+            return inner.Read(frameOffset, dest);
+        }
+    }
+
+    private sealed class SlowProgress(ManualTime time) : IProgress<BurnProgress>
+    {
+        public void Report(BurnProgress value) => time.Advance(TimeSpan.FromMinutes(4));
     }
 
     private sealed class ManualTime : TimeProvider
