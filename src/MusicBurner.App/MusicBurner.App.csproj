@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Desktop" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+    <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Avalonia.Controls.DataGrid" />
+    <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MusicBurner.Core\MusicBurner.Core.csproj" />
+    <ProjectReference Include="..\MusicBurner.Optical\MusicBurner.Optical.csproj" />
+    <ProjectReference Include="..\MusicBurner.Audio\MusicBurner.Audio.csproj" />
+    <ProjectReference Include="..\MusicBurner.Tags\MusicBurner.Tags.csproj" />
+    <ProjectReference Include="..\MusicBurner.Platform.Windows\MusicBurner.Platform.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

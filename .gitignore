@@ -1,1 +1,37 @@
 .superpowers/
+
+# MusicBurner
+*.mbimg
+native/ffmpeg/out/
+
+# .NET build output
+[Bb]in/
+[Oo]bj/
+artifacts/
+*.binlog
+
+# Tests
+[Tt]est[Rr]esult*/
+*.trx
+coverage*.json
+coverage*.xml
+*.coverage
+
+# NuGet
+*.nupkg
+*.snupkg
+.nuget/
+
+# IDEs
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+*.DotSettings.user
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
