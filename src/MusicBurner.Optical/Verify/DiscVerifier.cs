@@ -130,6 +130,29 @@ public sealed class DiscVerifier : IDiscVerifier
         {
             toc = dev.ReadToc(0, 1);
         }
+        catch (OpticalException ex) when (ex.Sense is { Key: 6, Asc: 0x28 or 0x29 })
+        {
+            // A single unit attention (medium may have changed / reset) is expected right after a reload: clear it
+            // with TEST UNIT READY and read once more. A second one means the disc really changed.
+            try
+            {
+                dev.TestUnitReady();
+            }
+            catch (OpticalException)
+            {
+                // The retried READ TOC tells what is going on.
+            }
+
+            try
+            {
+                toc = dev.ReadToc(0, 1);
+            }
+            catch (OpticalException again)
+            {
+                ThrowIfMediumLost(again, "READ TOC");
+                return false;
+            }
+        }
         catch (OpticalException ex)
         {
             ThrowIfMediumLost(ex, "READ TOC");

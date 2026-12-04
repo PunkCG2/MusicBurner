@@ -641,7 +641,25 @@ int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLa
             }
 
             Log.Line($"READ DISC INFORMATION disc status = {status} ({(status == 0 ? "blank" : status == 1 ? "appendable" : status < 0 ? "short reply" : "complete")})");
-            Log.Line($"MediaInfo after simulation and reload: {after.Kind} / {after.State}");
+            Log.Line($"MediaInfo after simulation and reload: {after.Kind} / {after.State}, lead-in {after.LeadInStartLba}, " +
+                     $"last lead-out {after.LastLeadOutLba} (before: {media.Kind}, {media.LeadInStartLba}, {media.LastLeadOutLba})");
+            if (status < 0 || after.Kind is not (MediaKind.CdR or MediaKind.CdRw) || after.State == MediaState.None)
+            {
+                Log.Error("RESULT: simulation finished but its blank check is INCONCLUSIVE (no readable CD after the reload). " +
+                          "Do NOT burn yet: reinsert the disc, run --plan-only and confirm 'state: Blank' first.");
+                return 1;
+            }
+
+            // Values a disc does not report (0) are not compared, so an unknown ATIP never hides a real burn.
+            static bool Same(long a, long b) => a == 0 || b == 0 || a == b;
+            if (after.Kind != media.Kind || !Same(after.LeadInStartLba, media.LeadInStartLba) ||
+                !Same(after.LastLeadOutLba, media.LastLeadOutLba))
+            {
+                Log.Error("RESULT: INCONCLUSIVE: a DIFFERENT disc was reinserted (ATIP / capacity differ). " +
+                          "Insert the simulated disc and run --plan-only to confirm 'state: Blank'.");
+                return 1;
+            }
+
             if (status == 0 && after.State == MediaState.Blank)
             {
                 Log.Line("RESULT: simulation completed and the reloaded disc is still BLANK.");
@@ -743,21 +761,40 @@ bool ReloadDisc(LoggingTransport transport, string prompt)
 {
     var dev = new MmcDevice(transport);
     transport.ReleaseExclusive();
-    try
-    {
-        dev.StartStop(eject: true);
-        Log.Line("Tray opened.");
-    }
-    catch (OpticalException ex)
-    {
-        Log.Exception("Eject failed (take the disc out by hand)", ex);
-    }
-
-    transport.Flush();
     if (Console.IsInputRedirected)
     {
         Log.Error("stdin is redirected: cannot ask for the disc to be reloaded.");
         return false;
+    }
+
+    // The disc must be SEEN absent (TEST UNIT READY 02/3A) before the reinserted one is trusted: only an unload clears
+    // the drive's state. A drive that acknowledges the eject without unloading is asked again.
+    while (true)
+    {
+        try
+        {
+            dev.StartStop(eject: true);
+            Log.Line("Eject command accepted.");
+        }
+        catch (OpticalException ex)
+        {
+            Log.Exception("Eject failed (take the disc out by hand)", ex);
+        }
+
+        transport.Flush();
+        if (SawNoMedium(dev, TimeSpan.FromSeconds(30)))
+        {
+            Log.Line("The drive reports no disc (unloaded).");
+            break;
+        }
+
+        transport.Flush();
+        Log.Drain();
+        Console.Write("The drive has not reported the disc as removed. Take the disc OUT, then press Enter (q gives up): ");
+        if (string.Equals(Console.ReadLine()?.Trim(), "q", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
     }
 
     while (true)
@@ -786,6 +823,35 @@ bool ReloadDisc(LoggingTransport transport, string prompt)
         }
 
         transport.Flush();
+    }
+}
+
+// Polls TEST UNIT READY until it reports no medium (02/3A) or the limit passes.
+bool SawNoMedium(MmcDevice dev, TimeSpan limit)
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (true)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            dev.TestUnitReady();
+        }
+        catch (OpticalException ex) when (ex.Sense is { Asc: 0x3A })
+        {
+            return true;
+        }
+        catch (OpticalException)
+        {
+            // Not ready / unit attention: keep polling.
+        }
+
+        if (clock.Elapsed >= limit)
+        {
+            return false;
+        }
+
+        Thread.Sleep(500);
     }
 }
 

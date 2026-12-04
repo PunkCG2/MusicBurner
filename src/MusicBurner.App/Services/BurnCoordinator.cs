@@ -163,6 +163,12 @@ public sealed class BurnCoordinator
     /// <summary>Period of the medium polls while waiting for a disc.</summary>
     public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// After a simulation and an acknowledged eject: how long the drive may take to report the disc as absent before
+    /// the user is asked again (a drive may acknowledge START STOP without unloading).
+    /// </summary>
+    public TimeSpan UnloadTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Overall REC fraction of a burner report: lead-in 5 %, program 90 %, finalizing 5 %.</summary>
     public static double RecFraction(BurnProgress p)
     {
@@ -243,6 +249,9 @@ public sealed class BurnCoordinator
 
         /// <summary>The reloaded disc could not be read as a CD: no verdict.</summary>
         Unchecked,
+
+        /// <summary>The reloaded disc is not the simulated one (ATIP / capacity differ): no verdict.</summary>
+        OtherDisc,
     }
 
     /// <summary>One REC run (keeps the state shared by its steps).</summary>
@@ -268,7 +277,7 @@ public sealed class BurnCoordinator
                 Reports = _reports.ToList(),
                 Warnings = _warnings.ToList(),
                 CopiesDone = CopiesDone,
-                Simulated = _testWrite && code is not ("TestWriteNotHonored" or "SimulationUnchecked"),
+                Simulated = _testWrite && code is not ("TestWriteNotHonored" or "SimulationUnchecked" or "SimulationOtherDisc"),
             };
 
         public async Task<BurnOutcome> ExecuteAsync()
@@ -379,7 +388,7 @@ public sealed class BurnCoordinator
 
                     // A simulation is judged only after a reload: right after it the drive may report a phantom
                     // closed disc (GU90N) that is blank again once ejected and reinserted.
-                    var simulation = _testWrite ? await CheckSimulationAsync().ConfigureAwait(false) : SimulationCheck.NotApplicable;
+                    var simulation = _testWrite ? await CheckSimulationAsync(media!).ConfigureAwait(false) : SimulationCheck.NotApplicable;
                     if (simulation == SimulationCheck.Written)
                     {
                         // The drive burned the disc for real: remember it for this drive, then verify it like a real burn.
@@ -403,11 +412,12 @@ public sealed class BurnCoordinator
                     }
 
                     CopiesDone++;
-                    if (simulation == SimulationCheck.Unchecked)
+                    if (simulation is SimulationCheck.Unchecked or SimulationCheck.OtherDisc)
                     {
-                        // The reloaded disc could not be read: neither confirm nor flag the drive, and never claim
-                        // that the disc stayed blank.
-                        return Outcome(BurnResult.Failed, "SimulationUnchecked");
+                        // The reloaded disc could not be read, or is another disc: neither confirm nor flag the drive,
+                        // and never claim that the disc stayed blank.
+                        return Outcome(BurnResult.Failed,
+                                       simulation == SimulationCheck.OtherDisc ? "SimulationOtherDisc" : "SimulationUnchecked");
                     }
 
                     if (simulation == SimulationCheck.Blank)
@@ -591,22 +601,40 @@ public sealed class BurnCoordinator
         /// state (READ DISC INFORMATION through the medium query). Only then is the drive judged: the state right after
         /// a simulation can be a phantom closed disc that is blank again after the reload (GU90N).
         /// </summary>
-        private async Task<SimulationCheck> CheckSimulationAsync()
+        private async Task<SimulationCheck> CheckSimulationAsync(MediaInfo before)
         {
-            var ejected = await Task.Run(() => Eject(), ct).ConfigureAwait(false);
-            ui.Report(new LcdUpdate(LcdUpdateKind.ReloadForSimulationCheck));
-
-            // A successful eject unloaded the disc, which clears the phantom state. Otherwise the user ejects it by hand:
-            // wait until the drive has seen the disc go before trusting what it reports.
-            if (!ejected) await WaitForNoMediumAsync().ConfigureAwait(false);
-            var m = await WaitForMediumAsync().ConfigureAwait(false);
-            return m switch
+            // The disc must be SEEN absent (the drive reports no medium) before the reinserted one is judged: only an
+            // unload clears the phantom state. A drive that acknowledged the eject but kept the disc is asked again
+            // after UnloadTimeout; with a failed eject the user takes the disc out by hand (no time limit).
+            while (true)
             {
-                { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Blank } => SimulationCheck.Blank,
-                { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Appendable or MediaState.Closed } => SimulationCheck.Written,
+                var ejected = await Task.Run(() => Eject(), ct).ConfigureAwait(false);
+                ui.Report(new LcdUpdate(LcdUpdateKind.ReloadForSimulationCheck));
+                if (await WaitForNoMediumAsync(ejected ? c.UnloadTimeout : null).ConfigureAwait(false)) break;
+            }
+
+            var m = await WaitForMediumAsync().ConfigureAwait(false);
+            if (m.Kind is not (MediaKind.CdR or MediaKind.CdRw)) return SimulationCheck.Unchecked;
+            if (!SameDisc(before, m)) return SimulationCheck.OtherDisc;
+            return m.State switch
+            {
+                MediaState.Blank => SimulationCheck.Blank,
+                MediaState.Appendable or MediaState.Closed => SimulationCheck.Written,
                 _ => SimulationCheck.Unchecked,
             };
         }
+
+        /// <summary>
+        /// Same disc as before the simulation, as far as the ATIP / disc information tell (kind, lead-in start, last
+        /// possible lead-out start). Values a disc does not report (0: e.g. a closed disc without readable ATIP) are
+        /// not compared, so an unknown value never hides a disc burned for real.
+        /// </summary>
+        private static bool SameDisc(MediaInfo before, MediaInfo after) =>
+            before.Kind == after.Kind
+            && Same(before.LeadInStartLba, after.LeadInStartLba)
+            && Same(before.LastLeadOutLba, after.LastLeadOutLba);
+
+        private static bool Same(long a, long b) => a == 0 || b == 0 || a == b;
 
         /// <summary>
         /// Refresh and verify one written disc. Any failure here (drive, image file, decoder backend) is a
@@ -719,16 +747,22 @@ public sealed class BurnCoordinator
             }
         }
 
-        /// <summary>Waits (polling) until the drive reports no disc (taken out by hand).</summary>
-        private async Task WaitForNoMediumAsync()
+        /// <summary>
+        /// Polls (first at once) until the drive reports no disc; false when <paramref name="limit"/> passes first
+        /// (null: no limit).
+        /// </summary>
+        private async Task<bool> WaitForNoMediumAsync(TimeSpan? limit)
         {
-            while (true)
+            var polls = limit is { } l ? (long)Math.Ceiling(l / c.PollInterval) + 1 : long.MaxValue;
+            for (long i = 0; i < polls; i++)
             {
-                await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
+                if (i > 0) await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
                 var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
                 // Only an explicit "no medium" counts: a failed query (null) proves nothing.
-                if (m is { Kind: MediaKind.None }) return;
+                if (m is { Kind: MediaKind.None }) return true;
             }
+
+            return false;
         }
     }
 

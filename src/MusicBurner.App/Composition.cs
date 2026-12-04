@@ -71,7 +71,15 @@ public static class Composition
         services.AddSingleton<IDiscEraser, FakeEraser>();
         services.AddSingleton<IDiscVerifier, FakeVerifier>();
         services.AddSingleton<IPcmImageFactory, FakeImageFactory>();
-        services.AddSingleton<IDiscHandling, FakeDiscHandling>();
+        // The demo eject makes the demo medium absent for one query, as a real tray does (a simulation is only judged
+        // after the disc was seen absent).
+        services.AddSingleton<IDiscHandling>(sp => new FakeDiscHandling
+        {
+            OnEject = () =>
+            {
+                if (sp.GetRequiredService<IMediaInfoProvider>() is FakeMediaInfo m) m.Ejected = true;
+            },
+        });
         services.AddSingleton<IDriveCommands, FakeDriveCommands>();
         services.AddSingleton<IAudioProbe, AudioProbeAdapter>();
         services.AddSingleton(_ => DemoProject.Create());

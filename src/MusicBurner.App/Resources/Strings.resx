@@ -232,6 +232,7 @@
   <data name="Burn_Unexpected" xml:space="preserve"><value>Unexpected error: {0}</value></data>
   <data name="Burn_UnlockFailed" xml:space="preserve"><value>The disc was written, but the tray could not be unlocked by the program. Use the drive&apos;s button if it does not open.</value></data>
   <data name="Burn_VerifyNoToc" xml:space="preserve"><value>The drive still does not show the disc&apos;s contents after the reload: the verification was skipped.</value></data>
+  <data name="Burn_SimulationOtherDisc" xml:space="preserve"><value>A different disc was reinserted (its ATIP does not match): the simulation result is unchecked. Insert the same disc and make sure it is still blank before burning.</value></data>
   <data name="Burn_SimulationUnchecked" xml:space="preserve"><value>The disc state could not be read after the reload: the simulation result is unchecked. Make sure the disc is still blank before burning.</value></data>
   <data name="Burn_VerifyFailed" xml:space="preserve"><value>The verification could not finish: {0}</value></data>
   <data name="Burn_Unknown" xml:space="preserve"><value>Error {0}. {1}</value></data>

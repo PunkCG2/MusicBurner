@@ -748,6 +748,24 @@ public class DiscVerifierTests
         t.CallsOf(0xBE).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData((byte)0x28)]
+    [InlineData((byte)0x29)]
+    public void Verify_SingleUnitAttentionOnFirstTocRead_TestUnitReadyThenRetried(byte asc)
+    {
+        // A single unit attention right after a reload is normal: it must not abort the verification.
+        var d = Drive();
+        var t = d.Transport();
+        t.Once(IsToc0, FakeResponse.Check(6, asc, 0x00));
+
+        var r = RunWith(Verifier(), d, t);
+
+        r.Ok.Should().BeTrue();
+        r.TocOk.Should().BeTrue();
+        t.CallsOf(0x00).Should().ContainSingle("one TEST UNIT READY clears the unit attention");
+        t.Calls.Count(c => IsToc0(c.Cdb)).Should().Be(2);
+    }
+
     [Fact]
     public void Verify_NotReadyOnce_WaitsForReadyThenRetriesChunkAndPasses()
     {
