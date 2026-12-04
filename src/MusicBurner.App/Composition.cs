@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using MusicBurner.App.Fakes;
 using MusicBurner.App.Platform;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
+using MusicBurner.Core.Model;
 using MusicBurner.Optical;
 
 namespace MusicBurner.App;
@@ -14,7 +16,7 @@ namespace MusicBurner.App;
 public static class Composition
 {
     /// <summary>Builds the service provider.</summary>
-    /// <param name="demo">Use the simulated drive, medium, burner and verifier.</param>
+    /// <param name="demo">Use the simulated drive, medium, burner and verifier, and the demo project.</param>
     /// <param name="store">Settings store; defaults to the portable store next to the executable.</param>
     public static ServiceProvider Build(bool demo, SettingsStore? store = null)
     {
@@ -26,6 +28,12 @@ public static class Composition
         if (demo) RegisterDemo(services);
         else RegisterPlatform(services);
 
+        // The LCD figures come from the track table's project.
+        services.AddSingleton(ProjectSummary.Empty);
+        // Interim probe until MusicBurner.Audio's AudioProbe (Task 9) is wired through an IAudioProbe adapter.
+        services.AddSingleton<IAudioProbe, InterimAudioProbe>();
+        services.AddSingleton(sp => new ImportService(sp.GetRequiredService<IAudioProbe>()));
+        services.AddSingleton<TrackListViewModel>();
         services.AddSingleton<LcdViewModel>();
         services.AddSingleton<ActionBarViewModel>();
         services.AddSingleton<MainWindowViewModel>();
@@ -39,8 +47,7 @@ public static class Composition
         services.AddSingleton<IDiscBurner, FakeBurner>();
         services.AddSingleton<IDiscVerifier, FakeVerifier>();
         services.AddSingleton<IDriveCommands, FakeDriveCommands>();
-        services.AddSingleton(new ProjectSummary(DemoProject.Album, DemoProject.Artist, DemoProject.UsedSectors,
-                                                 DemoProject.Tracks, DemoProject.CdTextPercent));
+        services.AddSingleton(_ => DemoProject.Create());
     }
 
     private static void RegisterPlatform(IServiceCollection services)
@@ -49,6 +56,6 @@ public static class Composition
         // until they are wired here the app starts with no drive (LCD "NO DISC") and without IDriveCommands
         // (eject disabled).
         services.AddSingleton<IDriveWatcher, NoDriveWatcher>();
-        services.AddSingleton(ProjectSummary.Empty);
+        services.AddSingleton(_ => new BurnProject());
     }
 }

@@ -19,6 +19,24 @@
   <SolidColorBrush x:Key="SelectionBrush" Color="#4A1714" />
   <SolidColorBrush x:Key="SelectionForegroundBrush" Color="#FFFFFF" />
 
+  <!-- Avalonia DataGrid (Fluent theme) overrides for the track table. -->
+  <SolidColorBrush x:Key="DataGridColumnHeaderBackgroundBrush" Color="#17181A" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderHoveredBackgroundBrush" Color="#1F2023" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderPressedBackgroundBrush" Color="#1F2023" />
+  <SolidColorBrush x:Key="DataGridColumnHeaderForegroundBrush" Color="#8A8D93" />
+  <SolidColorBrush x:Key="DataGridGridLinesBrush" Color="#2A2C30" />
+  <SolidColorBrush x:Key="DataGridRowBackgroundBrush" Color="Transparent" />
+  <SolidColorBrush x:Key="DataGridCellBackgroundBrush" Color="Transparent" />
+  <Color x:Key="DataGridRowHoveredBackgroundColor">#26282C</Color>
+  <SolidColorBrush x:Key="DataGridRowSelectedBackgroundBrush" Color="#4A1714" />
+  <SolidColorBrush x:Key="DataGridRowSelectedHoveredBackgroundBrush" Color="#561B17" />
+  <SolidColorBrush x:Key="DataGridRowSelectedUnfocusedBackgroundBrush" Color="#3E1512" />
+  <SolidColorBrush x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundBrush" Color="#4A1714" />
+  <x:Double x:Key="DataGridRowSelectedBackgroundOpacity">1</x:Double>
+  <x:Double x:Key="DataGridRowSelectedHoveredBackgroundOpacity">1</x:Double>
+  <x:Double x:Key="DataGridRowSelectedUnfocusedBackgroundOpacity">1</x:Double>
+  <x:Double x:Key="DataGridRowSelectedHoveredUnfocusedBackgroundOpacity">1</x:Double>
+
   <LinearGradientBrush x:Key="ButtonFaceBrush" StartPoint="0%,0%" EndPoint="0%,100%">
     <GradientStop Color="#3A3C41" Offset="0" />
     <GradientStop Color="#26282C" Offset="1" />
@@ -47,4 +65,6 @@
   <SolidColorBrush x:Key="SwatchRingBrush" Color="#FFFFFF" />
   <SolidColorBrush x:Key="SwatchOutlineBrush" Color="#55000000" />
   <SolidColorBrush x:Key="NoticeBrush" Color="#FFB3AD" />
+  <!-- Cell / field validation warnings (charset, ISRC, UPC/EAN, missing file). -->
+  <SolidColorBrush x:Key="WarningBrush" Color="#E8A23A" />
 </ResourceDictionary>

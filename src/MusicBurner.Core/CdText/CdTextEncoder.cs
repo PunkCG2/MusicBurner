@@ -43,6 +43,7 @@
 // Reference vectors used by the tests: the 22 NIGHTCATS packs and the Sony 0x88/0x89/0x8F
 // packs in [1] (CRC and full encoder output), and the 6-bit split example in [2].
 using System.Text;
+using MusicBurner.Core.Layout;
 using MusicBurner.Core.Model;
 
 namespace MusicBurner.Core.CdText;
@@ -300,9 +301,10 @@ public static class CdTextEncoder
             w.Finish();
         }
 
-        // 0x8E: UPC/EAN for the disc, ISRC per track (ASCII; Isrc never inherits).
-        string upc = Text(p.Disc.Values.TryGetValue(CdTextField.UpcEan, out var u) ? u : null, asciiOnly: true);
-        var isrcs = tracks.Select(t => Text(p.Effective(t, CdTextField.Isrc), asciiOnly: true)).ToList();
+        // 0x8E: UPC/EAN for the disc, ISRC per track (ASCII; Isrc never inherits). Invalid codes are not written;
+        // the UPC/EAN is written in its 13-digit form, like the MCN.
+        string upc = RedBookCodes.ToMcn(p.Disc.Values.TryGetValue(CdTextField.UpcEan, out var u) ? u : null) ?? string.Empty;
+        var isrcs = tracks.Select(t => RedBookCodes.ToIsrc(p.Effective(t, CdTextField.Isrc)) ?? string.Empty).ToList();
         WriteDiscAndTracks(w, CodeType, upc, isrcs);
 
         return w;

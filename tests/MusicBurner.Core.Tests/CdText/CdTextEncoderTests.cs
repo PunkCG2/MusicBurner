@@ -196,6 +196,34 @@ public class CdTextEncoderTests
     }
 
     [Fact]
+    public void Encode_InvalidCodesSkipped_UpcAWrittenAsEan13()
+    {
+        var p = new BurnProject();
+        p.Disc.Values[CdTextField.UpcEan] = "012345678905";
+        AddTrack(p, "Uno").Own[CdTextField.Isrc] = "es-a01-24-00001";
+        AddTrack(p, "Dos").Own[CdTextField.Isrc] = "NOT-AN-ISRC";
+
+        var block = CdTextEncoder.Encode(p, new CdTextOptions());
+
+        var payload = CdTextTestData.Payload(block.Packs, 0x8E);
+        var expected = Latin1.GetBytes("0012345678905\0ESA012400001\0\0");
+        payload[..expected.Length].Should().Equal(expected);
+        payload[expected.Length..].Should().OnlyContain(b => b == 0);
+    }
+
+    [Fact]
+    public void Encode_OnlyInvalidCodes_NoCodePacks()
+    {
+        var p = new BurnProject();
+        p.Disc.Values[CdTextField.UpcEan] = "123";
+        AddTrack(p, "Uno").Own[CdTextField.Isrc] = "bad";
+
+        var block = CdTextEncoder.Encode(p, new CdTextOptions());
+
+        block.Packs.ToArray().Chunk(18).Should().NotContain(pk => pk[0] == 0x8E);
+    }
+
+    [Fact]
     public void Encode_DiscMessage_TracksGetEmptyMessage()
     {
         var p = CdTextTestData.NochesProject();

@@ -1,0 +1,235 @@
+using System.Globalization;
+using MusicBurner.App.Services;
+using MusicBurner.App.Settings;
+using MusicBurner.App.ViewModels;
+using MusicBurner.Core.Model;
+using MusicBurner.Tags;
+
+namespace MusicBurner.App.Tests;
+
+public sealed class ImportServiceTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "mb-import-" + Guid.NewGuid().ToString("N"));
+
+    public ImportServiceTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    /// <summary>Probe fake: files whose name contains "bad" are rejected; the length is 10 s.</summary>
+    private sealed class FakeProbe : IAudioProbe
+    {
+        public AudioInfo Probe(string path) =>
+            Path.GetFileName(path).Contains("bad", StringComparison.Ordinal)
+                ? throw new InvalidDataException("Unsupported format.")
+                : new AudioInfo(441000, "FLAC");
+    }
+
+    private static TrackTags Tags(string path)
+    {
+        var name = Path.GetFileNameWithoutExtension(path);
+        return new TrackTags(
+            new Dictionary<CdTextField, string>
+            {
+                [CdTextField.Title] = "Song " + name,
+                [CdTextField.Performer] = name == "3" ? "Guest" : "Los Faros",
+                [CdTextField.Genre] = "Rock",
+            },
+            new Dictionary<string, string> { ["Year"] = "2001" },
+            "Noches de ruta", "Los Faros", null, null, null, null);
+    }
+
+    private string Touch(string relative)
+    {
+        var p = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(p)!);
+        File.WriteAllBytes(p, [0]);
+        return p;
+    }
+
+    private ImportService Service() => new(new FakeProbe(), Tags);
+
+    [Fact]
+    public void Import_MixedValidAndInvalid_AddsValidReportsInvalid()
+    {
+        var good = Touch("1.flac");
+        var bad = Touch("bad.flac");
+        var missing = Path.Combine(_root, "nope.flac");
+
+        var r = Service().Import([good, bad, missing]);
+
+        r.Added.Should().ContainSingle().Which.SourcePath.Should().Be(good);
+        r.Added[0].SourceFrames.Should().Be(441000);
+        r.Rejected.Select(x => x.Path).Should().BeEquivalentTo([bad, missing]);
+        r.Rejected.Single(x => x.Path == bad).Reason.Should().Be("Unsupported format.");
+        r.Rejected.Should().OnlyContain(x => !string.IsNullOrWhiteSpace(x.Reason));
+    }
+
+    [Fact]
+    public void Import_Folder_NaturalOrder()
+    {
+        Touch(@"album\10.mp3");
+        Touch(@"album\2.mp3");
+        Touch(@"album\1.mp3");
+        Touch(@"album\cover.jpg");
+        Touch(@"album\sub\3.mp3");
+
+        var r = Service().Import([Path.Combine(_root, "album")]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.mp3", "2.mp3", "10.mp3", "3.mp3");
+        r.Rejected.Should().BeEmpty("non-audio files inside a folder are skipped silently");
+    }
+
+    [Fact]
+    public void NaturalComparer_OrdersDigitRunsByValue()
+    {
+        string[] names = ["track10", "Track2", "track1", "track02b", "a"];
+        names.Order(NaturalComparer.Instance).Should().Equal("a", "track1", "Track2", "track02b", "track10");
+    }
+
+    [Fact]
+    public void Import_MapsTagsToTrack_GenreGoesToDisc()
+    {
+        var r = Service().Import([Touch("1.flac")]);
+
+        var t = r.Added.Single();
+        t.Own[CdTextField.Title].Should().Be("Song 1");
+        t.Own.Should().NotContainKey(CdTextField.Genre);
+        t.Extra["Year"].Should().Be("2001");
+        r.DiscDefaults[CdTextField.Genre].Should().Be("Rock");
+    }
+
+    [Fact]
+    public void Import_FirstTracks_SetDiscDefaultsFromTags()
+    {
+        var settings = new AppSettings(CultureInfo.InvariantCulture);
+        var vm = new TrackListViewModel(new BurnProject(), settings, Service());
+
+        vm.Import([Touch("1.flac"), Touch("2.flac"), Touch("3.flac")]);
+
+        vm.Header.Title.Value.Should().Be("Noches de ruta");
+        vm.Header.Performer.Value.Should().Be("Los Faros");
+        vm.Header.Genre.Value.Should().Be("Rock");
+        vm.Rows.Should().HaveCount(3);
+        vm.Rows[0].IsInherited(CdTextField.Performer).Should().BeTrue("equal to the album performer");
+        vm.Rows[2].Performer.Value.Should().Be("Guest");
+        vm.Rows[2].IsInherited(CdTextField.Performer).Should().BeFalse();
+        vm.Rows[0].IsInherited(CdTextField.Title).Should().BeFalse();
+
+        // Later imports do not overwrite the header.
+        vm.Header.Title.Value = "Mi recopilación";
+        vm.Import([Touch(@"more\4.flac")]);
+        vm.Header.Title.Value.Should().Be("Mi recopilación");
+        vm.Rows.Select(r => r.Number).Should().Equal(1, 2, 3, 4);
+    }
+
+    [Fact]
+    public void Import_ExplicitFiles_NaturalOrder()
+    {
+        var ten = Touch("10.flac");
+        var two = Touch("2.flac");
+        var one = Touch("1.flac");
+
+        var r = Service().Import([ten, two, one]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac", "2.flac", "10.flac");
+    }
+
+    [Fact]
+    public void Import_Over99Tracks_RejectsExtrasWithReason()
+    {
+        var files = new[] { Touch("1.flac"), Touch("2.flac"), Touch("3.flac") };
+
+        var r = Service().Import(files, existingTracks: 98);
+
+        r.Added.Should().ContainSingle();
+        var entry = r.Rejected.Should().ContainSingle("the overflow is reported once").Subject;
+        entry.Path.Should().Be(files[1]);
+        entry.Reason.Should().Contain("99").And.Contain("2");
+    }
+
+    [Theory]
+    [InlineData(@"C:\m\01 Luz de neón.flac", "01 Luz de neón")] // no separator: kept
+    [InlineData(@"C:\m\99 Luftballons.mp3", "99 Luftballons")]
+    [InlineData(@"C:\m\01_Intro.flac", "Intro")]
+    [InlineData(@"C:\m\01 - Luz de neón.mp3", "Luz de neón")]
+    [InlineData(@"C:\m\3. Marea alta.wav", "Marea alta")]
+    [InlineData(@"C:\m\10.mp3", "10")]
+    [InlineData(@"C:\m\1999 remix.mp3", "1999 remix")]
+    [InlineData(@"C:\m\Sin número.ogg", "Sin número")]
+    public void TitleFromFileName_StripsExtensionAndTrackNumber(string path, string title) =>
+        ImportService.TitleFromFileName(path).Should().Be(title);
+
+    [Fact]
+    public void Import_NoTitleTag_TitleFromFileName_IsrcNormalized()
+    {
+        var file = Touch("07 - Ventanilla.flac");
+        var svc = new ImportService(new FakeProbe(), _ => new TrackTags(
+            new Dictionary<CdTextField, string> { [CdTextField.Isrc] = "es-a01-24-00007" },
+            new Dictionary<string, string>(), null, null, null, null, null, null));
+
+        var t = svc.Import([file]).Added.Single();
+
+        t.Own[CdTextField.Title].Should().Be("Ventanilla");
+        t.Own[CdTextField.Isrc].Should().Be("ESA012400007");
+    }
+
+    [SkippableFact]
+    public void Import_Folder_DoesNotFollowJunctions()
+    {
+        Touch(@"album\1.flac");
+        Touch(@"outside\9.flac");
+        var link = Path.Combine(_root, "album", "link");
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{Path.Combine(_root, "outside")}\"")
+        {
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+        };
+        using (var p = System.Diagnostics.Process.Start(psi)!) p.WaitForExit();
+        Skip.IfNot(Directory.Exists(link), "junctions not available");
+
+        try
+        {
+            var r = Service().Import([Path.Combine(_root, "album")]);
+
+            r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac");
+            r.Rejected.Should().ContainSingle(x => x.Path == link, "a skipped link is reported");
+        }
+        finally
+        {
+            Directory.Delete(link); // removes the junction only
+        }
+    }
+
+    [Fact]
+    public void Import_Folder_SkipsOnlyLinkedSubfolders_AndReportsThem()
+    {
+        Touch(@"album\1.flac");
+        Touch(@"album\cd2\2.flac"); // plain (e.g. OneDrive placeholder) folder: walked
+        Touch(@"album\linked\9.flac");
+        var svc = new ImportService(new FakeProbe(), Tags, isLinkedFolder: p => Path.GetFileName(p) == "linked");
+
+        var r = svc.Import([Path.Combine(_root, "album")]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac", "2.flac");
+        r.Rejected.Should().ContainSingle().Which.Path.Should().Be(Path.Combine(_root, "album", "linked"));
+    }
+
+    [Fact]
+    public void IsLinkedFolder_PlainFolder_False()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "plain"));
+        ImportService.IsLinkedFolder(Path.Combine(_root, "plain")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Import_UsesDefaultPauseFromSettings()
+    {
+        var settings = new AppSettings(CultureInfo.InvariantCulture) { PauseSectors = 150 };
+        var vm = new TrackListViewModel(new BurnProject(), settings, Service());
+
+        vm.Import([Touch("1.flac")]);
+
+        vm.Project.Tracks[0].PauseBeforeSectors.Should().Be(150);
+    }
+}

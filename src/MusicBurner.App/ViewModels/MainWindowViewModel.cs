@@ -16,7 +16,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Creates the view model and reads the current drive and medium.</summary>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
                                ActionBarViewModel actionBar, ProjectSummary project,
-                               IMediaInfoProvider? mediaInfo = null)
+                               IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null)
     {
         Settings = settings;
         Store = store;
@@ -25,7 +25,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ActionBar = actionBar;
         Project = project;
         MediaInfo = mediaInfo;
+        Tracks = tracks;
         _appliedSpeedX = settings.SpeedX;
+        if (tracks is not null)
+        {
+            // The track table owns the project: its figures feed the LCD, and the Extra toggle and the
+            // burn lock of the action bar apply to it.
+            tracks.ExtraVisible = ActionBar.ExtraVisible;
+            tracks.IsLocked = ActionBar.IsBurning;
+            tracks.Changed += (_, _) => Project = tracks.Summary;
+            Project = tracks.Summary;
+        }
+
         Drives.DrivesChanged += (_, _) => OnUi(() => _ = RefreshMediaAsync());
         ActionBar.PropertyChanged += OnActionBarChanged;
         Localizer.Instance.LanguageChanged += (_, _) => OnPropertyChanged(nameof(DriveStatus));
@@ -51,7 +62,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Action bar.</summary>
     public ActionBarViewModel ActionBar { get; }
 
-    /// <summary>Project figures shown by the LCD.</summary>
+    /// <summary>Album header and track table; null only in tests that feed <see cref="Project"/> directly.</summary>
+    public TrackListViewModel? Tracks { get; }
+
+    /// <summary>Project figures shown by the LCD (from <see cref="Tracks"/> when present).</summary>
     [ObservableProperty]
     private ProjectSummary project = ProjectSummary.Empty;
 
@@ -97,6 +111,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         var speedChanged = Settings.SpeedX != _appliedSpeedX;
         _appliedSpeedX = Settings.SpeedX;
+        // Charset, CD-Text language and initial silence affect cell warnings and the LCD figures.
+        Tracks?.RefreshAll();
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
         {
             _ = RefreshMediaAsync(resetSpeed: speedChanged);
@@ -159,6 +175,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
+        else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.ExtraVisible)) Tracks.ExtraVisible = ActionBar.ExtraVisible;
+        else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Tracks.IsLocked = ActionBar.IsBurning;
     }
 
     private void OnUi(Action a)

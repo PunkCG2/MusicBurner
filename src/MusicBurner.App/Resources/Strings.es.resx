@@ -98,4 +98,50 @@
   <data name="LcdTracksMany" xml:space="preserve"><value>{0} PISTAS</value></data>
   <data name="DriveStatusNotWritable" xml:space="preserve"><value>disco no grabable</value></data>
   <data name="OptionsSaveError" xml:space="preserve"><value>No se pudo guardar la configuración:</value></data>
+  <!-- Track table and album header (Task 15) -->
+  <data name="ColNumber" xml:space="preserve"><value>#</value></data>
+  <data name="ColTitle" xml:space="preserve"><value>Título</value></data>
+  <data name="ColPerformer" xml:space="preserve"><value>Intérprete</value></data>
+  <data name="ColComposer" xml:space="preserve"><value>Compositor</value></data>
+  <data name="ColSongwriter" xml:space="preserve"><value>Letrista</value></data>
+  <data name="ColArranger" xml:space="preserve"><value>Arreglista</value></data>
+  <data name="ColIsrc" xml:space="preserve"><value>ISRC</value></data>
+  <data name="ColYear" xml:space="preserve"><value>Año</value></data>
+  <data name="ColComment" xml:space="preserve"><value>Comentario</value></data>
+  <data name="ColLabel" xml:space="preserve"><value>Sello</value></data>
+  <data name="ColCover" xml:space="preserve"><value>Carátula (ruta)</value></data>
+  <data name="ColDuration" xml:space="preserve"><value>Duración</value></data>
+  <data name="ColOrigin" xml:space="preserve"><value>Origen</value></data>
+  <data name="HeaderAlbum" xml:space="preserve"><value>Álbum</value></data>
+  <data name="HeaderPerformer" xml:space="preserve"><value>Intérprete</value></data>
+  <data name="HeaderComposer" xml:space="preserve"><value>Compositor</value></data>
+  <data name="HeaderSongwriter" xml:space="preserve"><value>Letrista</value></data>
+  <data name="HeaderArranger" xml:space="preserve"><value>Arreglista</value></data>
+  <data name="HeaderGenre" xml:space="preserve"><value>Género</value></data>
+  <data name="HeaderMessage" xml:space="preserve"><value>Mensaje</value></data>
+  <data name="HeaderUpc" xml:space="preserve"><value>UPC/EAN</value></data>
+  <data name="HeaderInheritTip" xml:space="preserve"><value>Las pistas con la celda vacía heredan este valor (en gris cursiva)</value></data>
+  <data name="MenuFillDown" xml:space="preserve"><value>Rellenar hacia abajo</value></data>
+  <data name="MenuApplyToSelection" xml:space="preserve"><value>Aplicar «{0}» a selección…</value></data>
+  <data name="MenuCopyAlbumPerformer" xml:space="preserve"><value>Copiar intérprete del álbum</value></data>
+  <data name="MenuClearField" xml:space="preserve"><value>Limpiar campo</value></data>
+  <data name="MenuRemoveTracks" xml:space="preserve"><value>Quitar de la lista</value></data>
+  <data name="PromptApplyTitle" xml:space="preserve"><value>Aplicar a selección</value></data>
+  <data name="PromptApplyLabel" xml:space="preserve"><value>Valor de «{0}» para {1} pistas (vacío = heredar):</value></data>
+  <data name="PromptOk" xml:space="preserve"><value>Aceptar</value></data>
+  <data name="PromptCancel" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="ImportPickTitle" xml:space="preserve"><value>Agregar archivos de audio</value></data>
+  <data name="ImportFilterAudio" xml:space="preserve"><value>Archivos de audio</value></data>
+  <data name="ImportRejectedTitle" xml:space="preserve"><value>Algunos archivos no se agregaron</value></data>
+  <data name="ImportRejectedIntro" xml:space="preserve"><value>No se pudieron agregar estos archivos:</value></data>
+  <data name="ImportFileNotFound" xml:space="preserve"><value>No se encuentra el archivo.</value></data>
+  <data name="CellMissingFile" xml:space="preserve"><value>No se encuentra el archivo: {0}</value></data>
+  <data name="CellIsrcInvalid" xml:space="preserve"><value>ISRC no válido: se espera CC-XXX-YY-NNNNN (12 caracteres). No se grabará.</value></data>
+  <data name="CellUpcInvalid" xml:space="preserve"><value>UPC/EAN no válido: se esperan 12 o 13 dígitos. No se grabará.</value></data>
+  <data name="CellCharsetWarning" xml:space="preserve"><value>Fuera del juego de caracteres del CD-Text; se grabará como: {0}</value></data>
+  <data name="TableEmptyHint" xml:space="preserve"><value>Arrastra aquí archivos o carpetas de audio, o usa + Agregar</value></data>
+  <data name="TableDragTip" xml:space="preserve"><value>Arrastra para reordenar</value></data>
+  <data name="ImportTooManyTracks" xml:space="preserve"><value>No se agregaron {1} archivos más: un CD admite como máximo {0} pistas.</value></data>
+  <data name="ImportLinkSkipped" xml:space="preserve"><value>Carpeta enlazada (unión o enlace simbólico): no se recorre.</value></data>
+  <data name="InvalidCodesHint" xml:space="preserve"><value>⚠ ISRC/UPC no válido: no se grabará</value></data>
 </root>
