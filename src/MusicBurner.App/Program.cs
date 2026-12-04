@@ -11,6 +11,7 @@ internal static class Program
     public static void Main(string[] args)
     {
         var demo = args.Contains(DemoSwitch, StringComparer.OrdinalIgnoreCase);
+        if (Services.DiagnosticLog.IsRequested(args)) Services.DiagnosticLog.Enable();
         BuildAvaloniaApp(demo).StartWithClassicDesktopLifetime(args);
     }
 

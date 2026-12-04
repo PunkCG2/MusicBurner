@@ -63,6 +63,8 @@ public sealed class DeferredDriveWatcher : IDriveWatcher, IDisposable
     private void Attach(Func<IDriveWatcher> factory)
     {
         IDriveWatcher created;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        System.Diagnostics.Trace.TraceInformation("Drive watcher: creating.");
         try
         {
             created = factory();
@@ -91,6 +93,8 @@ public sealed class DeferredDriveWatcher : IDriveWatcher, IDisposable
             return;
         }
 
+        System.Diagnostics.Trace.TraceInformation(
+            $"Drive watcher: attached after {clock.ElapsedMilliseconds} ms with {created.Drives.Count} drive(s): {string.Join(", ", created.Drives.Select(d => d.DisplayName))}.");
         DrivesChanged?.Invoke(this, EventArgs.Empty);
     }
 

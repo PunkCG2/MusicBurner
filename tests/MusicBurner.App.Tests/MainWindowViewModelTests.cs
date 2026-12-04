@@ -1,6 +1,7 @@
 using System.Globalization;
 using MusicBurner.App.Fakes;
 using MusicBurner.App.Localization;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using MusicBurner.Optical;
@@ -29,9 +30,9 @@ public sealed class MainWindowViewModelTests : IDisposable
     private async Task<MainWindowViewModel> CreateAsync(IMediaInfoProvider? provider = null)
     {
         var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata"));
-        var vm = new MainWindowViewModel(_settings, store, new FakeDriveWatcher(), new LcdViewModel(_settings),
+        var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, new FakeDriveWatcher(), new LcdViewModel(_settings),
             new ActionBarViewModel(_settings, new FakeDriveCommands()),
-            new ProjectSummary("Noches de ruta", "Los Faros", DemoProject.UsedSectors, 12, 41), provider ?? _media);
+            new ProjectSummary("Noches de ruta", "Los Faros", DemoProject.UsedSectors, 12, 41), provider ?? _media));
         await vm.RefreshMediaAsync();
         return vm;
     }
@@ -84,6 +85,99 @@ public sealed class MainWindowViewModelTests : IDisposable
         vm.Media.Should().BeNull();
         vm.Lcd.State.Should().Be(LcdState.NoDisc);
         vm.DriveStatus.Should().Be("F: GU90N · no disc");
+    }
+
+    [Fact]
+    public async Task DriveArrivingLate_ShownAlthoughThePollRepeatsBeforeTheUiRuns()
+    {
+        // Real mode: the IMAPI2 watcher arrives after the window was built, so the first reading has no drive. The
+        // monitor announces the drive on a worker thread; before the UI queue runs that event, the 2 s poll reads the
+        // same drive and medium again. The window must still show the drive (it used to stay at "no recorder" for
+        // good: the event was judged stale and no later poll raised another).
+        var drive = new DriveId("imapi-f", "F: GU90N");
+        var watcher = new SilentWatcher();
+        var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata"));
+        using var monitor = new DriveMonitor(new DriveMediaSource(watcher, _media), _settings);
+        var ui = new QueueContext();
+        var previous = SynchronizationContext.Current;
+        MainWindowViewModel vm;
+        SynchronizationContext.SetSynchronizationContext(ui);
+        try
+        {
+            vm = new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
+                new ActionBarViewModel(_settings, new FakeDriveCommands()), ProjectSummary.Empty, monitor: monitor);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        await monitor.QueryAsync();
+        ui.RunAll();
+        vm.CurrentDrive.Should().BeNull();
+
+        watcher.List = [drive];
+        await monitor.QueryAsync(); // the drive appears: MediaChanged is queued to the UI
+        await monitor.QueryAsync(); // the next poll, same drive and medium
+        ui.RunAll();
+        await monitor.QueryAsync(); // later polls change nothing
+        ui.RunAll();
+
+        vm.CurrentDrive.Should().Be(drive);
+        vm.DriveStatus.Should().Be("F: GU90N · ready");
+        vm.Lcd.DriveName.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task DriveMonitor_UnchangedReading_KeepsTheAnnouncedSnapshot()
+    {
+        using var monitor = new DriveMonitor(new DriveMediaSource(new FakeDriveWatcher(), _media), _settings);
+        MediaSnapshot? announced = null;
+        monitor.MediaChanged += (_, s) => announced = s;
+
+        var first = await monitor.QueryAsync();
+        var again = await monitor.QueryAsync();
+
+        again.Should().BeSameAs(first);
+        monitor.Last.Should().BeSameAs(announced);
+    }
+
+    /// <summary>Drive list that changes without raising DrivesChanged (the event can precede the window's subscription).</summary>
+    private sealed class SilentWatcher : IDriveWatcher
+    {
+        public IReadOnlyList<DriveId> List { get; set; } = [];
+
+        public IReadOnlyList<DriveId> Drives => List;
+
+        public event EventHandler? DrivesChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public IMmcTransport Open(DriveId id) => new FakeMmcTransport();
+    }
+
+    /// <summary>UI context whose posts run only when the test pumps them.</summary>
+    private sealed class QueueContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback, object?)> _queue = new();
+
+        public override void Post(SendOrPostCallback d, object? state) => _queue.Enqueue((d, state));
+
+        public void RunAll()
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try
+            {
+                while (_queue.TryDequeue(out var job)) job.Item1(job.Item2);
+            }
+            finally
+            {
+                SetSynchronizationContext(previous);
+            }
+        }
     }
 
     private sealed class ThrowingProvider : IMediaInfoProvider

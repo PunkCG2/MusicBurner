@@ -92,8 +92,8 @@ public sealed class BurnCoordinatorTests : IDisposable
         SynchronizationContext.SetSynchronizationContext(null);
         var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
         var tracks = new TrackListViewModel(Project(tracks: 15, seconds: 240), _settings);
-        var vm = new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
-            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create());
+        var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
+            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create()));
         await vm.RefreshMediaAsync();
         vm.ActionBar.CanRecord.Should().BeTrue("the window still shows the 80-min disc");
 
@@ -957,8 +957,8 @@ public sealed class BurnCoordinatorTests : IDisposable
         if (result == BurnResult.Failed) _burner.Throw = new BurnException("DriveError", "x");
         var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
         var tracks = new TrackListViewModel(Project(), _settings);
-        var vm = new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
-            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create());
+        var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
+            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create()));
         await vm.RefreshMediaAsync();
         if (result == BurnResult.Cancelled)
         {

@@ -57,9 +57,9 @@ public sealed class BusyGateAndWatcherTests : IDisposable
         var tracks = new TrackListViewModel(p, _settings, importer);
         var session = new ProjectSession(tracks, _settings, importer);
         var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "app"));
-        var vm = new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
+        var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
             new ActionBarViewModel(_settings, new FakeDriveCommands()), ProjectSummary.Empty, _media, tracks,
-            burner: coordinator, flags: flags, session: session, tagSaver: tags);
+            burner: coordinator, flags: flags, session: session, tagSaver: tags));
         return (vm, tracks);
     }
 
@@ -229,8 +229,8 @@ public sealed class BusyGateAndWatcherTests : IDisposable
     {
         var watcher = new FakeDriveWatcher(new DriveId("x", @"HL-DT-ST DVD+-RW GU90N (F:\)"));
         var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "app"));
-        var vm = new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
-            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media);
+        var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
+            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media));
         await vm.RefreshMediaAsync();
 
         vm.Lcd.StatusLine.Should().StartWith("F: GU90N · CD-R");

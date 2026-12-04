@@ -63,9 +63,7 @@ public sealed class DriveMonitor : IDisposable
             if (IsSuspended) return _last ?? new MediaSnapshot(_source.Select(_settings), null);
             var drive = _source.Select(_settings);
             var media = drive is null ? null : await Task.Run(() => _source.Query(drive)).ConfigureAwait(false);
-            var snap = new MediaSnapshot(drive, media);
-            Publish(snap);
-            return snap;
+            return Publish(new MediaSnapshot(drive, media));
         }
         finally
         {
@@ -121,12 +119,21 @@ public sealed class DriveMonitor : IDisposable
         }
     }
 
-    private void Publish(MediaSnapshot snap)
+    /// <summary>
+    /// Records <paramref name="snap"/> and raises <see cref="MediaChanged"/> when it differs from the last snapshot.
+    /// An unchanged reading keeps the last snapshot instance and returns it: listeners compare the snapshot they got
+    /// with <see cref="Last"/> by reference to drop stale events, so replacing it with an equal copy would make the
+    /// one event that announced the change look stale for good.
+    /// </summary>
+    private MediaSnapshot Publish(MediaSnapshot snap)
     {
         var last = _last;
+        if (last is not null && last.Drive == snap.Drive && DriveMediaSource.SameMedia(last.Media, snap.Media)) return last;
         Volatile.Write(ref _last, snap);
-        if (last is not null && last.Drive == snap.Drive && DriveMediaSource.SameMedia(last.Media, snap.Media)) return;
+        System.Diagnostics.Trace.TraceInformation(
+            $"Drive monitor: drive {snap.Drive?.DisplayName ?? "(none)"}, medium {snap.Media?.Kind.ToString() ?? "(none)"} {snap.Media?.State.ToString()}.");
         MediaChanged?.Invoke(this, snap);
+        return snap;
     }
 
     private sealed class Resume(DriveMonitor owner) : IDisposable
