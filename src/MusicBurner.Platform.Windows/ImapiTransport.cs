@@ -88,7 +88,19 @@ public sealed class ImapiTransport : IMmcTransport
         }
     }
 
-    /// <summary>Takes exclusive access. A no-op when this transport already holds it (not ref-counted).</summary>
+    /// <summary>
+    /// True when the last successful <see cref="AcquireExclusive"/> had to retry with <c>force=true</c>
+    /// (e.g. Explorer's shell burning held the volume). False after a plain acquire.
+    /// </summary>
+    public bool LastAcquireForced { get; private set; }
+
+    /// <summary>
+    /// Takes exclusive access. A no-op when this transport already holds it (not ref-counted).
+    /// Tries <c>force=false</c> first; when that fails with E_FAIL or E_IMAPI_RECORDER_LOCKED and no
+    /// application is named as owner (the Windows shell holds the volume without registering a name),
+    /// retries once with <c>force=true</c> and sets <see cref="LastAcquireForced"/>.
+    /// A named owner is never forced: an <see cref="OpticalException"/> naming it is thrown instead.
+    /// </summary>
     public void AcquireExclusive(string appName)
     {
         ArgumentException.ThrowIfNullOrEmpty(appName);
@@ -98,19 +110,64 @@ public sealed class ImapiTransport : IMmcTransport
             return;
         }
 
-        _worker.Invoke(() =>
+        var forced = _worker.Invoke(() =>
         {
+            int hr;
             try
             {
                 _recorder!.AcquireExclusiveAccess(false, appName);
+                return false;
             }
             catch (COMException ex)
             {
-                throw new OpticalException(Format("AcquireExclusiveAccess failed", ex.HResult));
+                hr = ex.HResult;
+            }
+
+            string? owner;
+            try
+            {
+                owner = _recorder!.GetExclusiveAccessOwner();
+            }
+            catch (COMException)
+            {
+                owner = null;
+            }
+
+            if (!ShouldForce(hr, owner))
+            {
+                var message = string.IsNullOrEmpty(owner)
+                    ? "AcquireExclusiveAccess failed"
+                    : $"AcquireExclusiveAccess failed: the drive is held by \"{owner}\"";
+                throw new OpticalException(Format(message, hr));
+            }
+
+            try
+            {
+                _recorder!.AcquireExclusiveAccess(true, appName);
+                return true;
+            }
+            catch (COMException ex)
+            {
+                throw new OpticalException(Format("AcquireExclusiveAccess failed (also with force)", ex.HResult));
             }
         });
         _exclusive = true;
+        LastAcquireForced = forced;
     }
+
+    /// <summary>E_FAIL: returned when the Windows shell (Explorer burning) holds the volume.</summary>
+    internal const int EFail = unchecked((int)0x80004005);
+
+    /// <summary>E_IMAPI_RECORDER_LOCKED (imapi2error.h): the device has been exclusively locked.</summary>
+    internal const int ERecorderLocked = unchecked((int)0xC0AA0210);
+
+    /// <summary>
+    /// Whether a failed non-forced acquire may be retried with <c>force=true</c>: only for E_FAIL or
+    /// E_IMAPI_RECORDER_LOCKED, and only when no application is named as owner (an anonymous hold such as
+    /// the shell's). A named owner is another program mid-operation and is never forced.
+    /// </summary>
+    internal static bool ShouldForce(int hr, string? owner) =>
+        (hr == EFail || hr == ERecorderLocked) && string.IsNullOrWhiteSpace(owner);
 
     /// <summary>Releases exclusive access. Idempotent: a no-op when not held or after <see cref="Dispose"/>.</summary>
     public void ReleaseExclusive()

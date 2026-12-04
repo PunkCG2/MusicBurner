@@ -155,4 +155,17 @@ public class ImapiTransportLogicTests
         ImapiDriveWatcher.FormatDisplayName(null, null, "F:\\", "uid")
             .Should().Be("uid (F:\\)");
     }
+
+    [Theory]
+    [InlineData(unchecked((int)0x80004005), null, true)]
+    [InlineData(unchecked((int)0x80004005), "", true)]
+    [InlineData(unchecked((int)0xC0AA0210), "", true)]
+    [InlineData(unchecked((int)0x80004005), "OtherBurner", false)]
+    [InlineData(unchecked((int)0xC0AA0210), "OtherBurner", false)]
+    [InlineData(unchecked((int)0x80070005), "", false)]
+    [InlineData(unchecked((int)0xC0AA0202), null, false)]
+    public void ShouldForceExclusive_OnlyForAnonymousLock(int hr, string? owner, bool expected)
+    {
+        ImapiTransport.ShouldForce(hr, owner).Should().Be(expected);
+    }
 }
