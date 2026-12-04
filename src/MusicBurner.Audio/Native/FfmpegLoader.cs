@@ -1,4 +1,5 @@
 using FFmpeg.AutoGen;
+using System.Runtime.InteropServices;
 
 namespace MusicBurner.Audio.Native;
 
@@ -51,28 +52,17 @@ public static class FfmpegLoader
                     $"FFmpeg was not found. Expected {string.Join(", ", RequiredLibraries.Select(NativeFileName))} " +
                     $"in one of: {string.Join("; ", searched)}.");
 
-            try
-            {
-                ffmpeg.RootPath = root;
-                DynamicallyLoadedBindings.Initialize();
+            ffmpeg.RootPath = root;
+            DynamicallyLoadedBindings.Initialize();
 
-                CheckMajor("avutil", ffmpeg.avutil_version());
-                CheckMajor("swresample", ffmpeg.swresample_version());
-                CheckMajor("avcodec", ffmpeg.avcodec_version());
-                CheckMajor("avformat", ffmpeg.avformat_version());
+            // Dependencies first, so a failure names the library that is actually broken.
+            CheckMajor(root, "avutil", static () => ffmpeg.avutil_version());
+            CheckMajor(root, "swresample", static () => ffmpeg.swresample_version());
+            CheckMajor(root, "avcodec", static () => ffmpeg.avcodec_version());
+            CheckMajor(root, "avformat", static () => ffmpeg.avformat_version());
 
-                _version = ffmpeg.av_version_info();
-                return _version;
-            }
-            catch (AudioBackendException)
-            {
-                throw;
-            }
-            catch (Exception ex) when (ex is NotSupportedException or DllNotFoundException
-                                           or EntryPointNotFoundException or BadImageFormatException)
-            {
-                throw new AudioBackendException($"FFmpeg in '{root}' could not be loaded: {ex.Message}", ex);
-            }
+            _version = Call(root, "avutil", static () => ffmpeg.av_version_info());
+            return _version;
         }
     }
 
@@ -81,11 +71,11 @@ public static class FfmpegLoader
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (AppContext.GetData("NATIVE_DLL_SEARCH_DIRECTORIES") is string dirs)
         {
-            foreach (var dir in dirs.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            foreach (var entry in dirs.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
-                if (seen.Add(Path.GetFullPath(dir)))
+                if (TryGetFullPath(entry) is { } dir && seen.Add(dir))
                 {
-                    yield return Path.GetFullPath(dir);
+                    yield return dir;
                 }
             }
         }
@@ -112,14 +102,45 @@ public static class FfmpegLoader
         return OperatingSystem.IsMacOS() ? $"lib{library}.{major}.dylib" : $"lib{library}.so.{major}";
     }
 
-    private static void CheckMajor(string library, uint runtimeVersion)
+    /// <summary>Malformed search entries (invalid characters, too long) are skipped.</summary>
+    private static string? TryGetFullPath(string path)
+    {
+        try
+        {
+            return Path.GetFullPath(path);
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException
+                                       or System.Security.SecurityException)
+        {
+            return null;
+        }
+    }
+
+    private static void CheckMajor(string root, string library, Func<uint> version)
     {
         var expected = ffmpeg.LibraryVersionMap[library];
-        var actual = (int)(runtimeVersion >> 16);
+        var actual = (int)(Call(root, library, version) >> 16);
         if (actual != expected)
         {
             throw new AudioBackendException(
-                $"FFmpeg {library} major version {actual} does not match the bindings (expected {expected}).");
+                $"FFmpeg {NativeFileName(library)} in '{root}' has major version {actual}; " +
+                $"the bindings expect {expected}.");
+        }
+    }
+
+    /// <summary>Invokes a binding, turning native load failures into <see cref="AudioBackendException"/>.</summary>
+    private static T Call<T>(string root, string library, Func<T> function)
+    {
+        try
+        {
+            return function();
+        }
+        catch (Exception ex) when (ex is NotSupportedException or DllNotFoundException
+                                       or EntryPointNotFoundException or BadImageFormatException)
+        {
+            throw new AudioBackendException(
+                $"FFmpeg {NativeFileName(library)} in '{root}' could not be loaded " +
+                $"(process architecture {RuntimeInformation.ProcessArchitecture}): {ex.Message}", ex);
         }
     }
 }

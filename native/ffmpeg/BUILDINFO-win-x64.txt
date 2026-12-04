@@ -1,0 +1,31 @@
+FFmpeg 9.0.3
+source: https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz
+sha256: ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
+pgp: VALIDSIG FCF986EA15E6E293A5644F10B4322F04D67658D8
+SOURCE_DATE_EPOCH: 1795843130
+compiler: x86_64-w64-mingw32-gcc (GCC) 13-win32
+packages:
+    binutils-mingw-w64-x86-64	2.45.90.20260125-1ubuntu1+13.3
+    gcc-mingw-w64-x86-64-win32	13.2.0-6ubuntu1+26.1
+    mingw-w64-x86-64-dev	13.0.0-2ubuntu1
+    nasm	3.01-1
+#define FFMPEG_LICENSE "LGPL version 2.1 or later"
+configure: "--prefix=/ffmpeg --disable-everything --disable-gpl --disable-nonfree --disable-programs --disable-avfilter --disable-network --enable-shared --enable-decoder='mp3float,mp3,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,wmav1,wmav2,wmapro,wmalossless' --enable-decoder='pcm_u8,pcm_s16be,pcm_s24be,pcm_f64le,pcm_alaw,pcm_mulaw' --enable-demuxer='mp3,flac,wav,asf' --enable-parser='mpegaudio,flac' --enable-protocol=file --enable-swresample --disable-avdevice --disable-swscale --disable-static --disable-doc --disable-debug --disable-autodetect --enable-w32threads --pkg-config=false --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --extra-ldflags='-static-libgcc -Wl,--no-insert-timestamp'"
+
+avcodec-63.dll 777728 bytes sha256=63d4b3d006773074f5b4b1f94dbeec843f45ab1bcdf8478068e3f4d03ecd1df3
+    imports KERNEL32.dll
+    imports msvcrt.dll
+    imports avutil-61.dll
+avformat-63.dll 415744 bytes sha256=0f67b20f6ac896d5843c714e8c9e32bc76218b64973c9839f35638731d158161
+    imports KERNEL32.dll
+    imports msvcrt.dll
+    imports avcodec-63.dll
+    imports avutil-61.dll
+avutil-61.dll 1034240 bytes sha256=cf1e6e9429b6f02f7b24883dfcabf639dcc5a48c3f08cbbe5c7ad64d34eba89e
+    imports bcrypt.dll
+    imports KERNEL32.dll
+    imports msvcrt.dll
+swresample-7.dll 138752 bytes sha256=4ed03c8f37ba0ebb00d9e275bb961e14ebc12f7cce598dbc6511a088ec7c73ef
+    imports KERNEL32.dll
+    imports msvcrt.dll
+    imports avutil-61.dll
