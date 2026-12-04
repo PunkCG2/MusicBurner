@@ -97,7 +97,7 @@ Uso típico: mayormente álbumes completos, ocasionalmente compilaciones de vari
 - **Avalonia UI**, en la última versión estable al planificar y **fijada** a esa versión. MVVM con `CommunityToolkit.Mvvm`.
   - Diálogos de archivos y arrastrar y soltar solo con APIs de Avalonia (`StorageProvider`, `DragDrop`).
 - **TagLib#** (`TagLibSharp`): lee y escribe ID3v1/v2, FLAC/Vorbis y ASF/WMA. Solo escribe cuando el usuario lo pide de forma explícita.
-- **FFmpeg** con bindings `FFmpeg.AutoGen`, versión fijada. Su licencia figura como LGPL-3.0 en NuGet; el builder la confirma y la registra.
+- **FFmpeg** con bindings `FFmpeg.AutoGen`, versión fijada. Licencia MIT (verificada).
   - Compilación **mínima LGPL** de `avcodec`, `avformat`, `avutil` y `swresample`. Solo incluye:
     - decodificadores: mp3, flac, pcm_* y wmav1/wmav2/wmapro/wmalossless;
     - demuxers: mp3, flac, wav y asf.
@@ -431,7 +431,7 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
   - Avalonia (MIT) y CommunityToolkit.Mvvm (MIT);
   - TagLib# (LGPL-2.1);
   - FFmpeg: compilación LGPL-2.1+, sin `--enable-gpl` ni componentes nonfree;
-  - FFmpeg.AutoGen (LGPL-3.0 según NuGet, a confirmar);
+  - FFmpeg.AutoGen (MIT);
   - SkiaSharp, HarfBuzzSharp y ANGLE (los que incluye Avalonia);
   - fuentes Inter, DSEG y la monoespaciada (OFL);
   - si se usa el Plan B, `cdrdao` (GPL-2.0-or-later).
@@ -484,3 +484,10 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 - El agente principal integra los flujos, compila y prueba en Windows (más los proyectos compartidos en Linux/WSL) y revisa cada entrega.
 - Antes de empezar hay que inicializar un repositorio git, para trabajar con ramas o worktrees por flujo.
 - Las revisiones independientes las hace un subagente de **Claude Fable 5.2**.
+
+## 14. Hallazgos en hardware real (2026-12-04)
+
+- **GU90N y simulación:** la unidad sí respeta Test Write en SAO, pero después de simular reporta un disco "cerrado" con TOC fantasma y lecturas ilegibles hasta que el disco se expulsa y se vuelve a insertar. La app ya no juzga una simulación sin observar la descarga del disco y comprobar que se reinsertó el mismo disco.
+- **Tras un quemado real** la unidad/Windows puede expulsar el disco; la verificación se detiene ("sin disco"), pide reinsertarlo y verifica una vez más.
+- **Primer quemado real** (álbum de 8 pistas, 10x, SAO + CD-Text): verificación bit a bit OK, CD-Text OK, desfase de lectura −132 muestras.
+- **Control exclusivo:** con un CD-R en blanco el Explorador retiene el volumen; se intenta primero sin forzar y, si nadie lo posee, se fuerza.
