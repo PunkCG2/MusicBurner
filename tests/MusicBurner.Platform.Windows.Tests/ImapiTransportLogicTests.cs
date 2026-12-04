@@ -47,6 +47,51 @@ public class ImapiTransportLogicTests
     }
 
     [Fact]
+    public void Interpret_HasSenseDataWithEmptySense_Throws()
+    {
+        var act = () => ImapiTransport.Interpret(0x00AA0200, new byte[18], 36, 0x12);
+        act.Should().Throw<OpticalException>();
+    }
+
+    [Fact]
+    public void Interpret_OtherSuccessCodeWithoutSense_Throws()
+    {
+        var act = () => ImapiTransport.Interpret(0x00000001, new byte[18], 36, 0x12);
+        act.Should().Throw<OpticalException>();
+    }
+
+    [Fact]
+    public void Interpret_RecoveredError_IsOkWithSenseAndBytes()
+    {
+        var r = ImapiTransport.Interpret(0x00AA0200, FixedSense(0x01, 0x17, 0x01), 2352, 0xBE);
+        r.Should().Be(new MmcResult(true, new MmcSense(0x01, 0x17, 0x01), 2352));
+    }
+
+    [Fact]
+    public void Interpret_CheckCondition_ReportsZeroBytes()
+    {
+        var r = ImapiTransport.Interpret(0x00AA0200, FixedSense(0x03, 0x11, 0x00), 4704, 0xBE);
+        r.Ok.Should().BeFalse();
+        r.BytesTransferred.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(65537, 0)]
+    [InlineData(0, 65537)]
+    public void ValidateExecuteArgs_OverMaxTransfer_Throws(int inLength, int outLength)
+    {
+        var act = () => ImapiTransport.ValidateExecuteArgs(10, inLength, outLength, 65536);
+        act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void ValidateExecuteArgs_AtMaxTransfer_DoesNotThrow()
+    {
+        var act = () => ImapiTransport.ValidateExecuteArgs(12, 65536, 0, 65536);
+        act.Should().NotThrow();
+    }
+
+    [Fact]
     public void TryParseSense_DescriptorFormat()
     {
         byte[] s = [0x72, 0x03, 0x11, 0x05, 0, 0, 0, 0];
@@ -78,9 +123,18 @@ public class ImapiTransportLogicTests
     [Fact]
     public void FormatDisplayName_VendorProductVolume()
     {
-        ImapiDriveWatcher.FormatDisplayName("HL-DT-ST", "DVD+-RW GU90N  ", "F:\\")
+        ImapiDriveWatcher.FormatDisplayName("HL-DT-ST", "DVD+-RW GU90N  ", "F:\\", "id")
             .Should().Be("HL-DT-ST DVD+-RW GU90N (F:\\)");
-        ImapiDriveWatcher.FormatDisplayName("HL-DT-ST", "DVD+-RW GU90N", null)
+        ImapiDriveWatcher.FormatDisplayName("HL-DT-ST", "DVD+-RW GU90N", null, "id")
             .Should().Be("HL-DT-ST DVD+-RW GU90N");
+    }
+
+    [Fact]
+    public void FormatDisplayName_LookupsFailed_FallsBackToUniqueId()
+    {
+        ImapiDriveWatcher.FormatDisplayName(null, null, null, "\\\\?\\usbstor#cdrom")
+            .Should().Be("\\\\?\\usbstor#cdrom");
+        ImapiDriveWatcher.FormatDisplayName(null, null, "F:\\", "uid")
+            .Should().Be("uid (F:\\)");
     }
 }

@@ -84,7 +84,8 @@ public class ImapiTransportTests
     [SkippableFact]
     public async Task ReadCd_OverMaxTransfer_ReturnsErrorNotHang()
     {
-        using var transport = HwDrive.OpenOrSkip();
+        // No 'using': if the call hangs, Dispose would queue behind the stuck job and hang the test run too.
+        var transport = HwDrive.OpenOrSkip();
         var sectors = (transport.MaxTransferBytes / 2352) + 1;
         var data = new byte[sectors * 2352];
         data.Length.Should().BeGreaterThan(transport.MaxTransferBytes);
@@ -96,16 +97,58 @@ public class ImapiTransportTests
             {
                 return (transport.Execute(ReadCdCdb(lba, sectors), data, ReadOnlySpan<byte>.Empty, TimeSpan.FromSeconds(30)), null);
             }
-            catch (OpticalException ex)
+            catch (Exception ex) when (ex is ArgumentException or OpticalException)
             {
                 return (null, ex);
             }
         });
 
-        // WaitAsync throws TimeoutException if the transport hangs.
-        var (result, error) = await call.WaitAsync(TimeSpan.FromSeconds(60));
+        var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(60)));
+        if (finished != call)
+        {
+            // Leak the transport on purpose (its worker is a background thread).
+            Assert.Fail("An oversize transfer must fail, not hang.");
+        }
+
+        var (result, error) = await call;
+        transport.Dispose();
         (error is not null || result is { Ok: false }).Should().BeTrue(
             $"an oversize transfer must be reported as an error (got Ok={result?.Ok}, {result?.BytesTransferred} bytes)");
+        error.Should().BeOfType<ArgumentException>("the transport rejects transfers above MaxTransferBytes up front");
+    }
+
+    [SkippableFact]
+    public void Exclusive_DoubleAcquireSingleRelease_LeavesNothingLocked()
+    {
+        Skip.If(IsElevated(), "Run from a non-elevated console.");
+        var transport = (ImapiTransport)HwDrive.OpenOrSkip();
+        try
+        {
+            transport.AcquireExclusive("MusicBurner.Tests");
+            transport.AcquireExclusive("MusicBurner.Tests");
+            transport.ExclusiveAccessOwner.Should().NotBeNullOrEmpty();
+
+            transport.ReleaseExclusive();
+            transport.ExclusiveAccessOwner.Should().BeNullOrEmpty();
+
+            var second = () => transport.ReleaseExclusive();
+            second.Should().NotThrow();
+        }
+        finally
+        {
+            transport.Dispose();
+        }
+
+        var dispose = () => transport.Dispose();
+        dispose.Should().NotThrow();
+        var release = () => transport.ReleaseExclusive();
+        release.Should().NotThrow("ReleaseExclusive is idempotent, also after Dispose");
+
+        // Another transport sees no owner and can take the drive.
+        using var other = (ImapiTransport)HwDrive.OpenOrSkip();
+        other.ExclusiveAccessOwner.Should().BeNullOrEmpty();
+        other.AcquireExclusive("MusicBurner.Tests.Other");
+        other.ReleaseExclusive();
     }
 
     [SkippableFact]

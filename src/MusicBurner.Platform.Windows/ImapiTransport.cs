@@ -49,6 +49,12 @@ public sealed class ImapiTransport : IMmcTransport
             DisposeCore();
             throw new OpticalException(Format($"Cannot open recorder {uniqueId}", ex.HResult));
         }
+        catch (InvalidCastException ex)
+        {
+            // MsftDiscRecorder2 did not expose IDiscRecorder2/IDiscRecorder2Ex (QueryInterface failed).
+            DisposeCore();
+            throw new OpticalException(Format($"Recorder {uniqueId} does not support IDiscRecorder2Ex", ex.HResult));
+        }
         catch
         {
             DisposeCore();
@@ -62,11 +68,36 @@ public sealed class ImapiTransport : IMmcTransport
     /// <inheritdoc />
     public int MaxTransferBytes { get; }
 
-    /// <inheritdoc />
+    /// <summary>Owner reported by IMAPI2 (<c>ExclusiveAccessOwner</c>); empty when nobody holds the drive.</summary>
+    internal string? ExclusiveAccessOwner
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            return _worker.Invoke(() =>
+            {
+                try
+                {
+                    return _recorder!.GetExclusiveAccessOwner();
+                }
+                catch (COMException)
+                {
+                    return null;
+                }
+            });
+        }
+    }
+
+    /// <summary>Takes exclusive access. A no-op when this transport already holds it (not ref-counted).</summary>
     public void AcquireExclusive(string appName)
     {
         ArgumentException.ThrowIfNullOrEmpty(appName);
         ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_exclusive)
+        {
+            return;
+        }
+
         _worker.Invoke(() =>
         {
             try
@@ -81,11 +112,10 @@ public sealed class ImapiTransport : IMmcTransport
         _exclusive = true;
     }
 
-    /// <inheritdoc />
+    /// <summary>Releases exclusive access. Idempotent: a no-op when not held or after <see cref="Dispose"/>.</summary>
     public void ReleaseExclusive()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (!_exclusive)
+        if (_disposed || !_exclusive)
         {
             return;
         }
@@ -108,15 +138,7 @@ public sealed class ImapiTransport : IMmcTransport
     public unsafe MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        if (cdb.Length is < 6 or > 16)
-        {
-            throw new ArgumentException("CDB must be 6 to 16 bytes long.", nameof(cdb));
-        }
-
-        if (!dataIn.IsEmpty && !dataOut.IsEmpty)
-        {
-            throw new ArgumentException("At most one of dataIn/dataOut may be non-empty.", nameof(dataOut));
-        }
+        ValidateExecuteArgs(cdb.Length, dataIn.Length, dataOut.Length, MaxTransferBytes);
 
         var timeoutSeconds = TimeoutSeconds(timeout);
         var cdbLength = (uint)cdb.Length;
@@ -141,7 +163,7 @@ public sealed class ImapiTransport : IMmcTransport
                     if (outLength > 0)
                     {
                         var h = ex.SendCommandSendDataToDevice(cdbPtr, cdbLength, (IntPtr)pSense, timeoutSeconds, outPtr, outLength);
-                        return (h, h >= 0 ? (int)outLength : 0);
+                        return (h, h == 0 ? (int)outLength : 0);
                     }
 
                     if (inLength > 0)
@@ -184,6 +206,27 @@ public sealed class ImapiTransport : IMmcTransport
         DisposeCore();
     }
 
+    /// <summary>Argument checks for <see cref="Execute"/>; data phases above <paramref name="maxTransfer"/> are rejected up front.</summary>
+    internal static void ValidateExecuteArgs(int cdbLength, int inLength, int outLength, int maxTransfer)
+    {
+        if (cdbLength is < 6 or > 16)
+        {
+            throw new ArgumentException("CDB must be 6 to 16 bytes long.", "cdb");
+        }
+
+        if (inLength > 0 && outLength > 0)
+        {
+            throw new ArgumentException("At most one of dataIn/dataOut may be non-empty.", "dataOut");
+        }
+
+        if (inLength > maxTransfer || outLength > maxTransfer)
+        {
+            throw new ArgumentException(
+                string.Create(CultureInfo.InvariantCulture, $"Transfer of {Math.Max(inLength, outLength)} bytes exceeds MaxTransferBytes ({maxTransfer})."),
+                inLength > maxTransfer ? "dataIn" : "dataOut");
+        }
+    }
+
     /// <summary><c>min(65536, reported)</c>; a zero report falls back to the cap.</summary>
     internal static int ComputeMaxTransfer(uint reported) =>
         reported == 0 ? TransferCap : (int)Math.Min(TransferCap, reported);
@@ -202,7 +245,12 @@ public sealed class ImapiTransport : IMmcTransport
 
     /// <summary>
     /// Maps an IMAPI2 HRESULT plus the 18-byte sense buffer to an <see cref="MmcResult"/>:
-    /// S_OK → Ok; any other HRESULT with valid sense → Ok=false; failure without sense → <see cref="OpticalException"/>.
+    /// <list type="bullet">
+    /// <item>S_OK → Ok, with <paramref name="transferred"/> bytes.</item>
+    /// <item>Non-failure HRESULT (e.g. S_IMAPI_COMMAND_HAS_SENSE_DATA) with sense key 1 (RECOVERED ERROR) → Ok, sense reported, bytes kept.</item>
+    /// <item>Any other non-S_OK HRESULT with valid sense → Ok=false, 0 bytes.</item>
+    /// <item>Any non-S_OK HRESULT without parsable sense → <see cref="OpticalException"/>.</item>
+    /// </list>
     /// </summary>
     internal static MmcResult Interpret(int hr, ReadOnlySpan<byte> sense, int transferred, byte opcode)
     {
@@ -211,18 +259,17 @@ public sealed class ImapiTransport : IMmcTransport
             return new MmcResult(true, default, transferred);
         }
 
-        if (TryParseSense(sense, out var parsed))
-        {
-            return new MmcResult(false, parsed, transferred);
-        }
-
-        if (hr < 0)
+        if (!TryParseSense(sense, out var parsed))
         {
             throw new OpticalException(Format($"MMC command {opcode:X2}h failed without sense data", hr));
         }
 
-        // Other success codes without sense data.
-        return new MmcResult(true, default, transferred);
+        if (hr > 0 && parsed.Key == 0x01)
+        {
+            return new MmcResult(true, parsed, transferred);
+        }
+
+        return new MmcResult(false, parsed, 0);
     }
 
     /// <summary>Parses fixed (70h/71h) or descriptor (72h/73h) sense data.</summary>

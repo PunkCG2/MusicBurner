@@ -111,10 +111,18 @@ public sealed class ImapiDriveWatcher : IDriveWatcher, IDisposable
         _worker.Dispose();
     }
 
-    /// <summary>Builds <c>"VendorId ProductId (VolumePathNames[0])"</c>.</summary>
-    internal static string FormatDisplayName(string? vendorId, string? productId, string? firstVolumePath)
+    /// <summary>
+    /// Builds <c>"VendorId ProductId (VolumePathNames[0])"</c>; falls back to <paramref name="uniqueId"/>
+    /// when neither vendor nor product could be read.
+    /// </summary>
+    internal static string FormatDisplayName(string? vendorId, string? productId, string? firstVolumePath, string uniqueId)
     {
         var name = $"{vendorId?.Trim()} {productId?.Trim()}".Trim();
+        if (name.Length == 0)
+        {
+            name = uniqueId;
+        }
+
         return string.IsNullOrEmpty(firstVolumePath) ? name : $"{name} ({firstVolumePath})";
     }
 
@@ -182,20 +190,43 @@ public sealed class ImapiDriveWatcher : IDriveWatcher, IDisposable
         var count = master.GetCount();
         for (var i = 0; i < count; i++)
         {
-            var uniqueId = master.GetItem(i);
-            IDiscRecorder2? recorder = null;
+            string uniqueId;
             try
             {
-                var type = Type.GetTypeFromCLSID(Imapi2Clsid.MsftDiscRecorder2, throwOnError: true)!;
-                recorder = (IDiscRecorder2)Activator.CreateInstance(type)!;
-                recorder.InitializeDiscRecorder(uniqueId);
-                var paths = recorder.GetVolumePathNames();
-                var first = paths is { Length: > 0 } ? paths[0] as string : null;
-                list.Add(new DriveId(uniqueId, FormatDisplayName(recorder.GetVendorId(), recorder.GetProductId(), first)));
+                uniqueId = master.GetItem(i);
             }
             catch (COMException)
             {
-                // Recorder vanished between enumeration and initialization.
+                continue; // Index vanished while enumerating.
+            }
+
+            IDiscRecorder2? recorder = null;
+            try
+            {
+                // Each lookup is independent: a failing property only degrades the display name.
+                recorder = TryGet(() =>
+                {
+                    var type = Type.GetTypeFromCLSID(Imapi2Clsid.MsftDiscRecorder2, throwOnError: true)!;
+                    var r = (IDiscRecorder2)Activator.CreateInstance(type)!;
+                    try
+                    {
+                        r.InitializeDiscRecorder(uniqueId);
+                        return r;
+                    }
+                    catch
+                    {
+                        Marshal.FinalReleaseComObject(r);
+                        throw;
+                    }
+                });
+                var vendor = recorder is null ? null : TryGet(recorder.GetVendorId);
+                var product = recorder is null ? null : TryGet(recorder.GetProductId);
+                var first = recorder is null ? null : TryGet(() =>
+                {
+                    var paths = recorder.GetVolumePathNames();
+                    return paths is { Length: > 0 } ? paths[0] as string : null;
+                });
+                list.Add(new DriveId(uniqueId, FormatDisplayName(vendor, product, first, uniqueId)));
             }
             finally
             {
@@ -207,6 +238,19 @@ public sealed class ImapiDriveWatcher : IDriveWatcher, IDisposable
         }
 
         return list;
+    }
+
+    private static T? TryGet<T>(Func<T?> lookup)
+        where T : class
+    {
+        try
+        {
+            return lookup();
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or SafeArrayTypeMismatchException)
+        {
+            return null;
+        }
     }
 
     /// <summary>COM sink for DDiscMaster2Events; handles both IDispatch::Invoke and direct vtable calls.</summary>
