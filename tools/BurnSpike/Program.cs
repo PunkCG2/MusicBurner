@@ -588,7 +588,8 @@ int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLa
         var opts = new BurnOptions(speed, TestWrite: simulate, Bufe: media.BufeCapable);
         Log.Line();
         Log.Line($"== {(simulate ? "Simulation (TestWrite=true)" : "Burn (TestWrite=false)")}: speed {SpeedText(opts.SpeedX)}, BUFE {opts.Bufe}, CD-Text {(cdText is null ? "off" : "on")} ==");
-        var burner = new SaoBurner(CdTextEncoder.ToLeadInSectors);
+        // Diagnostics: page 05h as read back after MODE SELECT and the write speed the drive reports in page 2Ah.
+        var burner = new SaoBurner(CdTextEncoder.ToLeadInSectors, line => Log.Line($"  {line}"));
         var started = DateTime.Now;
         try
         {

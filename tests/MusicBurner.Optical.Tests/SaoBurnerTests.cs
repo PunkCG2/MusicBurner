@@ -61,7 +61,7 @@ public class SaoBurnerTests
 
     private static PatternPcmImage Image() => new((LeadOut + 150) * 588);
 
-    private static SaoBurner Burner() => new(LeadInStub) { Delay = _ => { } };
+    private static SaoBurner Burner() => new(LeadInStub, _ => { }) { Delay = _ => { } };
 
     private static FakeTransport Burn(FakeTransport t, BurnOptions? o = null, CdTextBlock? text = null,
                                       ListProgress? p = null, CancellationToken ct = default)
@@ -92,7 +92,9 @@ public class SaoBurnerTests
         // Deviations from the brief's list (see task-5 report): MODE SENSE (5Ah) precedes MODE SELECT because
         // SPC-4 requires the page length sent in MODE SELECT to equal the one the drive reports, and SEND OPC
         // INFORMATION (54h) follows MODE SELECT (spec §9.3; tolerated if unsupported, skipped in simulation).
-        seq.Should().Equal(0x00, 0x51, 0x43, 0xBB, 0x5A, 0x55, 0x54, 0x5D, 0x1E, 0x2A, 0x35, 0x1E);
+        // MODE SENSE 2Ah after SET CD SPEED reads the speed actually selected (diagnostics only), and page 05h is read
+        // back after MODE SELECT to check the drive honoured it.
+        seq.Should().Equal(0x00, 0x51, 0x43, 0xBB, 0x5A, 0x5A, 0x55, 0x5A, 0x54, 0x5D, 0x1E, 0x2A, 0x35, 0x1E);
 
         var prevents = t.CallsOf(0x1E);
         prevents[0].Cdb[4].Should().Be(1);
@@ -137,6 +139,124 @@ public class SaoBurnerTests
         page[3].Should().Be(0x00, "no multi-session, no FP, no copy, audio track mode 0");
         page[4].Should().Be(0x00, "data block type 0 (raw 2352)");
         page[8].Should().Be(0x00, "session format CD-DA/CD-ROM");
+    }
+
+    private static FakeCall[] ModeSenses(FakeTransport t, byte page) =>
+        t.CallsOf(0x5A).Where(c => (c.Cdb[2] & 0x3F) == page).ToArray();
+
+    // Page 05h the drive reports after MODE SELECT, regardless of what was selected.
+    private static FakeTransport ReadBack(FakeTransport t, byte byte2, byte byte4 = 0x00)
+    {
+        var page = SyntheticDrive.ModeSenseWriteParameters().AsSpan(8).ToArray();
+        page[2] = byte2;
+        page[3] = 0x00;
+        page[4] = byte4;
+        t.On(c => c[0] == 0x5A && (c[2] & 0x3F) == 0x05, _ => FakeResponse.Data(SyntheticDrive.ModeSenseResponse(page)));
+        return t;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Burn_Page05ReadBackHonoured_Continues(bool testWrite)
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), new BurnOptions(24, testWrite, true));
+
+        var senses = ModeSenses(t, 0x05);
+        senses.Should().HaveCount(2);
+        var select = t.Calls.IndexOf(t.CallsOf(0x55).Single());
+        t.Calls.IndexOf(senses[1]).Should().BeGreaterThan(select);
+        t.Calls.IndexOf(senses[1]).Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x5D).Single()));
+        t.CallsOf(0x35).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Burn_DriveReportsTestWriteOff_ThrowsBeforeCueSheetAndWrites()
+    {
+        var t = ReadBack(SyntheticDrive.BlankCdr(), byte2: 0x42); // BUFE | SAO, TW=0
+
+        var act = () => Burn(t, new BurnOptions(24, true, true));
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Code.Should().Be("WriteParametersNotHonored");
+        ex.Message.Should().Contain("8532420000");
+        t.CallsOf(0x5D).Should().BeEmpty();
+        t.CallsOf(0x2A).Should().BeEmpty();
+        t.CallsOf(0x35).Should().BeEmpty("nothing was written");
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_DriveReportsTestWriteOn_WhenRealBurnRequested_Throws()
+    {
+        var t = ReadBack(SyntheticDrive.BlankCdr(), byte2: 0x52);
+
+        var act = () => Burn(t, new BurnOptions(24, false, true));
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("WriteParametersNotHonored");
+        t.CallsOf(0x5D).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(0x41, 0x00)] // BUFE | TAO
+    [InlineData(0x42, 0x08)] // SAO, data block type 8 (mode 1)
+    public void Burn_DriveReportsOtherWriteTypeOrBlockType_Throws(byte byte2, byte byte4)
+    {
+        var t = ReadBack(SyntheticDrive.BlankCdr(), byte2, byte4);
+
+        var act = () => Burn(t, new BurnOptions(24, false, true));
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("WriteParametersNotHonored");
+        t.CallsOf(0x5D).Should().BeEmpty();
+        t.CallsOf(0x2A).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Burn_Diagnostics_ReportReadBackPageAndCurrentWriteSpeed()
+    {
+        var lines = new List<string>();
+        var burner = new SaoBurner(LeadInStub, lines.Add) { Delay = _ => { } };
+
+        burner.Burn(SyntheticDrive.BlankCdr(), Layout(), Image(), null, new BurnOptions(24, false, true),
+                    new ListProgress(), CancellationToken.None);
+
+        lines.Should().Contain(l => l.Contains("05h") && l.Contains("8532420000"));
+        lines.Should().Contain(l => l.Contains("4234 kB/s"));
+    }
+
+    [Fact]
+    public void Burn_SpeedReadAfterSetCdSpeed()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr());
+
+        var speed = t.Calls.IndexOf(ModeSenses(t, 0x2A).Single());
+        speed.Should().Be(t.Calls.IndexOf(t.CallsOf(0xBB).Single()) + 1);
+    }
+
+    [Fact]
+    public void Burn_NoDiagnostics_SkipsSpeedQueryButStillReadsPage05Back()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        new SaoBurner(LeadInStub) { Delay = _ => { } }.Burn(
+            t, Layout(), Image(), null, new BurnOptions(24, false, true), new ListProgress(), CancellationToken.None);
+
+        ModeSenses(t, 0x2A).Should().BeEmpty();
+        ModeSenses(t, 0x05).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void Burn_CapabilitiesPageUnavailable_IsTolerated()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(c => c[0] == 0x5A && (c[2] & 0x3F) == 0x2A, _ => FakeResponse.Check(5, 0x24, 0));
+        var lines = new List<string>();
+
+        new SaoBurner(LeadInStub, lines.Add) { Delay = _ => { } }.Burn(
+            t, Layout(), Image(), null, new BurnOptions(24, false, true), new ListProgress(), CancellationToken.None);
+
+        t.CallsOf(0x35).Should().ContainSingle();
+        lines.Should().Contain(l => l.Contains("2Ah"));
     }
 
     [Fact]
@@ -303,6 +423,7 @@ public class SaoBurnerTests
 
         var ex = act.Should().Throw<BurnException>().Which;
         ex.Code.Should().Be("TestWriteNotHonored");
+        ex.Message.Should().Contain("phantom").And.Contain("eject");
         t.ExclusiveHeld.Should().BeFalse();
     }
 

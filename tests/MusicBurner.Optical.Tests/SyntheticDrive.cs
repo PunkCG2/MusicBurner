@@ -117,6 +117,32 @@ public static class SyntheticDrive
         return r;
     }
 
+    /// <summary>
+    /// MODE SENSE(10) response wrapping <paramref name="page"/> (page code byte onward) with an 8-byte header and no
+    /// block descriptors; PS is set as a drive reports it.
+    /// </summary>
+    public static byte[] ModeSenseResponse(ReadOnlySpan<byte> page)
+    {
+        var r = new byte[8 + page.Length];
+        BinaryPrimitives.WriteUInt16BigEndian(r, (ushort)(r.Length - 2));
+        page.CopyTo(r.AsSpan(8));
+        r[8] |= 0x80;
+        return r;
+    }
+
+    /// <summary>
+    /// MODE SENSE(10) response carrying the CD/DVD Capabilities page 2Ah (MMC-6 §7.4, legacy layout) with the current
+    /// write speed selected (kB/s) at bytes 28–29 and no write speed descriptors (bytes 30–31 = 0).
+    /// </summary>
+    public static byte[] ModeSenseCapabilities(ushort currentWriteKBs)
+    {
+        var page = new byte[2 + 0x1E];
+        page[0] = 0x2A;
+        page[1] = 0x1E;
+        BinaryPrimitives.WriteUInt16BigEndian(page.AsSpan(28), currentWriteKBs);
+        return ModeSenseResponse(page);
+    }
+
     /// <summary>READ BUFFER CAPACITY response (MMC-6 §6.23): bytes 4–7 buffer length, 8–11 blank length.</summary>
     public static byte[] BufferCapacity(uint length, uint blank)
     {
@@ -135,7 +161,16 @@ public static class SyntheticDrive
         t.On(0x51, DiscInformation());
         t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 4, _ => FakeResponse.Data(Atip()));
         t.On(0xAC, WriteSpeeds(4234, 2821, 1764));
-        t.On(c => c[0] == 0x5A && (c[2] & 0x3F) == 0x05, _ => FakeResponse.Data(ModeSenseWriteParameters()));
+        // Page 05h reads back what was last selected, as a drive that honours MODE SELECT does.
+        byte[]? selected = null;
+        t.On(c => c[0] == 0x55, call =>
+        {
+            selected = call.DataOut.AsSpan(8).ToArray();
+            return FakeResponse.Ok;
+        });
+        t.On(c => c[0] == 0x5A && (c[2] & 0x3F) == 0x05, _ => FakeResponse.Data(
+            selected is null ? ModeSenseWriteParameters() : ModeSenseResponse(selected)));
+        t.On(c => c[0] == 0x5A && (c[2] & 0x3F) == 0x2A, _ => FakeResponse.Data(ModeSenseCapabilities(4234)));
         t.On(0x5C, BufferCapacity(2 * 1024 * 1024, 2 * 1024 * 1024));
         return t;
     }

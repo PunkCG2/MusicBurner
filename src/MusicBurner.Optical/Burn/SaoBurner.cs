@@ -8,8 +8,10 @@ namespace MusicBurner.Optical.Burn;
 /// <summary>
 /// Session-at-once audio burner with optional CD-Text in the lead-in (spec §9.3, §9.4 steps 1–10). The CD-Text
 /// lead-in encoder is injected: it returns n·96 bytes of R-W packed sub-channel, one 96-byte block per sector.
+/// <paramref name="diagnostics"/>, when given, receives one-line notes on what the drive reports (page 05h read back,
+/// current write speed); with null those extra queries are skipped where they only serve diagnostics.
 /// </summary>
-public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBurner
+public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder, Action<string>? diagnostics = null) : IDiscBurner
 {
     /// <summary>Audio sector size.</summary>
     public const int SectorBytes = 2352;
@@ -127,9 +129,12 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
             // 3. Speed.
             var writeKBs = o.SpeedX <= 0 ? 0xFFFF : (int)Math.Round(o.SpeedX * MediaInfoProvider.KBpsPerX);
             dev.SetCdSpeed(0xFFFF, writeKBs);
+            ReportWriteSpeed(dev);
 
-            // 4. Write parameters page 05h: SAO, Test Write, BUFE.
+            // 4. Write parameters page 05h: SAO, Test Write, BUFE. Read back before anything is written: a drive that
+            //    silently ignores Test Write would otherwise burn the disc for real.
             dev.ModeSelect(WriteParametersPage(dev.ModeSense(0x05), o));
+            CheckWriteParameters(dev.ModeSense(0x05), o);
 
             // OPC once the write parameters are set; skipped in simulation so the PCA is not consumed.
             if (!o.TestWrite)
@@ -176,7 +181,9 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
                 var after = dev.ReadDiscInformation();
                 if (after.Length <= 2 || (after[2] & 0x03) != 0)
                 {
-                    throw new BurnException("TestWriteNotHonored");
+                    throw new BurnException("TestWriteNotHonored",
+                        $"disc status {after[2] & 0x03} after a simulation. The drive may report a phantom closed " +
+                        "state: eject and reinsert the disc and re-check it before assuming it was written");
                 }
             }
 
@@ -237,6 +244,52 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
         ArgumentNullException.ThrowIfNull(o);
         return Mmc.WriteParametersPage.Sao(current, o.TestWrite, o.Bufe)
                ?? throw new BurnException("WriteParametersUnavailable");
+    }
+
+    /// <summary>
+    /// Throws <c>WriteParametersNotHonored</c> unless the page 05h read back after MODE SELECT has Write Type = SAO,
+    /// Test Write as requested and data block type 0.
+    /// </summary>
+    private void CheckWriteParameters(byte[] page, BurnOptions o)
+    {
+        var hex = Convert.ToHexString(page);
+        diagnostics?.Invoke($"Write parameters page 05h read back: {hex}");
+        var honoured = page.Length >= 5
+                       && (page[0] & 0x3F) == 0x05
+                       && (page[2] & 0x0F) == 0x02
+                       && ((page[2] & 0x10) != 0) == o.TestWrite
+                       && (page[4] & 0x0F) == 0x00;
+        if (!honoured)
+        {
+            throw new BurnException("WriteParametersNotHonored",
+                $"page 05h read back {hex}; expected SAO, Test Write {(o.TestWrite ? 1 : 0)}, data block type 0");
+        }
+    }
+
+    // Page 2Ah bytes 28–29: current write speed selected (kB/s). Diagnostics only; never fails the burn.
+    private void ReportWriteSpeed(MmcDevice dev)
+    {
+        if (diagnostics is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var p = dev.ModeSense(0x2A);
+            if (p.Length < 30)
+            {
+                diagnostics($"Current write speed: page 2Ah too short ({p.Length} bytes)");
+                return;
+            }
+
+            var kbs = (p[28] << 8) | p[29];
+            diagnostics($"Current write speed (page 2Ah): {kbs} kB/s ({kbs / MediaInfoProvider.KBpsPerX:0.#}x)");
+        }
+        catch (OpticalException ex)
+        {
+            diagnostics($"Current write speed: MODE SENSE page 2Ah failed ({ex.Message})");
+        }
     }
 
     private static void WriteLeadIn(Session s, byte[] leadIn, int start, IProgress<BurnProgress> p)

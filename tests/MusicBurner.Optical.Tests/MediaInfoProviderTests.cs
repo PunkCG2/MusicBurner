@@ -144,6 +144,17 @@ public class MediaInfoProviderTests
     }
 
     [Fact]
+    public void MediaInfo_CdTextProbe_DoesNotReadPage05Back()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        Query(t);
+
+        t.CallsOf(0x5A).Count(c => (c.Cdb[2] & 0x3F) == 0x05).Should().Be(1, "only the burner verifies the page");
+        t.CallsOf(0x55).Should().HaveCount(2);
+    }
+
+    [Fact]
     public void MediaInfo_CdTextProbe_RejectedSao_NotCdTextCapable()
     {
         var t = SyntheticDrive.BlankCdr();
