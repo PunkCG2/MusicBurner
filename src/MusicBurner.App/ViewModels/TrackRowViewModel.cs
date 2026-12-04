@@ -228,6 +228,14 @@ public sealed partial class TrackRowViewModel : ObservableObject
         _changed(this);
     }
 
+    /// <summary>Re-reads the source file, length and missing state (after "Locate…").</summary>
+    public void NotifySourceChanged()
+    {
+        OnPropertyChanged(nameof(Origin));
+        OnPropertyChanged(nameof(OriginTip));
+        OnPropertyChanged(nameof(IsMissing));
+        OnPropertyChanged(nameof(Duration));
+    }
     /// <summary>Re-reads every cell (album header or settings changed).</summary>
     public void Refresh()
     {

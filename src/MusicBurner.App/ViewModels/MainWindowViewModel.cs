@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using MusicBurner.App.Localization;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.Optical;
 
@@ -12,11 +13,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
     private int _refreshGeneration;
     private int _appliedSpeedX;
+    private CancellationTokenSource? _burnCts;
 
     /// <summary>Creates the view model and reads the current drive and medium.</summary>
+    /// <param name="monitor">Drive monitor; without it, one over <paramref name="mediaInfo"/> is created (not polling).</param>
+    /// <param name="burner">REC orchestration; null disables REC.</param>
+    /// <param name="flags">Per-drive simulation flags (simulation hidden for a drive that ignored Test Write).</param>
+    /// <param name="session">Project file document; null disables New/Open/Save.</param>
+    /// <param name="tagSaver">"Save tags to files"; null disables it.</param>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
                                ActionBarViewModel actionBar, ProjectSummary project,
-                               IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null)
+                               IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null,
+                               DriveMonitor? monitor = null, BurnCoordinator? burner = null,
+                               DriveFlags? flags = null, ProjectSession? session = null,
+                               TagSaveService? tagSaver = null)
     {
         Settings = settings;
         Store = store;
@@ -26,6 +36,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Project = project;
         MediaInfo = mediaInfo;
         Tracks = tracks;
+        Monitor = monitor ?? (mediaInfo is null ? null : new DriveMonitor(new DriveMediaSource(drives, mediaInfo), settings));
+        Burner = burner;
+        Flags = flags;
+        Session = session;
+        TagSaver = tagSaver;
         _appliedSpeedX = settings.SpeedX;
         if (tracks is not null)
         {
@@ -33,13 +48,31 @@ public sealed partial class MainWindowViewModel : ObservableObject
             // burn lock of the action bar apply to it.
             tracks.ExtraVisible = ActionBar.ExtraVisible;
             tracks.IsLocked = ActionBar.IsBurning;
-            tracks.Changed += (_, _) => Project = tracks.Summary;
+            tracks.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(TrackListViewModel.IsImporting) or nameof(TrackListViewModel.IsRelinking)) UpdateBusy();
+            };
+            tracks.Changed += (_, _) =>
+            {
+                Project = tracks.Summary;
+                OnPropertyChanged(nameof(WindowTitle));
+            };
             Project = tracks.Summary;
         }
 
+        if (session is not null)
+        {
+            session.PropertyChanged += (_, _) => OnPropertyChanged(nameof(WindowTitle));
+        }
+
         Drives.DrivesChanged += (_, _) => OnUi(() => _ = RefreshMediaAsync());
+        if (Monitor is not null) Monitor.MediaChanged += (_, snap) => OnUi(() => OnMonitorChanged(snap));
         ActionBar.PropertyChanged += OnActionBarChanged;
-        Localizer.Instance.LanguageChanged += (_, _) => OnPropertyChanged(nameof(DriveStatus));
+        Localizer.Instance.LanguageChanged += (_, _) =>
+        {
+            OnPropertyChanged(nameof(DriveStatus));
+            OnPropertyChanged(nameof(WindowTitle));
+        };
         RefreshLcd();
         _ = RefreshMediaAsync();
     }
@@ -53,8 +86,23 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Drive enumeration.</summary>
     public IDriveWatcher Drives { get; }
 
-    /// <summary>Medium query engine; null until the platform engine is wired.</summary>
+    /// <summary>Medium query engine; null when no engine is wired.</summary>
     public IMediaInfoProvider? MediaInfo { get; }
+
+    /// <summary>Medium polling (2 s) and the drive gate shared with the burn; null without a medium engine.</summary>
+    public DriveMonitor? Monitor { get; }
+
+    /// <summary>REC orchestration; null disables REC.</summary>
+    public BurnCoordinator? Burner { get; }
+
+    /// <summary>Per-drive simulation flags.</summary>
+    public DriveFlags? Flags { get; }
+
+    /// <summary>Project file document.</summary>
+    public ProjectSession? Session { get; }
+
+    /// <summary>"Save tags to files" service.</summary>
+    public TagSaveService? TagSaver { get; }
 
     /// <summary>LCD panel.</summary>
     public LcdViewModel Lcd { get; }
@@ -65,6 +113,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Album header and track table; null only in tests that feed <see cref="Project"/> directly.</summary>
     public TrackListViewModel? Tracks { get; }
 
+    /// <summary>Window title: <c>MusicBurner — project</c>, with <c>*</c> when there are unsaved changes.</summary>
+    public string WindowTitle
+    {
+        get
+        {
+            var app = Localizer.Instance["AppTitle"];
+            return Session is null ? app : $"{app} — {Session.DisplayName}{(Session.IsDirty ? " *" : "")}";
+        }
+    }
+
+    /// <summary>A burn, erase or verification is running.</summary>
+    public bool IsBurning => ActionBar.IsBurning;
+
     /// <summary>Project figures shown by the LCD (from <see cref="Tracks"/> when present).</summary>
     [ObservableProperty]
     private ProjectSummary project = ProjectSummary.Empty;
@@ -74,7 +135,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DriveStatus))]
     private DriveId? currentDrive;
 
-    /// <summary>Loaded medium, or null (no disc or unreadable).</summary>
+    /// <summary>Loaded medium, or null (no disc or unreadable). May lag behind the drive: REC reads it again.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(DriveStatus))]
     private MediaInfo? media;
@@ -89,7 +150,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             var state = Media is null || Media.Kind == MediaKind.None ? loc["DriveStatusNoDisc"]
                 : LcdViewModel.IsUsableBlank(Media) ? loc["DriveStatusReady"]
                 : loc["DriveStatusNotWritable"];
-            return $"{CurrentDrive.DisplayName} · {state}";
+            return $"{DriveLabel.Short(CurrentDrive.DisplayName)} · {state}";
         }
     }
 
@@ -98,7 +159,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Creates the Options model over the shared settings; changes apply to this window as they happen.</summary>
     public OptionsViewModel CreateOptions()
     {
-        var options = new OptionsViewModel(Settings, Store, Drives);
+        var options = new OptionsViewModel(Settings, Store, Drives, Flags);
         options.SettingsChanged += (_, _) => ApplySettings();
         return options;
     }
@@ -130,58 +191,194 @@ public sealed partial class MainWindowViewModel : ObservableObject
     public async Task RefreshMediaAsync(bool resetSpeed = false)
     {
         var generation = ++_refreshGeneration;
-        var list = Drives.Drives;
-        var drive = list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault();
-        var provider = MediaInfo;
-        var media = drive is null || provider is null
-            ? null
-            : await Task.Run(() => Query(drive, provider)).ConfigureAwait(true);
-        if (generation != _refreshGeneration) return;
+        MediaSnapshot snap;
+        if (Monitor is null)
+        {
+            var list = Drives.Drives;
+            snap = new MediaSnapshot(list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault(), null);
+        }
+        else
+        {
+            snap = await Monitor.QueryAsync().ConfigureAwait(true);
+        }
 
-        CurrentDrive = drive;
-        Media = media;
-        ActionBar.HasDrive = drive is not null;
-        ActionBar.SetDriveSpeeds(media?.WriteSpeedsX ?? [], resetSpeed);
-        RefreshLcd();
+        // Only the latest refresh is applied; a newer snapshot of the monitor wins over this one.
+        if (generation != _refreshGeneration || (Monitor is not null && !ReferenceEquals(snap, Monitor.Last))) return;
+        Apply(snap, resetSpeed);
     }
 
-    private MediaInfo? Query(DriveId drive, IMediaInfoProvider provider)
+    private void OnMonitorChanged(MediaSnapshot snap)
     {
-        try
-        {
-            using var t = Drives.Open(drive);
-            return provider.Query(t);
-        }
-        catch (Exception)
-        {
-            // Any drive/transport failure means "no usable medium"; the UI must keep running.
-            return null;
-        }
+        // While REC runs the drive belongs to the burn; the window re-reads the medium when it ends.
+        // Events are delivered through the UI queue: an older snapshot that arrives late is dropped.
+        if (IsBurning || !ReferenceEquals(snap, Monitor?.Last)) return;
+        Apply(snap, resetSpeed: false);
+    }
+
+    private void Apply(MediaSnapshot snap, bool resetSpeed)
+    {
+        CurrentDrive = snap.Drive;
+        Media = snap.Media;
+        ActionBar.HasDrive = snap.Drive is not null;
+        ActionBar.SetDriveSpeeds(snap.Media?.WriteSpeedsX ?? [], resetSpeed);
+        RefreshLcd();
     }
 
     /// <summary>Pushes drive, medium, project and estimate into the LCD and REC availability into the bar.</summary>
     public void RefreshLcd()
     {
-        Lcd.DriveName = CurrentDrive?.DisplayName;
+        Lcd.DriveName = CurrentDrive is null ? null : DriveLabel.Short(CurrentDrive.DisplayName);
         Lcd.Album = Project.Album;
         Lcd.Artist = Project.Artist;
         Lcd.SpeedX = ActionBar.SelectedSpeedX;
         var silence = Settings.InitialSilenceSectors / LcdViewModel.SectorsPerSecond;
-        var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify);
+        // Max read speed: a CD recorder reads at least as fast as its fastest write speed for the disc.
+        var readX = Media?.WriteSpeedsX.Count > 0 ? Media.WriteSpeedsX.Max() : BurnEstimate.VerifyReadSpeedX;
+        var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify, readX);
         Lcd.Update(Media, Project.UsedSectors, Project.CdTextPercent, Project.Tracks, silence, estimate);
-        ActionBar.CanRecord = Lcd.CanRecord && Project.Tracks > 0;
+        ActionBar.CanRecord = Lcd.CanRecord && Project.Tracks > 0 && Project.MissingTracks == 0;
+    }
+
+    /// <summary>
+    /// REC: runs the <see cref="Burner"/> on the project with the selected speed. The LCD follows the run;
+    /// <paramref name="showOutcome"/> (result dialog) is awaited before the LCD leaves the operation state
+    /// (<see cref="LcdViewModel.EndOperation"/>), on success, failure and cancel alike. Returns null if REC is not possible
+    /// (no burner, already burning, or a project/file operation is running: <see cref="IsBusy"/>).
+    /// </summary>
+    public Task<BurnOutcome?> RecAsync(IBurnPrompts? prompts, Func<BurnOutcome, Task>? showOutcome = null)
+    {
+        if (Burner is null || Tracks is null || IsBurning || IsBusy) return Task.FromResult<BurnOutcome?>(null);
+        var run = RecCoreAsync(Burner, Tracks, prompts, showOutcome);
+        CurrentRec = run;
+        return run;
+    }
+
+    /// <summary>The REC run in progress or last run, including its result dialog (closing waits for it).</summary>
+    public Task? CurrentRec { get; private set; }
+
+    private async Task<BurnOutcome?> RecCoreAsync(BurnCoordinator burner, TrackListViewModel tracks, IBurnPrompts? prompts,
+                                                  Func<BurnOutcome, Task>? showOutcome)
+    {
+        ActionBar.IsBurning = true;
+        OnPropertyChanged(nameof(IsBurning));
+        using var cts = new CancellationTokenSource();
+        _burnCts = cts;
+        BurnOutcome outcome;
+        try
+        {
+            var ui = new UiProgress<LcdUpdate>(this, u => u.ApplyTo(Lcd));
+            outcome = await burner.RunAsync(tracks.Project, Settings, ui, cts.Token, prompts, ActionBar.SelectedSpeedX)
+                                  .ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            outcome = new BurnOutcome(BurnResult.Failed, "Unexpected", ex.Message);
+        }
+        finally
+        {
+            _burnCts = null;
+            ActionBar.IsBurning = false;
+            OnPropertyChanged(nameof(IsBurning));
+        }
+
+        try
+        {
+            if (outcome.Code == "MissingFiles") foreach (var r in tracks.Rows) r.NotifySourceChanged();
+            if (showOutcome is not null) await showOutcome(outcome).ConfigureAwait(true);
+        }
+        finally
+        {
+            Lcd.EndOperation();
+            tracks.RefreshAll();
+            _ = RefreshMediaAsync();
+        }
+
+        return outcome;
+    }
+
+    /// <summary>Cancels a running REC (the view warns first that a CD-R being written becomes unusable).</summary>
+    public void CancelBurn() => _burnCts?.Cancel();
+
+    private int _busyOps;
+
+    /// <summary>
+    /// A project/file operation runs (Open, New, Save tags, Locate, import): REC, eject and add are disabled and
+    /// <see cref="RecAsync"/> does nothing until it ends.
+    /// </summary>
+    public bool IsBusy => _busyOps > 0 || Tracks?.IsImporting == true || Tracks?.IsRelinking == true;
+
+    /// <summary>Runs <paramref name="operation"/> as a busy operation: table locked, REC and eject gated for its whole length.</summary>
+    /// <returns>False (nothing done) when a burn or another busy operation runs.</returns>
+    public async Task<bool> RunBusyAsync(Func<Task> operation)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        if (IsBurning || IsBusy) return false;
+        _busyOps++;
+        UpdateBusy();
+        try
+        {
+            await operation().ConfigureAwait(true);
+            return true;
+        }
+        finally
+        {
+            _busyOps--;
+            UpdateBusy();
+        }
+    }
+
+    private void UpdateBusy()
+    {
+        ActionBar.IsBusy = IsBusy;
+        if (Tracks is not null) Tracks.IsLocked = ActionBar.IsBurning || _busyOps > 0;
+        OnPropertyChanged(nameof(IsBusy));
+    }
+
+    /// <summary>Opens a project file and applies its burn options (a busy operation).</summary>
+    public Task<bool> OpenProjectAsync(string path) =>
+        Session is null ? Task.FromResult(false) : RunBusyAsync(async () =>
+        {
+            await Session.OpenAsync(path).ConfigureAwait(true);
+            ApplySettings();
+            Session.MarkClean();
+        });
+
+    /// <summary>Starts a new empty project (a busy operation).</summary>
+    public Task<bool> NewProjectAsync() =>
+        Session is null ? Task.FromResult(false) : RunBusyAsync(() =>
+        {
+            Session.New();
+            ApplySettings();
+            Session.MarkClean();
+            return Task.CompletedTask;
+        });
+
+    /// <summary>"Save tags to files" on a worker thread (a busy operation); null when it could not start.</summary>
+    public async Task<TagSaveResult?> SaveTagsAsync()
+    {
+        if (TagSaver is not { } saver || Tracks is not { } tracks) return null;
+        TagSaveResult? result = null;
+        await RunBusyAsync(async () => result = await Task.Run(() => saver.SaveAll(tracks.Project)).ConfigureAwait(true))
+            .ConfigureAwait(true);
+        return result;
     }
 
     private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
         else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.ExtraVisible)) Tracks.ExtraVisible = ActionBar.ExtraVisible;
-        else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Tracks.IsLocked = ActionBar.IsBurning;
+        else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Tracks.IsLocked = ActionBar.IsBurning || _busyOps > 0;
     }
 
     private void OnUi(Action a)
     {
         if (_ui is null || SynchronizationContext.Current == _ui) a();
         else _ui.Post(_ => a(), null);
+    }
+
+    /// <summary>Progress delivered on the window's context (directly when there is none, as in tests).</summary>
+    private sealed class UiProgress<T>(MainWindowViewModel owner, Action<T> action) : IProgress<T>
+    {
+        public void Report(T value) => owner.OnUi(() => action(value));
     }
 }

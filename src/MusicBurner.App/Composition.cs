@@ -4,8 +4,12 @@ using MusicBurner.App.Platform;
 using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
+using MusicBurner.Core.CdText;
 using MusicBurner.Core.Model;
 using MusicBurner.Optical;
+using MusicBurner.Optical.Burn;
+using MusicBurner.Optical.Mmc;
+using MusicBurner.Optical.Verify;
 
 namespace MusicBurner.App;
 
@@ -28,12 +32,27 @@ public static class Composition
         if (demo) RegisterDemo(services);
         else RegisterPlatform(services);
 
+        // Persisted per-drive simulation flags (written on the UI thread by the coordinator).
+        services.AddSingleton(sp => new DriveFlags(sp.GetRequiredService<AppSettings>(),
+            () => sp.GetRequiredService<SettingsStore>().Save(sp.GetRequiredService<AppSettings>())));
+        services.AddSingleton(sp => new DriveMonitor(sp.GetRequiredService<DriveMediaSource>(), sp.GetRequiredService<AppSettings>()));
+        services.AddSingleton(sp => new BurnCoordinator(
+            sp.GetRequiredService<DriveMediaSource>(), sp.GetRequiredService<IDiscBurner>(),
+            sp.GetRequiredService<IDiscEraser>(), sp.GetRequiredService<IDiscVerifier>(),
+            sp.GetRequiredService<IPcmImageFactory>(), sp.GetRequiredService<IDiscHandling>(),
+            sp.GetRequiredService<DriveFlags>(), sp.GetRequiredService<DriveMonitor>())
+        {
+            // The demo project's files are fictitious.
+            FileExists = demo ? _ => true : File.Exists,
+        });
+        services.AddSingleton(_ => new TagSaveService());
+
         // The LCD figures come from the track table's project.
         services.AddSingleton(ProjectSummary.Empty);
-        // Interim probe until MusicBurner.Audio's AudioProbe (Task 9) is wired through an IAudioProbe adapter.
-        services.AddSingleton<IAudioProbe, InterimAudioProbe>();
         services.AddSingleton(sp => new ImportService(sp.GetRequiredService<IAudioProbe>()));
         services.AddSingleton<TrackListViewModel>();
+        services.AddSingleton(sp => new ProjectSession(sp.GetRequiredService<TrackListViewModel>(),
+            sp.GetRequiredService<AppSettings>(), sp.GetRequiredService<ImportService>()));
         services.AddSingleton<LcdViewModel>();
         services.AddSingleton<ActionBarViewModel>();
         services.AddSingleton<MainWindowViewModel>();
@@ -44,18 +63,53 @@ public static class Composition
     {
         services.AddSingleton<IDriveWatcher, FakeDriveWatcher>(_ => new FakeDriveWatcher());
         services.AddSingleton<IMediaInfoProvider, FakeMediaInfo>();
+        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), sp.GetRequiredService<IMediaInfoProvider>())
+        {
+            Flags = sp.GetRequiredService<DriveFlags>(),
+        });
         services.AddSingleton<IDiscBurner, FakeBurner>();
+        services.AddSingleton<IDiscEraser, FakeEraser>();
         services.AddSingleton<IDiscVerifier, FakeVerifier>();
+        services.AddSingleton<IPcmImageFactory, FakeImageFactory>();
+        services.AddSingleton<IDiscHandling, FakeDiscHandling>();
         services.AddSingleton<IDriveCommands, FakeDriveCommands>();
+        services.AddSingleton<IAudioProbe, AudioProbeAdapter>();
         services.AddSingleton(_ => DemoProject.Create());
     }
 
     private static void RegisterPlatform(IServiceCollection services)
     {
-        // The MMC engine (Optical) and the Windows transport/watcher are delivered by other streams;
-        // until they are wired here the app starts with no drive (LCD "NO DISC") and without IDriveCommands
-        // (eject disabled).
-        services.AddSingleton<IDriveWatcher, NoDriveWatcher>();
-        services.AddSingleton(_ => new BurnProject());
+        services.AddSingleton(_ => CreateWatcher());
+        // One MediaInfoProvider per drive: its CD-Text probe cache is keyed by the medium only.
+        services.AddSingleton(sp => new DriveMediaSource(sp.GetRequiredService<IDriveWatcher>(), _ => new MediaInfoProvider())
+        {
+            Flags = sp.GetRequiredService<DriveFlags>(),
+        });
+        services.AddSingleton<IDiscBurner>(_ => new SaoBurner(CdTextEncoder.ToLeadInSectors));
+        services.AddSingleton<IDiscEraser, QuickEraser>();
+        services.AddSingleton<IDiscVerifier, DiscVerifier>();
+        services.AddSingleton<IPcmImageFactory>(sp =>
+        {
+            var images = new PcmImageFactory();
+            // Leftover images of earlier runs are deleted in the background, not on the UI thread.
+            _ = Task.Run(images.DeleteStale).ContinueWith(
+                t => System.Diagnostics.Trace.TraceWarning($"Deleting stale images failed: {t.Exception?.GetBaseException().Message}"),
+                CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            return images;
+        });
+        services.AddSingleton<IDiscHandling, MmcDiscHandling>();
+        services.AddSingleton<IDriveCommands>(sp => new MmcDriveCommands(
+            sp.GetRequiredService<DriveMediaSource>(), sp.GetRequiredService<AppSettings>(), sp.GetRequiredService<IDiscHandling>()));
+        services.AddSingleton<IAudioProbe, AudioProbeAdapter>();
+        services.AddSingleton(_ => new BurnProject { DitherSeed = Random.Shared.Next() });
+    }
+
+    private static IDriveWatcher CreateWatcher()
+    {
+        if (!OperatingSystem.IsWindows()) return new NoDriveWatcher();
+
+        // Starts empty and swaps the IMAPI2 watcher in when it is ready: creating it can take seconds (or hang on a
+        // busy drive), and on the STA UI thread it never returns. IMAPI2 unavailable leaves the list empty.
+        return new DeferredDriveWatcher(() => new MusicBurner.Platform.Windows.ImapiDriveWatcher());
     }
 }

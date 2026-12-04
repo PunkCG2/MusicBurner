@@ -44,7 +44,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="10,8">
+  <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto" Margin="10,8">
     <Button Grid.Column="0" Classes="hifi" Content="{loc:Loc ActionAdd}" Command="{Binding AddCommand}" />
     <Button Grid.Column="1" Classes="hifi" Margin="8,0,0,0" Content="{loc:Loc ActionEject}"
             ToolTip.Tip="{loc:Loc ActionEjectTip}" Command="{Binding EjectCommand}" />
@@ -65,6 +65,8 @@
         </DataTemplate>
       </ComboBox.ItemTemplate>
     </ComboBox>
-    <Button Grid.Column="5" Classes="rec" Content="{loc:Loc ActionRec}" Command="{Binding RecCommand}" />
+    <Button Grid.Column="5" Classes="hifi" Margin="0,0,8,0" Content="{loc:Loc ActionStop}" ToolTip.Tip="{loc:Loc ActionStopTip}"
+            Command="{Binding CancelBurnCommand}" IsVisible="{Binding IsBurning}" />
+    <Button Grid.Column="6" Classes="rec" Content="{loc:Loc ActionRec}" Command="{Binding RecCommand}" />
   </Grid>
 </UserControl>

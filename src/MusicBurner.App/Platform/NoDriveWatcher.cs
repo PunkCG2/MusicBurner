@@ -3,8 +3,8 @@ using MusicBurner.Optical;
 namespace MusicBurner.App.Platform;
 
 /// <summary>
-/// Placeholder used outside <c>--demo</c> until the real platform watcher (MusicBurner.Platform.Windows)
-/// is wired in: reports no drives, so the UI shows the "no drive / NO DISC" state.
+/// Fallback when no platform watcher can be created (not Windows, or IMAPI2 unavailable): reports no drives, so the UI
+/// shows the "no drive / NO DISC" state and the project can still be edited.
 /// </summary>
 public sealed class NoDriveWatcher : IDriveWatcher
 {

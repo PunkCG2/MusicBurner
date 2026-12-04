@@ -1,0 +1,665 @@
+using MusicBurner.App.Settings;
+using MusicBurner.App.ViewModels;
+using MusicBurner.Audio;
+using MusicBurner.Core.CdText;
+using MusicBurner.Core.Layout;
+using MusicBurner.Core.Model;
+using MusicBurner.Optical;
+using MusicBurner.Optical.Burn;
+using MusicBurner.Optical.Verify;
+
+namespace MusicBurner.App.Services;
+
+/// <summary>What a <see cref="LcdUpdate"/> shows.</summary>
+public enum LcdUpdateKind
+{
+    /// <summary>Building the temporary image: <c>PREPARING nn%</c>.</summary>
+    Preparing,
+
+    /// <summary>Quick-erasing a CD-RW.</summary>
+    Erasing,
+
+    /// <summary><c>REC nn% · 16x</c>.</summary>
+    Rec,
+
+    /// <summary><c>VERIFY nn%</c>.</summary>
+    Verify,
+
+    /// <summary><c>VERIFY OK</c> / <c>VERIFY ERR n</c>.</summary>
+    VerifyResult,
+
+    /// <summary><c>INSERT DISC n/N</c> between copies.</summary>
+    InsertDisc,
+
+    /// <summary><c>CLOSE THE TRAY</c> (reload before verifying).</summary>
+    CloseTray,
+}
+
+/// <summary>LCD state pushed by <see cref="BurnCoordinator"/> while it runs (spec §6.2).</summary>
+public sealed record LcdUpdate(LcdUpdateKind Kind, double Fraction = 0, int SpeedX = 0, int N = 0, int Total = 0,
+                               int Errors = 0, bool CdTextNotVerifiable = false)
+{
+    /// <summary>Shows this update on <paramref name="lcd"/>.</summary>
+    public void ApplyTo(LcdViewModel lcd)
+    {
+        ArgumentNullException.ThrowIfNull(lcd);
+        switch (Kind)
+        {
+            case LcdUpdateKind.Preparing: lcd.ShowPreparing(Fraction); break;
+            case LcdUpdateKind.Erasing: lcd.ShowErasing(); break;
+            case LcdUpdateKind.Rec: lcd.ShowRec(Fraction, SpeedX); break;
+            case LcdUpdateKind.Verify: lcd.ShowVerify(Fraction); break;
+            case LcdUpdateKind.VerifyResult: lcd.ShowVerifyResult(Errors, CdTextNotVerifiable); break;
+            case LcdUpdateKind.InsertDisc: lcd.ShowInsertDisc(N, Total); break;
+            case LcdUpdateKind.CloseTray: lcd.ShowCloseTray(); break;
+        }
+    }
+}
+
+/// <summary>Overall result of a REC run.</summary>
+public enum BurnResult
+{
+    /// <summary>Every copy was written (verification results are in <see cref="BurnOutcome.Reports"/>).</summary>
+    Success,
+
+    /// <summary>Nothing was written: a check failed before touching the disc.</summary>
+    Blocked,
+
+    /// <summary>The user cancelled or declined a confirmation.</summary>
+    Cancelled,
+
+    /// <summary>The image, erase or burn failed.</summary>
+    Failed,
+}
+
+/// <summary>Result of <see cref="BurnCoordinator.RunAsync"/>. <see cref="Code"/> keys the localized message (<see cref="BurnMessages"/>).</summary>
+public sealed record BurnOutcome(BurnResult Result, string? Code = null, string? Detail = null)
+{
+    /// <summary>One verification report per verified copy.</summary>
+    public IReadOnlyList<VerifyReport> Reports { get; init; } = [];
+
+    /// <summary>Warning codes (e.g. <c>UnlockFailed</c>): the burn succeeded but something deserves a note.</summary>
+    public IReadOnlyList<string> Warnings { get; init; } = [];
+
+    /// <summary>Copies completely written.</summary>
+    public int CopiesDone { get; init; }
+
+    /// <summary>The run was a simulation (Test Write) and the disc stayed blank.</summary>
+    public bool Simulated { get; init; }
+
+    /// <summary>
+    /// The drive ignored the simulation and burned the disc for real (<c>TestWriteNotHonored</c>): the user must not
+    /// miss it. The disc was verified like a real burn.
+    /// </summary>
+    public bool BurnedDespiteSimulation => Code == "TestWriteNotHonored";
+
+    /// <summary>True when every verification report is OK (or nothing was verified).</summary>
+    public bool VerifyOk => Reports.All(r => r.Ok);
+}
+
+/// <summary>Questions the coordinator asks the user while it runs (always called on the caller's context).</summary>
+public interface IBurnPrompts
+{
+    /// <summary>The CD-RW has data: erase it (quick blank) and burn? With <paramref name="simulation"/> the text must say
+    /// that the erase is real even though the burn is simulated.</summary>
+    Task<bool> ConfirmEraseAsync(bool simulation, CancellationToken ct);
+
+    /// <summary>The drive/disc cannot write CD-Text: burn without it?</summary>
+    Task<bool> ConfirmBurnWithoutCdTextAsync(CancellationToken ct);
+
+    /// <summary>First simulation on a drive not yet confirmed: some drives ignore it and burn for real. Continue? (default No)</summary>
+    Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct);
+}
+
+/// <summary>
+/// REC orchestration (spec §6.2, §8, §9.3, §9.5): validate, check the temp free space, build the image, erase if
+/// needed, burn, refresh and verify, repeat for every copy, and always dispose the image. Blocking drive and decoder
+/// work runs on worker threads (the transport marshals to its <c>DriveWorker</c>); the UI only receives
+/// <see cref="LcdUpdate"/>s through its <see cref="IProgress{T}"/>, and prompts and settings writes are marshalled to
+/// the caller's context. The medium is read again at the press of REC: the window's medium can be stale.
+/// </summary>
+public sealed class BurnCoordinator
+{
+    /// <summary>LCD weight of the lead-in phase.</summary>
+    public const double LeadInWeight = 0.05;
+
+    /// <summary>LCD weight of the program area.</summary>
+    public const double ProgramWeight = 0.90;
+
+    private readonly DriveMediaSource _media;
+    private readonly IDiscBurner _burner;
+    private readonly IDiscEraser _eraser;
+    private readonly IDiscVerifier _verifier;
+    private readonly IPcmImageFactory _images;
+    private readonly IDiscHandling _handling;
+    private readonly DriveFlags _flags;
+    private readonly DriveMonitor? _monitor;
+
+    /// <summary>Creates the coordinator.</summary>
+    public BurnCoordinator(DriveMediaSource media, IDiscBurner burner, IDiscEraser eraser, IDiscVerifier verifier,
+                           IPcmImageFactory images, IDiscHandling handling, DriveFlags flags,
+                           DriveMonitor? monitor = null)
+    {
+        _media = media;
+        _burner = burner;
+        _eraser = eraser;
+        _verifier = verifier;
+        _images = images;
+        _handling = handling;
+        _flags = flags;
+        _monitor = monitor;
+    }
+
+    /// <summary>File existence check (tests replace it).</summary>
+    public Func<string, bool> FileExists { get; init; } = File.Exists;
+
+    /// <summary>Wait between medium polls while waiting for a disc.</summary>
+    public Func<TimeSpan, CancellationToken, Task> Delay { get; init; } = Task.Delay;
+
+    /// <summary>Period of the medium polls while waiting for a disc.</summary>
+    public TimeSpan PollInterval { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>Overall REC fraction of a burner report: lead-in 5 %, program 90 %, finalizing 5 %.</summary>
+    public static double RecFraction(BurnProgress p)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        var f = Math.Clamp(p.Fraction, 0, 1);
+        return p.Phase switch
+        {
+            BurnPhase.Preparing => 0,
+            BurnPhase.LeadIn => LeadInWeight * f,
+            BurnPhase.Program => LeadInWeight + ProgramWeight * f,
+            BurnPhase.Finalizing => LeadInWeight + ProgramWeight + (1 - LeadInWeight - ProgramWeight) * f,
+            _ => 1,
+        };
+    }
+
+    /// <summary>Runs REC for <paramref name="p"/> with the burn options of <paramref name="s"/>.</summary>
+    /// <param name="p">Project; its <see cref="BurnProject.InitialSilenceSectors"/> is used as is.</param>
+    /// <param name="s">Settings: drive choice, test write, copies, verify, ReplayGain, CD-Text options.</param>
+    /// <param name="ui">LCD updates (create the <see cref="Progress{T}"/> on the UI thread).</param>
+    /// <param name="ct">Cancels the run; a CD-R cancelled while writing is unusable.</param>
+    /// <param name="prompts">Confirmations, called on the caller's context; without them every question is declined.</param>
+    /// <param name="speedX">Write speed picked in the action bar; defaults to <see cref="AppSettings.SpeedX"/>.</param>
+    public async Task<BurnOutcome> RunAsync(BurnProject p, AppSettings s, IProgress<LcdUpdate> ui, CancellationToken ct,
+                                            IBurnPrompts? prompts = null, int? speedX = null)
+    {
+        ArgumentNullException.ThrowIfNull(p);
+        ArgumentNullException.ThrowIfNull(s);
+        ArgumentNullException.ThrowIfNull(ui);
+
+        var context = SynchronizationContext.Current;
+        var drive = _media.Select(s);
+        if (drive is null) return Blocked("NoDrive");
+
+        // The drive belongs to this run: no medium polls (MODE SELECT) while it erases, writes or verifies.
+        using var suspended = _monitor is null ? null : await _monitor.SuspendAsync().ConfigureAwait(false);
+        var run = new Run(this, p, s, drive, ui, prompts, speedX ?? s.SpeedX, context, ct);
+        try
+        {
+            return await run.ExecuteAsync().ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return new BurnOutcome(BurnResult.Cancelled) { CopiesDone = run.CopiesDone, Reports = run.Reports, Warnings = run.Warnings };
+        }
+    }
+
+    private static BurnOutcome Blocked(string code, string? detail = null) => new(BurnResult.Blocked, code, detail);
+
+    /// <summary>Null when <paramref name="m"/> is a blank CD that holds <paramref name="layout"/>, else the blocking code.</summary>
+    private static string? CheckBlank(MediaInfo? m, DiscLayout layout)
+    {
+        if (m is null || m.Kind == MediaKind.None) return "NoDisc";
+        if (!LcdViewModel.IsUsableBlank(m)) return "DiscNotUsable";
+        if (m.LastLeadOutLba <= 0) return "CapacityUnknown";
+        return layout.LeadOutLba > m.LastLeadOutLba ? "OverCapacity" : null;
+    }
+
+    private static bool NeedsErase(MediaInfo m) => m.Kind == MediaKind.CdRw && m.State != MediaState.Blank;
+
+    /// <summary>Result of one burn attempt.</summary>
+    private enum BurnStep
+    {
+        Written,
+        Failed,
+        NotHonored,
+    }
+
+    /// <summary>One REC run (keeps the state shared by its steps).</summary>
+    private sealed class Run(BurnCoordinator c, BurnProject p, AppSettings s, DriveId drive, IProgress<LcdUpdate> ui,
+                             IBurnPrompts? prompts, int speedX, SynchronizationContext? context, CancellationToken ct)
+    {
+        private readonly List<VerifyReport> _reports = [];
+        private readonly List<string> _warnings = [];
+        private CdTextBlock? _cdText;
+        private bool _cdTextResolved;
+        private BurnOutcome? _failure;
+        private readonly bool _testWrite = s.TestWrite;
+
+        public int CopiesDone { get; private set; }
+
+        public IReadOnlyList<VerifyReport> Reports => _reports;
+
+        public IReadOnlyList<string> Warnings => _warnings;
+
+        private BurnOutcome Outcome(BurnResult r, string? code = null, string? detail = null) =>
+            new(r, code, detail)
+            {
+                Reports = _reports.ToList(),
+                Warnings = _warnings.ToList(),
+                CopiesDone = CopiesDone,
+                Simulated = _testWrite && code != "TestWriteNotHonored",
+            };
+
+        public async Task<BurnOutcome> ExecuteAsync()
+        {
+            // 1. Validate, against the medium read now (Review Focus 2).
+            var media = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
+            if (media is null || media.Kind == MediaKind.None) return Blocked("NoDisc");
+            if (p.Tracks.Count == 0) return Blocked("NoTracks");
+
+            var missing = p.Tracks.Where(t => t.IsMissing || !c.FileExists(t.SourcePath)).ToList();
+            if (missing.Count > 0)
+            {
+                foreach (var t in missing) t.IsMissing = true;
+                return Blocked("MissingFiles", string.Join(", ", missing.Select(t => Path.GetFileName(t.SourcePath))));
+            }
+
+            var layout = DiscLayoutBuilder.Build(p);
+            foreach (var issue in LayoutValidation.Validate(layout, long.MaxValue))
+            {
+                return Blocked(issue.Kind.ToString(), issue.Track?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
+
+            var cdOptions = new CdTextOptions(s.CdTextLanguage, s.AsciiOnly);
+            if (CdTextUsage.Percent(p, cdOptions) > 100) return Blocked("CdTextOver");
+            var block = CdTextEncoder.Encode(p, cdOptions);
+            _cdText = block.Packs.IsEmpty ? null : block;
+
+            if (_testWrite)
+            {
+                if (!c._flags.TestWriteAvailable(drive)) return Blocked("TestWriteUnsupported");
+
+                // Some drives ignore Test Write and burn for real: warn before the first simulation on this drive.
+                if (!c._flags.TestWriteConfirmed(drive) && !await Ask(x => x.ConfirmFirstSimulationAsync(ct)).ConfigureAwait(false))
+                {
+                    return Outcome(BurnResult.Cancelled, "SimulationDeclined");
+                }
+            }
+
+            var erase = NeedsErase(media);
+            if (!erase && CheckBlank(media, layout) is { } code) return Blocked(code);
+            if (erase && !await Ask(x => x.ConfirmEraseAsync(_testWrite, ct)).ConfigureAwait(false))
+            {
+                return Outcome(BurnResult.Cancelled, "EraseDeclined");
+            }
+
+            if (!erase && await ResolveCapabilities(media).ConfigureAwait(false) is { } refused) return refused;
+
+            // 2. Free space for the image (Review Focus 5): nothing is built or written without room.
+            var required = c._images.RequiredBytes(layout);
+            if (c._images.AvailableBytes() is { } available && available < required)
+            {
+                return Blocked("InsufficientTempSpace", FreeSpaceDetail(required, available));
+            }
+
+            // 3. Image.
+            ui.Report(new LcdUpdate(LcdUpdateKind.Preparing));
+            IDisposablePcmImage image;
+            try
+            {
+                var progress = new Forward<double>(f => ui.Report(new LcdUpdate(LcdUpdateKind.Preparing, f)));
+                image = await Task.Run(() => c._images.Build(p, layout, new PipelineOptions(s.ReplayGain), progress, ct), ct)
+                                  .ConfigureAwait(false);
+            }
+            catch (UnsupportedAudioException ex)
+            {
+                return Outcome(BurnResult.Failed, "Audio" + ex.Reason, Path.GetFileName(ex.Path));
+            }
+            catch (InsufficientDiskSpaceException ex)
+            {
+                return Blocked("InsufficientTempSpace", FreeSpaceDetail(ex.RequiredBytes, ex.AvailableBytes));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MusicBurner.Audio.Native.AudioBackendException)
+            {
+                return Outcome(BurnResult.Failed, "ImageFailed", ex.Message);
+            }
+
+            // 8. The image is always disposed (deleted), whatever happens below (Review Focus 3).
+            using (image)
+            {
+                var copies = _testWrite ? 1 : Math.Max(1, s.Copies);
+                for (var copy = 1; copy <= copies; copy++)
+                {
+                    if (copy > 1)
+                    {
+                        // 7. Next copy: eject, then wait for a blank disc.
+                        await Task.Run(() => Eject(), ct).ConfigureAwait(false);
+                        media = await WaitForDiscAsync(layout, copy, copies).ConfigureAwait(false);
+                        erase = NeedsErase(media);
+                        if (erase && !await Ask(x => x.ConfirmEraseAsync(_testWrite, ct)).ConfigureAwait(false))
+                        {
+                            return Outcome(BurnResult.Cancelled, "EraseDeclined");
+                        }
+                    }
+
+                    // 4. Erase (real even in a simulation).
+                    if (erase)
+                    {
+                        ui.Report(new LcdUpdate(LcdUpdateKind.Erasing));
+                        if (await Task.Run(() => DoErase(), ct).ConfigureAwait(false) is { } failed) return failed;
+                        media = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
+                        if (CheckBlank(media, layout) is { } afterErase) return Outcome(BurnResult.Failed, afterErase);
+                        if (await ResolveCapabilities(media!).ConfigureAwait(false) is { } refusedAfterErase) return refusedAfterErase;
+                    }
+
+                    // 5. Burn.
+                    var step = await Task.Run(() => Burn(layout, image, media!), ct).ConfigureAwait(false);
+                    if (step == BurnStep.Failed) return _failure!;
+                    if (step == BurnStep.NotHonored)
+                    {
+                        // The drive burned the disc for real: remember it for this drive, then verify it like a real burn.
+                        await OnContext(() =>
+                        {
+                            c._flags.MarkTestWriteNotHonored(drive);
+                            return Task.FromResult(true);
+                        }, cancellable: false).ConfigureAwait(false);
+                        CopiesDone++;
+                        try
+                        {
+                            await VerifyAsync(layout, image).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Cancelling the verification must not hide that the disc was burned for real.
+                            _warnings.Add("VerifyCancelled");
+                        }
+
+                        return Outcome(BurnResult.Failed, "TestWriteNotHonored");
+                    }
+
+                    CopiesDone++;
+                    if (_testWrite)
+                    {
+                        // The disc stayed blank: this drive honours the simulation.
+                        await OnContext(() =>
+                        {
+                            c._flags.MarkTestWriteConfirmed(drive);
+                            return Task.FromResult(true);
+                        }, cancellable: false).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    // 6. Refresh and verify.
+                    if (s.Verify) await VerifyAsync(layout, image).ConfigureAwait(false);
+                }
+            }
+
+            return Outcome(BurnResult.Success);
+        }
+
+        private BurnOutcome Blocked(string code, string? detail = null) => Outcome(BurnResult.Blocked, code, detail);
+
+        private static string FreeSpaceDetail(long required, long available) =>
+            string.Create(System.Globalization.CultureInfo.InvariantCulture,
+                          $"{required / (1024.0 * 1024):0} MB / {available / (1024.0 * 1024):0} MB");
+
+        /// <summary>Asks on the caller's context; no prompts means "no".</summary>
+        private Task<bool> Ask(Func<IBurnPrompts, Task<bool>> question) =>
+            prompts is null ? Task.FromResult(false) : OnContext(() => question(prompts));
+
+        /// <summary>Runs <paramref name="f"/> on the caller's (UI) context and awaits its result from any thread.</summary>
+        /// <param name="cancellable">False for state that must be recorded even after a cancel (drive flags).</param>
+        private Task<T> OnContext<T>(Func<Task<T>> f, bool cancellable = true)
+        {
+            var token = cancellable ? ct : CancellationToken.None;
+            if (context is null || SynchronizationContext.Current == context) return f();
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Cancelling the run completes the wait at once, even if a prompt is still open.
+            var registration = token.Register(() => tcs.TrySetCanceled(token));
+            context.Post(async _ =>
+            {
+                try
+                {
+                    if (token.IsCancellationRequested)
+                    {
+                        tcs.TrySetCanceled(token);
+                        return;
+                    }
+
+                    tcs.TrySetResult(await f().ConfigureAwait(true));
+                }
+                catch (OperationCanceledException)
+                {
+                    tcs.TrySetCanceled(token);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+                finally
+                {
+                    registration.Dispose();
+                }
+            }, null);
+            return tcs.Task;
+        }
+
+        /// <summary>CD-Text and Test Write against the (blank) medium; asked once per run.</summary>
+        private async Task<BurnOutcome?> ResolveCapabilities(MediaInfo media)
+        {
+            if (_testWrite && !media.TestWriteCapable) return Blocked("TestWriteUnsupported");
+            if (_cdTextResolved) return null;
+            _cdTextResolved = true;
+            if (_cdText is not null && !media.CdTextCapable)
+            {
+                if (!await Ask(x => x.ConfirmBurnWithoutCdTextAsync(ct)).ConfigureAwait(false))
+                {
+                    return Outcome(BurnResult.Cancelled, "CdTextDeclined");
+                }
+
+                _cdText = null;
+            }
+
+            return null;
+        }
+
+        private void Eject()
+        {
+            try
+            {
+                using var t = c._media.Drives.Open(drive);
+                c._handling.Eject(t);
+            }
+            catch (OpticalException ex)
+            {
+                // The user can still swap the disc by hand.
+                System.Diagnostics.Trace.TraceWarning($"Eject failed: {ex.Message}");
+            }
+        }
+
+        private BurnOutcome? DoErase()
+        {
+            try
+            {
+                using var t = c._media.Drives.Open(drive);
+                c._eraser.QuickErase(t, ct);
+                return null;
+            }
+            catch (BurnException ex)
+            {
+                return Outcome(BurnResult.Failed, ex.Code, Detail(ex));
+            }
+            catch (OpticalException ex)
+            {
+                return Outcome(BurnResult.Failed, "EraseFailed", ex.Message);
+            }
+        }
+
+        private BurnStep Fail(string code, string? detail)
+        {
+            _failure = Outcome(BurnResult.Failed, code, detail);
+            return BurnStep.Failed;
+        }
+
+        private BurnStep Burn(DiscLayout layout, IDisposablePcmImage image, MediaInfo media)
+        {
+            GuardedTransport t;
+            try
+            {
+                t = new GuardedTransport(c._media.Drives.Open(drive));
+            }
+            catch (OpticalException ex)
+            {
+                return Fail("DriveError", ex.Message);
+            }
+
+            using (t)
+            {
+                var last = -1;
+                var progress = new Forward<BurnProgress>(bp =>
+                {
+                    var f = RecFraction(bp);
+                    var pct = (int)Math.Floor(f * 100);
+                    if (pct == last) return;
+                    last = pct;
+                    ui.Report(new LcdUpdate(LcdUpdateKind.Rec, f, speedX));
+                });
+                var options = new BurnOptions(speedX, _testWrite, media.BufeCapable);
+                ui.Report(new LcdUpdate(LcdUpdateKind.Rec, 0, speedX));
+                try
+                {
+                    c._burner.Burn(t, layout, image, _cdText, options, progress, ct);
+                }
+                catch (BurnException ex) when (ex.Code == "TestWriteNotHonored")
+                {
+                    return BurnStep.NotHonored;
+                }
+                catch (BurnException ex) when (ex.Code == "DriveError" && t.OnlyUnlockFailedAfterClose)
+                {
+                    // The disc was closed; only PREVENT ALLOW MEDIUM REMOVAL failed afterwards: a warning, not a failure.
+                    _warnings.Add("UnlockFailed");
+                    if (_testWrite && !StillBlank()) return BurnStep.NotHonored;
+                }
+                catch (BurnException ex)
+                {
+                    return Fail(ex.Code, Detail(ex));
+                }
+                catch (OpticalException ex)
+                {
+                    return Fail("DriveError", ex.Message);
+                }
+
+                if (t.ReleaseFailure is not null && !_warnings.Contains("UnlockFailed")) _warnings.Add("UnlockFailed");
+                ui.Report(new LcdUpdate(LcdUpdateKind.Rec, 1, speedX));
+                return BurnStep.Written;
+            }
+        }
+
+        private bool StillBlank() => c._media.Query(drive) is { State: MediaState.Blank };
+
+        /// <summary>
+        /// Refresh and verify one written disc. Any failure here (drive, image file, decoder backend) is a
+        /// <c>VerifyFailed</c> warning: the burn itself succeeded and keeps its copies and earlier reports.
+        /// </summary>
+        private async Task VerifyAsync(DiscLayout layout, IDisposablePcmImage image)
+        {
+            ui.Report(new LcdUpdate(LcdUpdateKind.Verify));
+            try
+            {
+                using var t = await Task.Run(() => c._media.Drives.Open(drive), ct).ConfigureAwait(false);
+                var refresh = await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false);
+                if (refresh == RefreshResult.NeedsReload)
+                {
+                    // The drive still sees the disc as blank: eject, ask to close the tray, wait for it, retry.
+                    await Task.Run(() =>
+                    {
+                        try
+                        {
+                            c._handling.Eject(t);
+                        }
+                        catch (OpticalException)
+                        {
+                            // Slim/USB drives may need the user to open the tray too.
+                        }
+                    }, ct).ConfigureAwait(false);
+                    ui.Report(new LcdUpdate(LcdUpdateKind.CloseTray));
+                    await WaitForMediumAsync().ConfigureAwait(false);
+                    ui.Report(new LcdUpdate(LcdUpdateKind.Verify));
+                    refresh = await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false);
+                    if (refresh == RefreshResult.NeedsReload)
+                    {
+                        _warnings.Add("VerifyNoToc");
+                        return;
+                    }
+                }
+
+                var last = -1;
+                var progress = new Forward<BurnProgress>(bp =>
+                {
+                    var pct = (int)Math.Floor(Math.Clamp(bp.Fraction, 0, 1) * 100);
+                    if (bp.Phase != BurnPhase.Verifying || pct == last) return;
+                    last = pct;
+                    ui.Report(new LcdUpdate(LcdUpdateKind.Verify, bp.Fraction));
+                });
+                var report = await Task.Run(() => c._verifier.Verify(t, layout, image, _cdText, progress, ct), ct)
+                                       .ConfigureAwait(false);
+                _reports.Add(report);
+                ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
+                                        CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable));
+            }
+            catch (Exception ex) when (ex is OpticalException or IOException or UnauthorizedAccessException
+                                           or MusicBurner.Audio.Native.AudioBackendException)
+            {
+                _warnings.Add("VerifyFailed:" + ex.Message);
+            }
+        }
+
+        /// <summary>Waits (polling) for a blank disc that holds the layout, or a CD-RW to erase.</summary>
+        private async Task<MediaInfo> WaitForDiscAsync(DiscLayout layout, int copy, int copies)
+        {
+            ui.Report(new LcdUpdate(LcdUpdateKind.InsertDisc, N: copy, Total: copies));
+            while (true)
+            {
+                await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
+                var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
+                if (m is null || m.Kind == MediaKind.None) continue;
+                if (NeedsErase(m) || CheckBlank(m, layout) is null) return m;
+            }
+        }
+
+        /// <summary>Waits (polling) until a disc is loaded again.</summary>
+        private async Task WaitForMediumAsync()
+        {
+            while (true)
+            {
+                await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
+                var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
+                if (m is not null && m.Kind != MediaKind.None) return;
+            }
+        }
+    }
+
+    /// <summary>Error count shown as <c>VERIFY ERR n</c>: differing sectors, at least 1 when the report failed.</summary>
+    public static int ErrorCount(VerifyReport r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        if (r.Ok) return 0;
+        var n = r.Tracks.Sum(t => t.DifferingSectors);
+        return Math.Max(1, n + (r.TocOk ? 0 : 1) + (r.CdText == CdTextVerify.Mismatch ? 1 : 0));
+    }
+
+    /// <summary>The drive's own message of a <see cref="BurnException"/> (without the "Code: " prefix).</summary>
+    private static string Detail(BurnException ex)
+    {
+        var prefix = ex.Code + ": ";
+        return ex.Message.StartsWith(prefix, StringComparison.Ordinal) ? ex.Message[prefix.Length..] : ex.Message;
+    }
+
+    /// <summary>Synchronous <see cref="IProgress{T}"/> (the UI-side progress marshals).</summary>
+    private sealed class Forward<T>(Action<T> action) : IProgress<T>
+    {
+        public void Report(T value) => action(value);
+    }
+}

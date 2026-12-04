@@ -47,6 +47,9 @@ public sealed partial class ImportService
 
     private readonly Func<string, bool> _isLink;
 
+    /// <summary>Probes one file with the service's probe (project open and "Locate…" relink).</summary>
+    public AudioInfo Probe(string path) => _probe.Probe(path);
+
     /// <summary>Default pause before each new track, in sectors (from the burn defaults).</summary>
     public int DefaultPauseSectors { get; set; }
 
