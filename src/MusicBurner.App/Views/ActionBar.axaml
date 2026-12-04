@@ -55,12 +55,12 @@
               ItemsSource="{Binding Speeds}" SelectedItem="{Binding SelectedSpeed}"
               IsEnabled="{Binding !IsBurning}" ToolTip.Tip="{loc:Loc ActionSpeedTip}">
       <ComboBox.SelectionBoxItemTemplate>
-        <DataTemplate x:CompileBindings="False">
-          <TextBlock Text="{Binding Value.Short}" />
+        <DataTemplate x:DataType="vm:SpeedChoice">
+          <TextBlock Text="{Binding Short}" />
         </DataTemplate>
       </ComboBox.SelectionBoxItemTemplate>
       <ComboBox.ItemTemplate>
-        <DataTemplate x:CompileBindings="False">
+        <DataTemplate x:DataType="vm:SpeedChoice">
           <TextBlock Text="{Binding Label}" />
         </DataTemplate>
       </ComboBox.ItemTemplate>

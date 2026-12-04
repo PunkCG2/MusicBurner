@@ -94,12 +94,39 @@ public sealed class SettingsStoreTests : IDisposable
     public void Load_CorruptValues_AreSanitized()
     {
         var store = new SettingsStore(_exeDir, _appData);
-        File.WriteAllText(store.PortablePath, """{ "LcdColor": "red", "UiLanguage": "es-MX", "Copies": 0 }""");
+        File.WriteAllText(store.PortablePath,
+            """{ "LcdColor": "red", "UiLanguage": "es-MX", "Copies": 0, "Theme": 7, "ReplayGain": 42 }""");
 
         var s = store.Load();
 
         s.LcdColor.Should().Be("#FF3B2F");
         s.UiLanguage.Should().Be("es");
         s.Copies.Should().Be(1);
+        s.Theme.Should().Be(AppTheme.Dark);
+        s.ReplayGain.Should().Be(ReplayGainMode.Off);
+    }
+
+    [Fact]
+    public void Save_NothingWritable_ReturnsFalse_DoesNotThrow()
+    {
+        var blocker = Path.Combine(_root, "blocker");
+        File.WriteAllText(blocker, "file, not a folder");
+        var store = new SettingsStore(Path.Combine(_root, "missing-exe-dir"), Path.Combine(blocker, "MusicBurner"));
+        var settings = store.Load();
+
+        var ok = store.Save(settings);
+
+        ok.Should().BeFalse();
+        store.LastSaveError.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Save_LeavesNoTempFile()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        store.Save(store.Load()).Should().BeTrue();
+        store.Save(store.Load()).Should().BeTrue();
+
+        Directory.GetFiles(_exeDir).Select(Path.GetFileName).Should().Equal(SettingsStore.FileName);
     }
 }

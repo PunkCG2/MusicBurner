@@ -42,6 +42,8 @@ public static class ThemeManager
         r["AccentDarkBrush"] = Solid(Scale(accent, 0.77));
         r["AccentBorderBrush"] = Solid(Scale(accent, 0.45));
         r["AccentGlowColor"] = Color.FromArgb(0x55, accent.R, accent.G, accent.B);
+        r["RecGlowShadow"] = new BoxShadows(new BoxShadow { Blur = 8, Color = Color.FromArgb(0x55, accent.R, accent.G, accent.B) });
+        r["RecGlowHoverShadow"] = new BoxShadows(new BoxShadow { Blur = 12, Color = Color.FromArgb(0x88, accent.R, accent.G, accent.B) });
         r["RecBackgroundBrush"] = new RadialGradientBrush
         {
             GradientStops = { new GradientStop(Lift(accent), 0), new GradientStop(Scale(accent, 0.77), 1) },

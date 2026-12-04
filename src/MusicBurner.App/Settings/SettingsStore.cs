@@ -62,16 +62,20 @@ public sealed class SettingsStore
         return settings;
     }
 
-    /// <summary>Saves next to the executable; falls back to ApplicationData if that fails.</summary>
-    public void Save(AppSettings settings)
+    /// <summary>
+    /// Saves next to the executable; falls back to ApplicationData if that fails. Never throws for I/O:
+    /// returns false and sets <see cref="LastSaveError"/> when neither location is writable.
+    /// </summary>
+    public bool Save(AppSettings settings)
     {
         var text = JsonSerializer.Serialize(settings, Json);
         if (!UsingFallback)
         {
             try
             {
-                File.WriteAllText(PortablePath, text);
-                return;
+                WriteAtomic(PortablePath, text);
+                LastSaveError = null;
+                return true;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
@@ -79,8 +83,36 @@ public sealed class SettingsStore
             }
         }
 
-        Directory.CreateDirectory(_fallbackDir);
-        File.WriteAllText(FallbackPath, text);
+        try
+        {
+            Directory.CreateDirectory(_fallbackDir);
+            WriteAtomic(FallbackPath, text);
+            LastSaveError = null;
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            LastSaveError = e.Message;
+            return false;
+        }
+    }
+
+    /// <summary>Message of the last failed <see cref="Save"/>, or null after a successful one.</summary>
+    public string? LastSaveError { get; private set; }
+
+    /// <summary>Writes a sibling temp file, then moves it over <paramref name="path"/> so a crash never leaves a torn file.</summary>
+    private static void WriteAtomic(string path, string text)
+    {
+        var temp = path + ".tmp";
+        try
+        {
+            File.WriteAllText(temp, text);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            if (File.Exists(temp)) File.Delete(temp);
+        }
     }
 
     private static AppSettings? TryRead(string path)
@@ -120,6 +152,8 @@ public sealed class SettingsStore
     private static void Sanitize(AppSettings s)
     {
         s.UiLanguage = Localizer.Normalize(s.UiLanguage);
+        if (!Enum.IsDefined(s.Theme)) s.Theme = AppTheme.Dark;
+        if (!Enum.IsDefined(s.ReplayGain)) s.ReplayGain = Core.Model.ReplayGainMode.Off;
         if (!ColorHex.TryParse(s.LcdColor, out _)) s.LcdColor = AppSettings.DefaultLcdColor;
         if (!ColorHex.TryParse(s.AccentColor, out _)) s.AccentColor = AppSettings.DefaultAccentColor;
         if (s.SpeedX <= 0) s.SpeedX = AppSettings.DefaultSpeedX;

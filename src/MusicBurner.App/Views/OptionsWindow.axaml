@@ -73,8 +73,10 @@
               <DataTemplate x:DataType="vm:ColorSwatch">
                 <Button Classes="swatch" CommandParameter="{Binding Hex}" ToolTip.Tip="{Binding Hex}"
                         Command="{Binding $parent[ItemsControl].((vm:OptionsViewModel)DataContext).PickLcdColorCommand}">
-                  <Border Classes="swatch" Classes.on="{Binding IsSelected}"
-                          Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  <Border Classes="swatch" Classes.on="{Binding IsSelected}">
+                    <Border CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource SwatchOutlineBrush}"
+                            Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  </Border>
                 </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -93,8 +95,10 @@
               <DataTemplate x:DataType="vm:ColorSwatch">
                 <Button Classes="swatch" CommandParameter="{Binding Hex}" ToolTip.Tip="{Binding Hex}"
                         Command="{Binding $parent[ItemsControl].((vm:OptionsViewModel)DataContext).PickAccentColorCommand}">
-                  <Border Classes="swatch" Classes.on="{Binding IsSelected}"
-                          Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  <Border Classes="swatch" Classes.on="{Binding IsSelected}">
+                    <Border CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource SwatchOutlineBrush}"
+                            Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  </Border>
                 </Button>
               </DataTemplate>
             </ItemsControl.ItemTemplate>
@@ -111,7 +115,7 @@
           <TextBlock Text="{loc:Loc OptionsLanguage}" />
           <ComboBox Grid.Column="1" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}">
             <ComboBox.ItemTemplate>
-              <DataTemplate x:CompileBindings="False"><TextBlock Text="{Binding Label}" /></DataTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
@@ -159,13 +163,13 @@
           <TextBlock Text="{loc:Loc OptionsReplayGain}" />
           <ComboBox Grid.Column="1" ItemsSource="{Binding ReplayGainModes}" SelectedItem="{Binding SelectedReplayGain}">
             <ComboBox.ItemTemplate>
-              <DataTemplate x:CompileBindings="False"><TextBlock Text="{Binding Label}" /></DataTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,*">
           <TextBlock Text="{loc:Loc OptionsCopies}" />
-          <ComboBox Grid.Column="1" ItemsSource="{Binding CopiesChoices}" SelectedItem="{Binding Copies}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding CopiesChoices}" SelectedItem="{Binding Copies}" MaxDropDownHeight="300" />
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,*">
           <CheckBox Grid.Column="1" Content="{loc:Loc OptionsTestWrite}" IsChecked="{Binding TestWrite}" />
@@ -180,7 +184,7 @@
           <TextBlock Text="{loc:Loc OptionsCdTextLanguage}" />
           <ComboBox Grid.Column="1" ItemsSource="{Binding CdTextLanguageChoices}" SelectedItem="{Binding SelectedCdTextLanguage}">
             <ComboBox.ItemTemplate>
-              <DataTemplate x:CompileBindings="False"><TextBlock Text="{Binding Label}" /></DataTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
             </ComboBox.ItemTemplate>
           </ComboBox>
         </Grid>
@@ -197,6 +201,12 @@
         <Grid Classes="row" ColumnDefinitions="170,*">
           <CheckBox Grid.Column="1" Content="{loc:Loc OptionsExtraDefault}" IsChecked="{Binding ExtraDefault}" />
         </Grid>
+
+        <!-- Save failure (neither the program folder nor ApplicationData is writable) -->
+        <StackPanel IsVisible="{Binding HasSaveError}" Margin="0,14,0,0">
+          <TextBlock Foreground="{DynamicResource NoticeBrush}" TextWrapping="Wrap" Text="{loc:Loc OptionsSaveError}" />
+          <SelectableTextBlock Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" Text="{Binding SaveError}" />
+        </StackPanel>
 
         <!-- Portable settings fallback notice (spec §3) -->
         <StackPanel IsVisible="{Binding UsingFallback}" Margin="0,14,0,0">

@@ -157,7 +157,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     private bool testWrite;
 
     /// <summary>Copies offered.</summary>
-    public IReadOnlyList<int> CopiesChoices { get; } = Enumerable.Range(1, 20).ToList();
+    public IReadOnlyList<int> CopiesChoices { get; } = Enumerable.Range(1, 99).ToList();
 
     /// <summary>Number of copies.</summary>
     [ObservableProperty]
@@ -211,17 +211,25 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     /// <summary>Settings could not be stored next to the executable (spec §3).</summary>
     public bool UsingFallback => _store.UsingFallback;
 
+    /// <summary>Last save failed (neither folder writable).</summary>
+    public bool HasSaveError => _store.LastSaveError is not null;
+
+    /// <summary>Error message of the last failed save.</summary>
+    public string? SaveError => _store.LastSaveError;
+
     /// <summary>Where settings are being saved.</summary>
     public string SettingsPath => _store.CurrentPath;
 
     partial void OnIsLightThemeChanged(bool value)
     {
+        if (_loading) return;
         _s.Theme = value ? AppTheme.Light : AppTheme.Dark;
         Commit(appearance: true);
     }
 
     partial void OnLcdColorChanged(string value)
     {
+        if (_loading) return;
         var hex = ColorHex.Normalize(value);
         if (hex is not null)
         {
@@ -234,6 +242,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnAccentColorChanged(string value)
     {
+        if (_loading) return;
         var hex = ColorHex.Normalize(value);
         if (hex is not null)
         {
@@ -246,6 +255,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedLanguageChanged(Choice<string>? value)
     {
+        if (_loading) return;
         if (value is null) return;
         _s.UiLanguage = value.Value;
         Commit(appearance: true);
@@ -253,6 +263,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnSpeedXChanged(int value)
     {
+        if (_loading) return;
         if (value <= 0) return;
         _s.SpeedX = value;
         Commit();
@@ -260,18 +271,21 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnPauseSecondsChanged(int value)
     {
+        if (_loading) return;
         _s.PauseSectors = Math.Clamp(value, 0, 10) * LcdViewModel.SectorsPerSecond;
         Commit();
     }
 
     partial void OnInitialSilenceSecondsChanged(int value)
     {
+        if (_loading) return;
         _s.InitialSilenceSectors = Math.Clamp(value, 0, 10) * LcdViewModel.SectorsPerSecond;
         Commit();
     }
 
     partial void OnSelectedReplayGainChanged(Choice<ReplayGainMode>? value)
     {
+        if (_loading) return;
         if (value is null) return;
         _s.ReplayGain = value.Value;
         Commit();
@@ -279,12 +293,14 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnTestWriteChanged(bool value)
     {
+        if (_loading) return;
         _s.TestWrite = value;
         Commit();
     }
 
     partial void OnCopiesChanged(int value)
     {
+        if (_loading) return;
         if (value < 1) return;
         _s.Copies = value;
         Commit();
@@ -292,12 +308,14 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnVerifyChanged(bool value)
     {
+        if (_loading) return;
         _s.Verify = value;
         Commit();
     }
 
     partial void OnSelectedCdTextLanguageChanged(Choice<byte>? value)
     {
+        if (_loading) return;
         if (value is null) return;
         _s.CdTextLanguage = value.Value;
         Commit();
@@ -305,18 +323,21 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     partial void OnAsciiOnlyChanged(bool value)
     {
+        if (_loading) return;
         _s.AsciiOnly = value;
         Commit();
     }
 
     partial void OnExtraDefaultChanged(bool value)
     {
+        if (_loading) return;
         _s.ExtraDefault = value;
         Commit();
     }
 
     partial void OnSelectedDriveChanged(DriveId? value)
     {
+        if (_loading) return;
         if (value is null) return;
         _s.DriveId = value.Id;
         Commit();
@@ -348,7 +369,9 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     private void Commit(bool appearance = false)
     {
         if (_loading) return;
-        _store.Save(_s);
+        _store.Save(_s); // failures are surfaced through HasSaveError, never thrown at the UI
+        OnPropertyChanged(nameof(HasSaveError));
+        OnPropertyChanged(nameof(SaveError));
         OnPropertyChanged(nameof(UsingFallback));
         OnPropertyChanged(nameof(SettingsPath));
         if (appearance) AppearanceChanged?.Invoke(this, EventArgs.Empty);

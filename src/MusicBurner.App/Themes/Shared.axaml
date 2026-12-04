@@ -93,13 +93,13 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
   <Style Selector="Button.rec /template/ ContentPresenter#PART_ContentPresenter">
-    <Setter Property="BoxShadow" Value="0 0 8 0 #55FF3B2F" />
+    <Setter Property="BoxShadow" Value="{DynamicResource RecGlowShadow}" />
   </Style>
   <Style Selector="Button.rec:pointerover /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource RecBackgroundBrush}" />
     <Setter Property="BorderBrush" Value="{DynamicResource AccentBorderBrush}" />
     <Setter Property="Foreground" Value="White" />
-    <Setter Property="BoxShadow" Value="0 0 12 0 #88FF3B2F" />
+    <Setter Property="BoxShadow" Value="{DynamicResource RecGlowHoverShadow}" />
   </Style>
   <Style Selector="Button.rec:pressed /template/ ContentPresenter#PART_ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource AccentDarkBrush}" />

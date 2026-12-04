@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using MusicBurner.App.ViewModels;
 
 namespace MusicBurner.App.Controls;
 
@@ -10,17 +11,12 @@ public readonly record struct Tick(double Minute, bool Major, string? Label);
 
 /// <summary>
 /// Minute scale drawn above the LCD fill bar (spec §6.2, hifi-v3.html): minor marks every 5 min,
-/// numbered every 10; Mini CD (≤ 30 min) uses marks every minute, numbered every 4; a final mark at the
-/// disc capacity reads "NN min". Marks are half size: minor 2.5 px, major 4.5 px, final 6 px × 2 px.
+/// numbered every 10; Mini CD (see <see cref="DiscScale"/>) uses marks every minute, numbered every 4; a final
+/// mark at the disc capacity reads "NN min". A regular label within 5 % of the capacity from the final mark is
+/// hidden. Marks are half size: minor 2.5 px, major 4.5 px, final 6 px × 2 px.
 /// </summary>
 public sealed class MinuteRuler : Control
 {
-    /// <summary>Capacities up to this many minutes use the Mini CD scale.</summary>
-    public const double MiniCdMaxMinutes = 30;
-
-    /// <summary>A regular label closer than this to the final mark is hidden.</summary>
-    public const double FinalLabelClearanceMinutes = 4;
-
     private const double MinorHeight = 2.5;
     private const double MajorHeight = 4.5;
     private const double FinalHeight = 6;
@@ -80,13 +76,14 @@ public sealed class MinuteRuler : Control
     public static IReadOnlyList<Tick> Ticks(double capacityMinutes)
     {
         if (capacityMinutes <= 0) return [];
-        var mini = capacityMinutes <= MiniCdMaxMinutes;
+        var mini = DiscScale.IsMiniCd(capacityMinutes);
         int minor = mini ? 1 : 5, every = mini ? 4 : 10;
+        var clearance = capacityMinutes * DiscScale.FinalLabelClearanceFraction;
         var ticks = new List<Tick>();
         for (var m = 0; capacityMinutes - m > minor / 2.0; m += minor)
         {
             var major = m % every == 0;
-            var label = major && capacityMinutes - m > FinalLabelClearanceMinutes
+            var label = major && capacityMinutes - m > clearance
                 ? m.ToString(CultureInfo.InvariantCulture)
                 : null;
             ticks.Add(new Tick(m, major, label));

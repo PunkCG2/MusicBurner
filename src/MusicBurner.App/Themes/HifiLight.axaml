@@ -45,5 +45,6 @@
   <SolidColorBrush x:Key="DialogBrush" Color="#ECECEA" />
   <SolidColorBrush x:Key="DialogForegroundBrush" Color="#222222" />
   <SolidColorBrush x:Key="SwatchRingBrush" Color="#222222" />
+  <SolidColorBrush x:Key="SwatchOutlineBrush" Color="#80000000" />
   <SolidColorBrush x:Key="NoticeBrush" Color="#A3110A" />
 </ResourceDictionary>

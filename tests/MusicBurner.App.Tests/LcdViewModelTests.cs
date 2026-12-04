@@ -144,4 +144,28 @@ public sealed class LcdViewModelTests : IDisposable
         _lcd.State.Should().Be(LcdState.Ready);
         _lcd.HasAlert.Should().BeFalse();
     }
+
+    [Fact]
+    public void Lcd_UpdateDuringOperation_KeepsOperationUntilEnd()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+        _lcd.ShowRec(0.5, 16);
+
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.Rec);
+        _lcd.StateText.Should().Be("REC 50% · 16x");
+        _lcd.EndOperation();
+        _lcd.State.Should().Be(LcdState.Ready);
+    }
+
+    [Fact]
+    public void Lcd_OneTrack_Singular()
+    {
+        _lcd.Update(Blank80, 300 * 75, 5, 1, 3, TimeSpan.Zero);
+        _lcd.BottomLine.Should().Contain("· 1 TRACK ·");
+
+        Localizer.Instance.Language = "es";
+        _lcd.BottomLine.Should().Contain("· 1 PISTA ·");
+    }
 }

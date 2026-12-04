@@ -31,12 +31,27 @@ public sealed partial class ActionBarViewModel : ObservableObject
     public event EventHandler? RecRequested;
 
     /// <summary>Speeds the drive reports for the loaded disc, labeled (spec §6.4).</summary>
-    public ObservableCollection<Choice<SpeedOption>> Speeds { get; } = [];
+    public ObservableCollection<SpeedChoice> Speeds { get; } = [];
 
-    /// <summary>Selected speed entry.</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(SelectedSpeedX))]
-    private Choice<SpeedOption>? selectedSpeed;
+    /// <summary>
+    /// Selected speed entry. A user pick is remembered and kept when the list is rebuilt if still offered;
+    /// null pushed by the view while the list is being replaced is ignored.
+    /// </summary>
+    public SpeedChoice? SelectedSpeed
+    {
+        get => _selectedSpeed;
+        set
+        {
+            if (value is null && _replacing) return;
+            if (!SetProperty(ref _selectedSpeed, value)) return;
+            if (!_replacing) _userSpeedX = value?.Value.X;
+            OnPropertyChanged(nameof(SelectedSpeedX));
+        }
+    }
+
+    private SpeedChoice? _selectedSpeed;
+    private int? _userSpeedX;
+    private bool _replacing;
 
     /// <summary>A burn/verify is running: editing, eject and REC are locked.</summary>
     [ObservableProperty]
@@ -61,17 +76,31 @@ public sealed partial class ActionBarViewModel : ObservableObject
     public int SelectedSpeedX => SelectedSpeed?.Value.X ?? _settings.SpeedX;
 
     /// <summary>Replaces the speed list with the drive's speeds; selects the default (settings speed or nearest below).</summary>
-    public void SetDriveSpeeds(IReadOnlyList<int> speedsX)
+    /// <remarks>
+    /// The user's last pick is kept if the new list still offers it; <paramref name="resetChoice"/> forgets it
+    /// (used when the default speed changed in Options).
+    /// </remarks>
+    public void SetDriveSpeeds(IReadOnlyList<int> speedsX, bool resetChoice = false)
     {
+        if (resetChoice) _userSpeedX = null;
         var (items, def) = SpeedOption.FromDrive(speedsX, _settings.SpeedX);
-        foreach (var old in Speeds) old.Dispose();
-        Speeds.Clear();
-        foreach (var option in items) Speeds.Add(new Choice<SpeedOption>(option, l => SpeedLabel(l, option)));
-        SelectedSpeed = Speeds.First(c => c.Value == def);
-    }
+        var choices = items.Select(o => new SpeedChoice(o)).ToList();
+        var pick = choices.FirstOrDefault(c => c.Value.X == _userSpeedX) ?? choices.First(c => c.Value == def);
 
-    private static string SpeedLabel(Localization.Localizer l, SpeedOption o) =>
-        o.LabelKey.Length == 0 ? o.Short : $"{o.Short} · {l[o.LabelKey]}";
+        _replacing = true;
+        try
+        {
+            var old = Speeds.ToList();
+            Speeds.Clear();
+            foreach (var c in choices) Speeds.Add(c);
+            SelectedSpeed = pick;
+            foreach (var o in old) o.Dispose();
+        }
+        finally
+        {
+            _replacing = false;
+        }
+    }
 
     [RelayCommand(CanExecute = nameof(CanAdd))]
     private void Add() => AddRequested?.Invoke(this, EventArgs.Empty);

@@ -32,14 +32,14 @@ public sealed class MinuteRulerTests
 
         regular.Select(t => t.Minute).Should().Equal(Enumerable.Range(0, 24).Select(i => (double)i));
         regular.Where(t => t.Major).Select(t => t.Minute).Should().Equal(0, 4, 8, 12, 16, 20);
-        regular.Where(t => t.Label is not null).Select(t => t.Label).Should().Equal("0", "4", "8", "12", "16");
+        regular.Where(t => t.Label is not null).Select(t => t.Label).Should().Equal("0", "4", "8", "12", "16", "20");
         ticks[^1].Label.Should().Be("24 min");
     }
 
     [Theory]
-    [InlineData(73.0, "60")]  // 70 is 3 min from the final mark: hidden
-    [InlineData(74.0, "60")]  // exactly 4 min: hidden
-    [InlineData(74.5, "70")]  // 4.5 min: shown
+    [InlineData(73.0, "60")]  // 70 is 3 min from the final mark; clearance 5 % = 3.65 min: hidden
+    [InlineData(73.5, "60")]  // 3.5 min < 3.675: hidden
+    [InlineData(74.0, "70")]  // 4 min > 3.7: shown
     public void Ruler_LastRegularLabelHiddenIfWithin4MinOfFinal(double cap, string lastLabel)
     {
         var ticks = MinuteRuler.Ticks(cap);
@@ -47,6 +47,16 @@ public sealed class MinuteRulerTests
         ticks.Take(ticks.Count - 1).Last(t => t.Label is not null).Label.Should().Be(lastLabel);
         ticks.Should().Contain(t => t.Minute == 70 && t.Major, "the major mark itself stays");
         ticks[^1].Label.Should().Be($"{(int)cap} min");
+    }
+
+    [Fact]
+    public void Ruler_MiniCd21_LabelNear21Hidden()
+    {
+        var ticks = MinuteRuler.Ticks(21);
+
+        ticks.Take(ticks.Count - 1).Where(t => t.Label is not null).Select(t => t.Label).Should()
+             .Equal("0", "4", "8", "12", "16"); // 20 is 1 min away, clearance 1.05 min: hidden
+        ticks[^1].Label.Should().Be("21 min");
     }
 
     [Fact]

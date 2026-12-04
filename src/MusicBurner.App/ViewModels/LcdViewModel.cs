@@ -151,8 +151,8 @@ public sealed partial class LcdViewModel : ObservableObject
     public void Update(MediaInfo? media, long usedSectors, double cdTextPercent, int tracks, int initialSilenceS,
                        TimeSpan estimate)
     {
+        // An operation in progress (REC, VERIFY, ...) keeps its text until EndOperation.
         _last = new UpdateArgs(media, Math.Max(0, usedSectors), cdTextPercent, tracks, initialSilenceS, estimate);
-        _operationText = null;
         Refresh();
     }
 
@@ -207,7 +207,8 @@ public sealed partial class LcdViewModel : ObservableObject
         CdTextText = _loc[media?.CdTextCapable == true ? "LcdCdTextOn" : "LcdCdTextOff"];
 
         var free = Math.Max(0, capacity - used);
-        var bottom = _loc.Format("LcdBottom", (int)Math.Round(cdText), tracks, silence, Mmss(free));
+        var trackText = tracks == 1 ? _loc["LcdTracksOne"] : _loc.Format("LcdTracksMany", tracks);
+        var bottom = _loc.Format("LcdBottom", (int)Math.Round(cdText), trackText, silence, Mmss(free));
         if (estimate > TimeSpan.Zero)
             bottom += " · " + _loc.Format("LcdEstimate", Mmss((long)(estimate.TotalSeconds * SectorsPerSecond)));
         BottomLine = bottom;
@@ -221,7 +222,7 @@ public sealed partial class LcdViewModel : ObservableObject
         var over = used > capacity;
         var s = !hasDisc ? LcdState.NoDisc
             : media!.Kind == MediaKind.CdRw && media.State != MediaState.Blank ? LcdState.EraseRw
-            : media.Kind is not (MediaKind.CdR or MediaKind.CdRw) || media.State != MediaState.Blank ? LcdState.Unusable
+            : !IsUsableBlank(media) ? LcdState.Unusable
             : over ? LcdState.Over
             : cdText > 100 ? LcdState.CdTextOver
             : LcdState.Ready;
@@ -253,9 +254,13 @@ public sealed partial class LcdViewModel : ObservableObject
         }
     }
 
+    /// <summary>True for a blank CD-R or CD-RW (the only media REC accepts).</summary>
+    public static bool IsUsableBlank(MediaInfo? m) =>
+        m is { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Blank };
+
     private string MediumName(MediaInfo m, long capacity)
     {
-        var mini = capacity / (60.0 * SectorsPerSecond) <= Controls.MinuteRuler.MiniCdMaxMinutes;
+        var mini = DiscScale.IsMiniCd(capacity / (60.0 * SectorsPerSecond));
         return m.Kind switch
         {
             MediaKind.CdR => mini ? "MINI CD-R" : "CD-R",

@@ -10,6 +10,8 @@ namespace MusicBurner.App.ViewModels;
 public sealed partial class MainWindowViewModel : ObservableObject
 {
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
+    private int _refreshGeneration;
+    private int _appliedSpeedX;
 
     /// <summary>Creates the view model and reads the current drive and medium.</summary>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
@@ -23,10 +25,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ActionBar = actionBar;
         Project = project;
         MediaInfo = mediaInfo;
-        Drives.DrivesChanged += (_, _) => OnUi(RefreshMedia);
+        _appliedSpeedX = settings.SpeedX;
+        Drives.DrivesChanged += (_, _) => OnUi(() => _ = RefreshMediaAsync());
         ActionBar.PropertyChanged += OnActionBarChanged;
         Localizer.Instance.LanguageChanged += (_, _) => OnPropertyChanged(nameof(DriveStatus));
-        RefreshMedia();
+        RefreshLcd();
+        _ = RefreshMediaAsync();
     }
 
     /// <summary>Current settings (shared instance).</summary>
@@ -61,14 +65,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(DriveStatus))]
     private MediaInfo? media;
 
-    /// <summary>Bottom bar drive status, e.g. <c>F: GU90N · ready</c>.</summary>
+    /// <summary>Bottom bar drive status, e.g. <c>F: GU90N · ready</c> ("ready" only for a usable blank disc).</summary>
     public string DriveStatus
     {
         get
         {
             var loc = Localizer.Instance;
             if (CurrentDrive is null) return loc["DriveStatusNoDrive"];
-            var state = Media is null || Media.Kind == MediaKind.None ? loc["DriveStatusNoDisc"] : loc["DriveStatusReady"];
+            var state = Media is null || Media.Kind == MediaKind.None ? loc["DriveStatusNoDisc"]
+                : LcdViewModel.IsUsableBlank(Media) ? loc["DriveStatusReady"]
+                : loc["DriveStatusNotWritable"];
             return $"{CurrentDrive.DisplayName} · {state}";
         }
     }
@@ -83,37 +89,58 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return options;
     }
 
-    /// <summary>Re-reads settings that affect the window (drive choice, speed default, estimate inputs).</summary>
+    /// <summary>
+    /// Re-reads settings that affect the window: drive choice (re-reads the medium), default speed
+    /// (re-selects the dropdown default, forgetting a manual pick) and estimate inputs.
+    /// </summary>
     public void ApplySettings()
     {
+        var speedChanged = Settings.SpeedX != _appliedSpeedX;
+        _appliedSpeedX = Settings.SpeedX;
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
-            RefreshMedia();
-        else
-            RefreshLcd();
-    }
-
-    /// <summary>Re-selects the drive (settings choice or first) and re-reads the medium.</summary>
-    public void RefreshMedia()
-    {
-        var list = Drives.Drives;
-        CurrentDrive = list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault();
-        Media = null;
-        if (CurrentDrive is not null && MediaInfo is not null)
         {
-            try
-            {
-                using var t = Drives.Open(CurrentDrive);
-                Media = MediaInfo.Query(t);
-            }
-            catch (OpticalException)
-            {
-                Media = null;
-            }
+            _ = RefreshMediaAsync(resetSpeed: speedChanged);
+            return;
         }
 
-        ActionBar.HasDrive = CurrentDrive is not null;
-        ActionBar.SetDriveSpeeds(Media?.WriteSpeedsX ?? []);
+        if (speedChanged) ActionBar.SetDriveSpeeds(Media?.WriteSpeedsX ?? [], resetChoice: true);
         RefreshLcd();
+    }
+
+    /// <summary>
+    /// Re-selects the drive (settings choice or first) and re-reads the medium on a worker thread; the result
+    /// is applied on the calling (UI) context. Only the latest refresh is applied.
+    /// </summary>
+    public async Task RefreshMediaAsync(bool resetSpeed = false)
+    {
+        var generation = ++_refreshGeneration;
+        var list = Drives.Drives;
+        var drive = list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault();
+        var provider = MediaInfo;
+        var media = drive is null || provider is null
+            ? null
+            : await Task.Run(() => Query(drive, provider)).ConfigureAwait(true);
+        if (generation != _refreshGeneration) return;
+
+        CurrentDrive = drive;
+        Media = media;
+        ActionBar.HasDrive = drive is not null;
+        ActionBar.SetDriveSpeeds(media?.WriteSpeedsX ?? [], resetSpeed);
+        RefreshLcd();
+    }
+
+    private MediaInfo? Query(DriveId drive, IMediaInfoProvider provider)
+    {
+        try
+        {
+            using var t = Drives.Open(drive);
+            return provider.Query(t);
+        }
+        catch (Exception)
+        {
+            // Any drive/transport failure means "no usable medium"; the UI must keep running.
+            return null;
+        }
     }
 
     /// <summary>Pushes drive, medium, project and estimate into the LCD and REC availability into the bar.</summary>

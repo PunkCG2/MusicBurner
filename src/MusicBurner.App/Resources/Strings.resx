@@ -36,7 +36,7 @@
   <data name="LcdVerifyErr" xml:space="preserve"><value>VERIFY ERR {0}</value></data>
   <data name="LcdInsertDisc" xml:space="preserve"><value>INSERT DISC {0}/{1}</value></data>
   <data name="LcdCloseTray" xml:space="preserve"><value>CLOSE THE TRAY</value></data>
-  <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} TRACKS · INITIAL PAUSE {2}s · FREE {3}</value></data>
+  <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} · INITIAL PAUSE {2}s · FREE {3}</value></data>
   <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
   <!-- Action bar and bottom bar (spec §6.1, §6.4) -->
   <data name="ActionAdd" xml:space="preserve"><value>+ Add</value></data>
@@ -94,4 +94,8 @@
   <data name="CdTextLangDutch" xml:space="preserve"><value>Dutch</value></data>
   <data name="CdTextLangJapanese" xml:space="preserve"><value>Japanese</value></data>
   <data name="CdTextLangUnknown" xml:space="preserve"><value>Not specified</value></data>
+  <data name="LcdTracksOne" xml:space="preserve"><value>1 TRACK</value></data>
+  <data name="LcdTracksMany" xml:space="preserve"><value>{0} TRACKS</value></data>
+  <data name="DriveStatusNotWritable" xml:space="preserve"><value>disc not writable</value></data>
+  <data name="OptionsSaveError" xml:space="preserve"><value>Settings could not be saved:</value></data>
 </root>
