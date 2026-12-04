@@ -1,0 +1,282 @@
+using System.Globalization;
+using CommunityToolkit.Mvvm.ComponentModel;
+using MusicBurner.App.Localization;
+using MusicBurner.App.Settings;
+using MusicBurner.Optical;
+
+namespace MusicBurner.App.ViewModels;
+
+/// <summary>What the LCD is showing (spec §6.2).</summary>
+public enum LcdState
+{
+    NoDisc,
+    Ready,
+    EraseRw,
+    Unusable,
+    Over,
+    CdTextOver,
+    Rec,
+    Verify,
+    VerifyOk,
+    VerifyErr,
+    InsertDisc,
+    CloseTray,
+}
+
+/// <summary>
+/// LCD panel model (spec §6.2): status line, big <c>used / capacity</c> time, album line or alert,
+/// minute ruler capacity, fill bar and bottom summary. Times are whole <c>m:ss</c> (75 sectors per second).
+/// </summary>
+public sealed partial class LcdViewModel : ObservableObject
+{
+    /// <summary>Sectors per second of audio.</summary>
+    public const int SectorsPerSecond = 75;
+
+    /// <summary>Capacity assumed without a disc: 80:00.</summary>
+    public const long AssumedCapacitySectors = 80 * 60 * SectorsPerSecond;
+
+    private readonly Localizer _loc;
+    private UpdateArgs _last = new(null, 0, 0, 0, 0, TimeSpan.Zero);
+    private Func<string>? _operationText;
+
+    /// <summary>Creates the model; the speed shown starts at the settings default.</summary>
+    public LcdViewModel(AppSettings settings, Localizer? localizer = null)
+    {
+        _loc = localizer ?? Localizer.Instance;
+        _loc.LanguageChanged += (_, _) =>
+        {
+            Refresh();
+            OnPropertyChanged(nameof(StatusLine));
+        };
+        SpeedX = settings.SpeedX;
+        Refresh();
+    }
+
+    /// <summary>Drive name shown first in the status line, e.g. <c>F: GU90N</c>; null = no drive.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine))]
+    private string? driveName;
+
+    /// <summary>Selected write speed (×).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine))]
+    private int speedX;
+
+    /// <summary>Album title.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AlbumLine))]
+    private string? album;
+
+    /// <summary>Album artist.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AlbumLine))]
+    private string? artist;
+
+    /// <summary>Current state.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert), nameof(CanRecord))]
+    private LcdState state;
+
+    /// <summary>Big time, e.g. <c>57:10 / 79:57</c>.</summary>
+    [ObservableProperty]
+    private string timeText = "";
+
+    /// <summary>Used part of <see cref="TimeText"/> (seven-segment digits).</summary>
+    [ObservableProperty]
+    private string usedText = "";
+
+    /// <summary>Capacity part of <see cref="TimeText"/> (seven-segment digits).</summary>
+    [ObservableProperty]
+    private string capacityText = "";
+
+    /// <summary>State message (e.g. <c>OVER +2:14</c>); empty when ready.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasAlert))]
+    private string stateText = "";
+
+    /// <summary>Alert line shown instead of the album line: <see cref="StateText"/> plus a hint.</summary>
+    [ObservableProperty]
+    private string alertLine = "";
+
+    /// <summary>Bar fill in [0, 1].</summary>
+    [ObservableProperty]
+    private double fillFraction;
+
+    /// <summary>Capacity in minutes for the ruler.</summary>
+    [ObservableProperty]
+    private double capacityMinutes = AssumedCapacitySectors / (60.0 * SectorsPerSecond);
+
+    /// <summary>Summary line: CD-Text %, tracks, initial pause, free time, estimate.</summary>
+    [ObservableProperty]
+    private string bottomLine = "";
+
+    /// <summary>Medium label used in the status line.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine))]
+    private string mediumText = "";
+
+    /// <summary>CD-Text on/off label used in the status line.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusLine))]
+    private string cdTextText = "";
+
+    /// <summary>Status line: drive · medium · CD-Text · speed.</summary>
+    public string StatusLine
+    {
+        get
+        {
+            if (DriveName is null) return _loc["LcdNoDrive"];
+            return MediumText.Length == 0 ? DriveName : $"{DriveName} · {MediumText} · {CdTextText} · {SpeedX}x";
+        }
+    }
+
+    /// <summary>Album and artist, upper-case, e.g. <c>NOCHES DE RUTA — LOS FAROS</c>.</summary>
+    public string AlbumLine =>
+        string.Join(" — ", new[] { Album, Artist }.Where(s => !string.IsNullOrWhiteSpace(s)))
+              .ToUpper(CultureInfo.InvariantCulture);
+
+    /// <summary>Over capacity: the bar blinks and the end line shows.</summary>
+    public bool IsOver => State == LcdState.Over;
+
+    /// <summary>Grey meter (no disc).</summary>
+    public bool IsInactive => State == LcdState.NoDisc;
+
+    /// <summary>An alert replaces the album line.</summary>
+    public bool HasAlert => StateText.Length > 0;
+
+    /// <summary>REC may be enabled (only a usable blank disc with everything fitting).</summary>
+    public bool CanRecord => State == LcdState.Ready;
+
+    /// <summary>Recomputes the LCD from the medium and project figures.</summary>
+    public void Update(MediaInfo? media, long usedSectors, double cdTextPercent, int tracks, int initialSilenceS,
+                       TimeSpan estimate)
+    {
+        // An operation in progress (REC, VERIFY, ...) keeps its text until EndOperation.
+        _last = new UpdateArgs(media, Math.Max(0, usedSectors), cdTextPercent, tracks, initialSilenceS, estimate);
+        Refresh();
+    }
+
+    /// <summary>Shows <c>REC nn% · 16x</c> during a burn.</summary>
+    public void ShowRec(double fraction, int speed) =>
+        ShowOperation(LcdState.Rec, () => _loc.Format("LcdRec", Percent(fraction), speed), fraction);
+
+    /// <summary>Shows <c>VERIFY nn%</c>.</summary>
+    public void ShowVerify(double fraction) =>
+        ShowOperation(LcdState.Verify, () => _loc.Format("LcdVerify", Percent(fraction)), fraction);
+
+    /// <summary>Shows <c>VERIFY OK</c> or <c>VERIFY ERR n</c>.</summary>
+    public void ShowVerifyResult(int errors) =>
+        ShowOperation(errors == 0 ? LcdState.VerifyOk : LcdState.VerifyErr,
+                      () => errors == 0 ? _loc["LcdVerifyOk"] : _loc.Format("LcdVerifyErr", errors), 1);
+
+    /// <summary>Shows <c>INSERT DISC n/N</c> between copies.</summary>
+    public void ShowInsertDisc(int n, int total) =>
+        ShowOperation(LcdState.InsertDisc, () => _loc.Format("LcdInsertDisc", n, total), FillFraction);
+
+    /// <summary>Shows <c>CLOSE THE TRAY</c>.</summary>
+    public void ShowCloseTray() => ShowOperation(LcdState.CloseTray, () => _loc["LcdCloseTray"], FillFraction);
+
+    /// <summary>Leaves an operation state and returns to the medium/project view.</summary>
+    public void EndOperation()
+    {
+        _operationText = null;
+        Refresh();
+    }
+
+    private void ShowOperation(LcdState s, Func<string> text, double fraction)
+    {
+        _operationText = text;
+        State = s;
+        StateText = text();
+        AlertLine = StateText;
+        FillFraction = Math.Clamp(fraction, 0, 1);
+    }
+
+    private void Refresh()
+    {
+        var (media, used, cdText, tracks, silence, estimate) = _last;
+        var hasDisc = media is not null && media.Kind != MediaKind.None;
+        var capacity = hasDisc ? Math.Max(0, media!.LastLeadOutLba) : AssumedCapacitySectors;
+        if (capacity == 0) capacity = AssumedCapacitySectors;
+
+        CapacityMinutes = capacity / (60.0 * SectorsPerSecond);
+        UsedText = Mmss(used);
+        CapacityText = Mmss(capacity);
+        TimeText = $"{UsedText} / {CapacityText}";
+        MediumText = !hasDisc ? "" : MediumName(media!, capacity);
+        CdTextText = _loc[media?.CdTextCapable == true ? "LcdCdTextOn" : "LcdCdTextOff"];
+
+        var free = Math.Max(0, capacity - used);
+        var trackText = tracks == 1 ? _loc["LcdTracksOne"] : _loc.Format("LcdTracksMany", tracks);
+        var bottom = _loc.Format("LcdBottom", (int)Math.Round(cdText), trackText, silence, Mmss(free));
+        if (estimate > TimeSpan.Zero)
+            bottom += " · " + _loc.Format("LcdEstimate", Mmss((long)(estimate.TotalSeconds * SectorsPerSecond)));
+        BottomLine = bottom;
+
+        if (_operationText is not null)
+        {
+            StateText = AlertLine = _operationText();
+            return;
+        }
+
+        var over = used > capacity;
+        var s = !hasDisc ? LcdState.NoDisc
+            : media!.Kind == MediaKind.CdRw && media.State != MediaState.Blank ? LcdState.EraseRw
+            : !IsUsableBlank(media) ? LcdState.Unusable
+            : over ? LcdState.Over
+            : cdText > 100 ? LcdState.CdTextOver
+            : LcdState.Ready;
+
+        FillFraction = capacity == 0 ? 0 : Math.Min(1, (double)used / capacity);
+        State = s;
+        switch (s)
+        {
+            case LcdState.Over:
+                StateText = _loc.Format("LcdOver", "+" + Mmss(used - capacity, roundUp: true));
+                AlertLine = $"{StateText} — {_loc["LcdOverHint"]}";
+                break;
+            case LcdState.CdTextOver:
+                StateText = _loc["LcdCdTextOver"];
+                AlertLine = $"{StateText} — {_loc["LcdCdTextOverHint"]}";
+                break;
+            case LcdState.NoDisc:
+                StateText = AlertLine = _loc["LcdNoDisc"];
+                break;
+            case LcdState.EraseRw:
+                StateText = AlertLine = _loc["LcdEraseRw"];
+                break;
+            case LcdState.Unusable:
+                StateText = AlertLine = _loc["LcdUnusable"];
+                break;
+            default:
+                StateText = AlertLine = "";
+                break;
+        }
+    }
+
+    /// <summary>True for a blank CD-R or CD-RW (the only media REC accepts).</summary>
+    public static bool IsUsableBlank(MediaInfo? m) =>
+        m is { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Blank };
+
+    private string MediumName(MediaInfo m, long capacity)
+    {
+        var mini = DiscScale.IsMiniCd(capacity / (60.0 * SectorsPerSecond));
+        return m.Kind switch
+        {
+            MediaKind.CdR => mini ? "MINI CD-R" : "CD-R",
+            MediaKind.CdRw => mini ? "MINI CD-RW" : "CD-RW",
+            _ => _loc["LcdMediumOther"],
+        };
+    }
+
+    private static int Percent(double fraction) => (int)Math.Floor(Math.Clamp(fraction, 0, 1) * 100);
+
+    /// <summary>Formats sectors as <c>m:ss</c>, truncating (or rounding up) partial seconds.</summary>
+    public static string Mmss(long sectors, bool roundUp = false)
+    {
+        var seconds = roundUp ? (sectors + SectorsPerSecond - 1) / SectorsPerSecond : sectors / SectorsPerSecond;
+        return string.Create(CultureInfo.InvariantCulture, $"{seconds / 60}:{seconds % 60:00}");
+    }
+
+    private sealed record UpdateArgs(MediaInfo? Media, long Used, double CdText, int Tracks, int Silence, TimeSpan Estimate);
+}

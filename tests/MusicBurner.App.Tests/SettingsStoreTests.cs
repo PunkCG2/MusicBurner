@@ -1,0 +1,132 @@
+using System.Globalization;
+using MusicBurner.App.Settings;
+using MusicBurner.Core.Model;
+
+namespace MusicBurner.App.Tests;
+
+public sealed class SettingsStoreTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "mb-settings-" + Guid.NewGuid().ToString("N"));
+    private readonly string _exeDir;
+    private readonly string _appData;
+
+    public SettingsStoreTests()
+    {
+        _exeDir = Path.Combine(_root, "exe");
+        _appData = Path.Combine(_root, "appdata", "MusicBurner");
+        Directory.CreateDirectory(_exeDir);
+    }
+
+    public void Dispose()
+    {
+        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories))
+            File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public void Load_NoFile_ReturnsDefaults()
+    {
+        var previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("es-AR");
+            var s = new SettingsStore(_exeDir, _appData).Load();
+
+            s.Theme.Should().Be(AppTheme.Dark);
+            s.LcdColor.Should().Be("#FF3B2F");
+            s.AccentColor.Should().Be("#D4281C");
+            s.UiLanguage.Should().Be("es");
+            s.SpeedX.Should().Be(16);
+            s.PauseSectors.Should().Be(0);
+            s.InitialSilenceSectors.Should().Be(225);
+            s.ReplayGain.Should().Be(ReplayGainMode.Off);
+            s.TestWrite.Should().BeFalse();
+            s.Copies.Should().Be(1);
+            s.Verify.Should().BeTrue();
+            s.CdTextLanguage.Should().Be(0x0A);
+            s.AsciiOnly.Should().BeFalse();
+
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("de-DE");
+            new SettingsStore(_exeDir, _appData).Load().UiLanguage.Should().Be("en");
+        }
+        finally
+        {
+            CultureInfo.CurrentUICulture = previous;
+        }
+    }
+
+    [Fact]
+    public void Save_ExeDirReadOnly_FallsBackToAppData()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        File.WriteAllText(store.PortablePath, "{}");
+        File.SetAttributes(store.PortablePath, FileAttributes.ReadOnly);
+
+        var settings = store.Load();
+        settings.Theme = AppTheme.Light;
+        store.Save(settings);
+
+        store.UsingFallback.Should().BeTrue();
+        File.Exists(store.FallbackPath).Should().BeTrue();
+        File.ReadAllText(store.PortablePath).Should().Be("{}");
+        new SettingsStore(_exeDir, _appData).Load().Theme.Should().Be(AppTheme.Light);
+    }
+
+    [Fact]
+    public void Save_ExeDirWritable_WritesPortableFile_RoundTrips()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        var settings = store.Load();
+        settings.LcdColor = "#4DFF88";
+        settings.Copies = 3;
+        store.Save(settings);
+
+        store.UsingFallback.Should().BeFalse();
+        File.Exists(store.PortablePath).Should().BeTrue();
+        Directory.Exists(_appData).Should().BeFalse();
+        var loaded = new SettingsStore(_exeDir, _appData).Load();
+        loaded.LcdColor.Should().Be("#4DFF88");
+        loaded.Copies.Should().Be(3);
+    }
+
+    [Fact]
+    public void Load_CorruptValues_AreSanitized()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        File.WriteAllText(store.PortablePath,
+            """{ "LcdColor": "red", "UiLanguage": "es-MX", "Copies": 0, "Theme": 7, "ReplayGain": 42 }""");
+
+        var s = store.Load();
+
+        s.LcdColor.Should().Be("#FF3B2F");
+        s.UiLanguage.Should().Be("es");
+        s.Copies.Should().Be(1);
+        s.Theme.Should().Be(AppTheme.Dark);
+        s.ReplayGain.Should().Be(ReplayGainMode.Off);
+    }
+
+    [Fact]
+    public void Save_NothingWritable_ReturnsFalse_DoesNotThrow()
+    {
+        var blocker = Path.Combine(_root, "blocker");
+        File.WriteAllText(blocker, "file, not a folder");
+        var store = new SettingsStore(Path.Combine(_root, "missing-exe-dir"), Path.Combine(blocker, "MusicBurner"));
+        var settings = store.Load();
+
+        var ok = store.Save(settings);
+
+        ok.Should().BeFalse();
+        store.LastSaveError.Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
+    public void Save_LeavesNoTempFile()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        store.Save(store.Load()).Should().BeTrue();
+        store.Save(store.Load()).Should().BeTrue();
+
+        Directory.GetFiles(_exeDir).Select(Path.GetFileName).Should().Equal(SettingsStore.FileName);
+    }
+}

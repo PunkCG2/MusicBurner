@@ -1,8 +1,17 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="MusicBurner.App.App"
-             RequestedThemeVariant="Default">
+             RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceInclude x:Key="Dark" Source="avares://MusicBurner.App/Themes/HifiDark.axaml" />
+        <ResourceInclude x:Key="Light" Source="avares://MusicBurner.App/Themes/HifiLight.axaml" />
+      </ResourceDictionary.ThemeDictionaries>
+    </ResourceDictionary>
+  </Application.Resources>
   <Application.Styles>
     <FluentTheme />
+    <StyleInclude Source="avares://MusicBurner.App/Themes/Shared.axaml" />
   </Application.Styles>
 </Application>

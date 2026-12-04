@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Textos de la UI en español. Cada clave debe existir también en Strings.resx. -->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>MusicBurner</value></data>
+  <data name="LanguageName_es" xml:space="preserve"><value>Español</value></data>
+  <data name="LanguageName_en" xml:space="preserve"><value>English</value></data>
+  <data name="ThemeDark" xml:space="preserve"><value>☾ Oscuro</value></data>
+  <data name="ThemeLight" xml:space="preserve"><value>☀ Claro</value></data>
+  <!-- LCD (spec §6.2) -->
+  <data name="LcdNoDrive" xml:space="preserve"><value>SIN GRABADORA</value></data>
+  <data name="LcdNoDisc" xml:space="preserve"><value>NO DISC</value></data>
+  <data name="LcdEraseRw" xml:space="preserve"><value>CD-RW · BORRAR?</value></data>
+  <data name="LcdUnusable" xml:space="preserve"><value>DISCO NO UTILIZABLE</value></data>
+  <data name="LcdMediumOther" xml:space="preserve"><value>MEDIO DESCONOCIDO</value></data>
+  <data name="LcdCdTextOn" xml:space="preserve"><value>CD-TEXT ON</value></data>
+  <data name="LcdCdTextOff" xml:space="preserve"><value>CD-TEXT OFF</value></data>
+  <data name="LcdOver" xml:space="preserve"><value>OVER {0}</value></data>
+  <data name="LcdOverHint" xml:space="preserve"><value>QUITA PISTAS</value></data>
+  <data name="LcdCdTextOver" xml:space="preserve"><value>CD-TEXT OVER</value></data>
+  <data name="LcdCdTextOverHint" xml:space="preserve"><value>ACORTA LOS TEXTOS</value></data>
+  <data name="LcdRec" xml:space="preserve"><value>REC {0}% · {1}x</value></data>
+  <data name="LcdVerify" xml:space="preserve"><value>VERIFY {0}%</value></data>
+  <data name="LcdVerifyOk" xml:space="preserve"><value>VERIFY OK</value></data>
+  <data name="LcdVerifyErr" xml:space="preserve"><value>VERIFY ERR {0}</value></data>
+  <data name="LcdInsertDisc" xml:space="preserve"><value>INSERTA DISCO {0}/{1}</value></data>
+  <data name="LcdCloseTray" xml:space="preserve"><value>CIERRA LA BANDEJA</value></data>
+  <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} · PAUSA INICIAL {2}s · LIBRE {3}</value></data>
+  <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
+  <!-- Barra de acciones y barra inferior (spec §6.1, §6.4) -->
+  <data name="ActionAdd" xml:space="preserve"><value>+ Agregar</value></data>
+  <data name="ActionEject" xml:space="preserve"><value>⏏</value></data>
+  <data name="ActionEjectTip" xml:space="preserve"><value>Expulsar</value></data>
+  <data name="ActionExtra" xml:space="preserve"><value>Extra</value></data>
+  <data name="ActionRec" xml:space="preserve"><value>● REC</value></data>
+  <data name="ActionSpeedTip" xml:space="preserve"><value>Velocidad de grabación</value></data>
+  <data name="SpeedSafest" xml:space="preserve"><value>más seguro</value></data>
+  <data name="SpeedRecommended" xml:space="preserve"><value>recomendado</value></data>
+  <data name="SpeedMax" xml:space="preserve"><value>máximo</value></data>
+  <data name="FooterOptions" xml:space="preserve"><value>⚙ Opciones</value></data>
+  <data name="FooterDriveTip" xml:space="preserve"><value>Elige la grabadora en Opciones</value></data>
+  <data name="DriveStatusNoDrive" xml:space="preserve"><value>sin grabadora</value></data>
+  <data name="DriveStatusNoDisc" xml:space="preserve"><value>sin disco</value></data>
+  <data name="DriveStatusReady" xml:space="preserve"><value>lista</value></data>
+  <!-- Opciones (spec §6.6) -->
+  <data name="OptionsTitle" xml:space="preserve"><value>Opciones</value></data>
+  <data name="OptionsClose" xml:space="preserve"><value>Cerrar</value></data>
+  <data name="OptionsAppearance" xml:space="preserve"><value>Apariencia</value></data>
+  <data name="OptionsTheme" xml:space="preserve"><value>Tema</value></data>
+  <data name="OptionsLcdColor" xml:space="preserve"><value>Color del LCD</value></data>
+  <data name="OptionsAccentColor" xml:space="preserve"><value>Color de acento</value></data>
+  <data name="OptionsCustomColor" xml:space="preserve"><value>Personalizado #RRGGBB</value></data>
+  <data name="OptionsResetColors" xml:space="preserve"><value>Restablecer colores por defecto</value></data>
+  <data name="OptionsLanguage" xml:space="preserve"><value>Idioma de la interfaz</value></data>
+  <data name="OptionsDrive" xml:space="preserve"><value>Grabadora</value></data>
+  <data name="OptionsDriveSelect" xml:space="preserve"><value>Unidad</value></data>
+  <data name="OptionsBurn" xml:space="preserve"><value>Quemado (valores por defecto)</value></data>
+  <data name="OptionsSpeed" xml:space="preserve"><value>Velocidad</value></data>
+  <data name="OptionsPause" xml:space="preserve"><value>Pausa entre pistas</value></data>
+  <data name="OptionsInitialSilence" xml:space="preserve"><value>Silencio inicial</value></data>
+  <data name="OptionsReplayGain" xml:space="preserve"><value>ReplayGain</value></data>
+  <data name="ReplayGainOff" xml:space="preserve"><value>Desactivado</value></data>
+  <data name="ReplayGainAlbum" xml:space="preserve"><value>Álbum</value></data>
+  <data name="ReplayGainTrack" xml:space="preserve"><value>Pista</value></data>
+  <data name="OptionsCopies" xml:space="preserve"><value>Copias</value></data>
+  <data name="OptionsTestWrite" xml:space="preserve"><value>Simulación (test write, el disco queda en blanco)</value></data>
+  <data name="OptionsVerify" xml:space="preserve"><value>Verificar después de quemar</value></data>
+  <data name="OptionsCdText" xml:space="preserve"><value>CD-Text</value></data>
+  <data name="OptionsCdTextLanguage" xml:space="preserve"><value>Idioma del bloque</value></data>
+  <data name="OptionsCharset" xml:space="preserve"><value>Juego de caracteres</value></data>
+  <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
+  <data name="OptionsCharsetAscii" xml:space="preserve"><value>Solo ASCII</value></data>
+  <data name="OptionsMetadata" xml:space="preserve"><value>Metadatos</value></data>
+  <data name="OptionsExtraDefault" xml:space="preserve"><value>Mostrar las columnas Extra por defecto</value></data>
+  <data name="OptionsFallbackNotice" xml:space="preserve"><value>No se puede escribir en la carpeta del programa; la configuración se guarda aquí:</value></data>
+  <data name="CdTextLangSpanish" xml:space="preserve"><value>Español</value></data>
+  <data name="CdTextLangEnglish" xml:space="preserve"><value>Inglés</value></data>
+  <data name="CdTextLangPortuguese" xml:space="preserve"><value>Portugués</value></data>
+  <data name="CdTextLangFrench" xml:space="preserve"><value>Francés</value></data>
+  <data name="CdTextLangGerman" xml:space="preserve"><value>Alemán</value></data>
+  <data name="CdTextLangItalian" xml:space="preserve"><value>Italiano</value></data>
+  <data name="CdTextLangCatalan" xml:space="preserve"><value>Catalán</value></data>
+  <data name="CdTextLangDutch" xml:space="preserve"><value>Neerlandés</value></data>
+  <data name="CdTextLangJapanese" xml:space="preserve"><value>Japonés</value></data>
+  <data name="CdTextLangUnknown" xml:space="preserve"><value>Sin especificar</value></data>
+  <data name="LcdTracksOne" xml:space="preserve"><value>1 PISTA</value></data>
+  <data name="LcdTracksMany" xml:space="preserve"><value>{0} PISTAS</value></data>
+  <data name="DriveStatusNotWritable" xml:space="preserve"><value>disco no grabable</value></data>
+  <data name="OptionsSaveError" xml:space="preserve"><value>No se pudo guardar la configuración:</value></data>
+</root>

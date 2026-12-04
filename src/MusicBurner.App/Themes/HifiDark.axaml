@@ -1,0 +1,50 @@
+<!-- Hi-fi retro, dark (default). Palette from hifi-v3.html / hifi-themes-v2.html (.dk). -->
+<ResourceDictionary xmlns="https://github.com/avaloniaui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+  <LinearGradientBrush x:Key="WindowBackgroundBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#2B2D31" Offset="0" />
+    <GradientStop Color="#1C1D20" Offset="1" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="WindowForegroundBrush" Color="#D6D6D6" />
+  <SolidColorBrush x:Key="LabelBrush" Color="#8A8D93" />
+  <SolidColorBrush x:Key="MutedBrush" Color="#55585E" />
+
+  <SolidColorBrush x:Key="PanelBrush" Color="#202226" />
+  <SolidColorBrush x:Key="PanelBorderBrush" Color="#0A0A0B" />
+  <SolidColorBrush x:Key="TableHeaderBrush" Color="#17181A" />
+  <SolidColorBrush x:Key="TableHeaderForegroundBrush" Color="#8A8D93" />
+  <SolidColorBrush x:Key="TableHeaderBorderBrush" Color="#000000" />
+  <SolidColorBrush x:Key="RowDividerBrush" Color="#2A2C30" />
+  <SolidColorBrush x:Key="InheritedForegroundBrush" Color="#6E7177" />
+  <SolidColorBrush x:Key="SelectionBrush" Color="#4A1714" />
+  <SolidColorBrush x:Key="SelectionForegroundBrush" Color="#FFFFFF" />
+
+  <LinearGradientBrush x:Key="ButtonFaceBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#3A3C41" Offset="0" />
+    <GradientStop Color="#26282C" Offset="1" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="ButtonFaceHoverBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#45474D" Offset="0" />
+    <GradientStop Color="#2E3034" Offset="1" />
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="ButtonFacePressedBrush" StartPoint="0%,0%" EndPoint="0%,100%">
+    <GradientStop Color="#222327" Offset="0" />
+    <GradientStop Color="#2F3135" Offset="1" />
+  </LinearGradientBrush>
+  <SolidColorBrush x:Key="ButtonBorderBrush" Color="#111111" />
+  <SolidColorBrush x:Key="ButtonForegroundBrush" Color="#DDDDDD" />
+  <SolidColorBrush x:Key="ButtonHighlightBrush" Color="#1AFFFFFF" />
+
+  <SolidColorBrush x:Key="FooterBrush" Color="#141517" />
+  <SolidColorBrush x:Key="FooterBorderBrush" Color="#000000" />
+
+  <SolidColorBrush x:Key="PopupBrush" Color="#1B1C1F" />
+  <SolidColorBrush x:Key="PopupBorderBrush" Color="#000000" />
+  <SolidColorBrush x:Key="PopupForegroundBrush" Color="#BBBBBB" />
+
+  <SolidColorBrush x:Key="DialogBrush" Color="#1F2023" />
+  <SolidColorBrush x:Key="DialogForegroundBrush" Color="#DDDDDD" />
+  <SolidColorBrush x:Key="SwatchRingBrush" Color="#FFFFFF" />
+  <SolidColorBrush x:Key="SwatchOutlineBrush" Color="#55000000" />
+  <SolidColorBrush x:Key="NoticeBrush" Color="#FFB3AD" />
+</ResourceDictionary>

@@ -1,0 +1,224 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:MusicBurner.App.Localization"
+        xmlns:vm="using:MusicBurner.App.ViewModels"
+        xmlns:v="using:MusicBurner.App.Views"
+        xmlns:o="using:MusicBurner.Optical"
+        x:Class="MusicBurner.App.Views.OptionsWindow"
+        x:DataType="vm:OptionsViewModel"
+        Title="{loc:Loc OptionsTitle}"
+        Width="560" Height="640" MinWidth="480" MinHeight="360"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{DynamicResource DialogBrush}"
+        Foreground="{DynamicResource DialogForegroundBrush}">
+  <!-- Spec §6.6. The theme selector lives only here (never next to REC). Changes apply and save immediately. -->
+  <Window.Styles>
+    <Style Selector="TextBlock.section">
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="Margin" Value="0,14,0,6" />
+    </Style>
+    <Style Selector="Grid.row">
+      <Setter Property="Margin" Value="0,3" />
+      <Setter Property="MinHeight" Value="30" />
+    </Style>
+    <Style Selector="Grid.row > TextBlock">
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+    </Style>
+    <Style Selector="Border.swatch">
+      <Setter Property="Width" Value="20" />
+      <Setter Property="Height" Value="20" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+    </Style>
+    <Style Selector="Border.swatch.on">
+      <Setter Property="BorderBrush" Value="{DynamicResource SwatchRingBrush}" />
+    </Style>
+    <Style Selector="Button.swatch">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.swatch:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ComboBox">
+      <Setter Property="MinWidth" Value="160" />
+    </Style>
+  </Window.Styles>
+
+  <Grid RowDefinitions="*,Auto">
+    <ScrollViewer Grid.Row="0" Padding="18,4,18,12">
+      <StackPanel>
+        <!-- Appearance -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsAppearance}" />
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsTheme}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="theme" Content="{loc:Loc ThemeDark}" IsChecked="{Binding IsDarkTheme}" />
+            <RadioButton GroupName="theme" Content="{loc:Loc ThemeLight}" IsChecked="{Binding IsLightTheme}" />
+          </StackPanel>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,Auto,*">
+          <TextBlock Text="{loc:Loc OptionsLcdColor}" />
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding LcdSwatches}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ColorSwatch">
+                <Button Classes="swatch" CommandParameter="{Binding Hex}" ToolTip.Tip="{Binding Hex}"
+                        Command="{Binding $parent[ItemsControl].((vm:OptionsViewModel)DataContext).PickLcdColorCommand}">
+                  <Border Classes="swatch" Classes.on="{Binding IsSelected}">
+                    <Border CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource SwatchOutlineBrush}"
+                            Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBox Grid.Column="2" Margin="6,0,0,0" Width="96" HorizontalAlignment="Left"
+                   Watermark="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
+                   Text="{Binding LcdColor}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,Auto,*">
+          <TextBlock Text="{loc:Loc OptionsAccentColor}" />
+          <ItemsControl Grid.Column="1" ItemsSource="{Binding AccentSwatches}" VerticalAlignment="Center">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate><StackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:ColorSwatch">
+                <Button Classes="swatch" CommandParameter="{Binding Hex}" ToolTip.Tip="{Binding Hex}"
+                        Command="{Binding $parent[ItemsControl].((vm:OptionsViewModel)DataContext).PickAccentColorCommand}">
+                  <Border Classes="swatch" Classes.on="{Binding IsSelected}">
+                    <Border CornerRadius="2" BorderThickness="1" BorderBrush="{DynamicResource SwatchOutlineBrush}"
+                            Background="{Binding Hex, Converter={x:Static v:HexToBrushConverter.Instance}}" />
+                  </Border>
+                </Button>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <TextBox Grid.Column="2" Margin="6,0,0,0" Width="96" HorizontalAlignment="Left"
+                   Watermark="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
+                   Text="{Binding AccentColor}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <Button Grid.Column="1" Classes="hifi" HorizontalAlignment="Left"
+                  Content="{loc:Loc OptionsResetColors}" Command="{Binding ResetColorsCommand}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsLanguage}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Languages}" SelectedItem="{Binding SelectedLanguage}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+
+        <!-- Recorder (only with several drives, spec §9.1) -->
+        <StackPanel IsVisible="{Binding ShowDriveSelector}">
+          <TextBlock Classes="section" Text="{loc:Loc OptionsDrive}" />
+          <Grid Classes="row" ColumnDefinitions="170,*">
+            <TextBlock Text="{loc:Loc OptionsDriveSelect}" />
+            <ComboBox Grid.Column="1" ItemsSource="{Binding Drives}" SelectedItem="{Binding SelectedDrive}">
+              <ComboBox.ItemTemplate>
+                <DataTemplate x:DataType="o:DriveId"><TextBlock Text="{Binding DisplayName}" /></DataTemplate>
+              </ComboBox.ItemTemplate>
+            </ComboBox>
+          </Grid>
+        </StackPanel>
+
+        <!-- Burning defaults -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsBurn}" />
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsSpeed}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding SpeedChoices}" SelectedItem="{Binding SpeedX}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0}x}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsPause}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding SecondsChoices}" SelectedItem="{Binding PauseSeconds}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0} s}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsInitialSilence}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding SecondsChoices}" SelectedItem="{Binding InitialSilenceSeconds}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0} s}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsReplayGain}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding ReplayGainModes}" SelectedItem="{Binding SelectedReplayGain}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsCopies}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding CopiesChoices}" SelectedItem="{Binding Copies}" MaxDropDownHeight="300" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsTestWrite}" IsChecked="{Binding TestWrite}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsVerify}" IsChecked="{Binding Verify}" />
+        </Grid>
+
+        <!-- CD-Text -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsCdText}" />
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsCdTextLanguage}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding CdTextLanguageChoices}" SelectedItem="{Binding SelectedCdTextLanguage}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsCharset}" />
+          <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="12">
+            <RadioButton GroupName="charset" Content="{loc:Loc OptionsCharsetLatin1}" IsChecked="{Binding IsLatin1}" />
+            <RadioButton GroupName="charset" Content="{loc:Loc OptionsCharsetAscii}" IsChecked="{Binding AsciiOnly}" />
+          </StackPanel>
+        </Grid>
+
+        <!-- Metadata -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsMetadata}" />
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsExtraDefault}" IsChecked="{Binding ExtraDefault}" />
+        </Grid>
+
+        <!-- Save failure (neither the program folder nor ApplicationData is writable) -->
+        <StackPanel IsVisible="{Binding HasSaveError}" Margin="0,14,0,0">
+          <TextBlock Foreground="{DynamicResource NoticeBrush}" TextWrapping="Wrap" Text="{loc:Loc OptionsSaveError}" />
+          <SelectableTextBlock Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" Text="{Binding SaveError}" />
+        </StackPanel>
+
+        <!-- Portable settings fallback notice (spec §3) -->
+        <StackPanel IsVisible="{Binding UsingFallback}" Margin="0,14,0,0">
+          <TextBlock Foreground="{DynamicResource NoticeBrush}" TextWrapping="Wrap" Text="{loc:Loc OptionsFallbackNotice}" />
+          <SelectableTextBlock Foreground="{DynamicResource LabelBrush}" TextWrapping="Wrap" Text="{Binding SettingsPath}" />
+        </StackPanel>
+      </StackPanel>
+    </ScrollViewer>
+
+    <Border Grid.Row="1" Classes="footer" Padding="18,8">
+      <Button Classes="hifi" HorizontalAlignment="Right" IsDefault="True" IsCancel="True"
+              Content="{loc:Loc OptionsClose}" Click="OnClose" />
+    </Border>
+  </Grid>
+</Window>
