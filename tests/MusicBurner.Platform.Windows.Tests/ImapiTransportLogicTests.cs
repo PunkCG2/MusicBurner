@@ -68,6 +68,24 @@ public class ImapiTransportLogicTests
     }
 
     [Fact]
+    public void Interpret_RecoveredErrorOnDataOut_KeepsSentBytes()
+    {
+        const int hasSense = 0x00AA0200;
+        var sent = ImapiTransport.SentBytes(hasSense, 65536);
+
+        var r = ImapiTransport.Interpret(hasSense, FixedSense(0x01, 0x0C, 0x00), sent, 0x2A);
+
+        r.Should().Be(new MmcResult(true, new MmcSense(0x01, 0x0C, 0x00), 65536));
+    }
+
+    [Fact]
+    public void SentBytes_FailureHResult_IsZero()
+    {
+        ImapiTransport.SentBytes(unchecked((int)0xC0AA0202), 65536).Should().Be(0);
+        ImapiTransport.SentBytes(0, 2352).Should().Be(2352);
+    }
+
+    [Fact]
     public void Interpret_CheckCondition_ReportsZeroBytes()
     {
         var r = ImapiTransport.Interpret(0x00AA0200, FixedSense(0x03, 0x11, 0x00), 4704, 0xBE);

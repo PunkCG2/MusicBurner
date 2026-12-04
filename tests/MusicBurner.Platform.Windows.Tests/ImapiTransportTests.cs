@@ -82,39 +82,49 @@ public class ImapiTransportTests
     }
 
     [SkippableFact]
-    public async Task ReadCd_OverMaxTransfer_ReturnsErrorNotHang()
+    public async Task ReadCd_OverMaxTransfer_ThrowsArgumentExceptionWithoutHang()
     {
-        // No 'using': if the call hangs, Dispose would queue behind the stuck job and hang the test run too.
+        // Disposed in 'finally' unless the call hung: Dispose would then queue behind the stuck job and hang the run.
         var transport = HwDrive.OpenOrSkip();
-        var sectors = (transport.MaxTransferBytes / 2352) + 1;
-        var data = new byte[sectors * 2352];
-        data.Length.Should().BeGreaterThan(transport.MaxTransferBytes);
-
-        var lba = FindFirstAudioTrackLba(transport) ?? 0;
-        var call = Task.Run<(MmcResult? Result, Exception? Error)>(() =>
+        var hung = false;
+        try
         {
-            try
-            {
-                return (transport.Execute(ReadCdCdb(lba, sectors), data, ReadOnlySpan<byte>.Empty, TimeSpan.FromSeconds(30)), null);
-            }
-            catch (Exception ex) when (ex is ArgumentException or OpticalException)
-            {
-                return (null, ex);
-            }
-        });
+            var sectors = (transport.MaxTransferBytes / 2352) + 1;
+            var data = new byte[sectors * 2352];
+            data.Length.Should().BeGreaterThan(transport.MaxTransferBytes);
 
-        var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(60)));
-        if (finished != call)
-        {
-            // Leak the transport on purpose (its worker is a background thread).
-            Assert.Fail("An oversize transfer must fail, not hang.");
+            var lba = FindFirstAudioTrackLba(transport) ?? 0;
+            var call = Task.Run<Exception?>(() =>
+            {
+                try
+                {
+                    transport.Execute(ReadCdCdb(lba, sectors), data, ReadOnlySpan<byte>.Empty, TimeSpan.FromSeconds(30));
+                    return null;
+                }
+                catch (Exception ex) when (ex is ArgumentException or OpticalException)
+                {
+                    return ex;
+                }
+            });
+
+            var finished = await Task.WhenAny(call, Task.Delay(TimeSpan.FromSeconds(60)));
+            if (finished != call)
+            {
+                // Leak the transport on purpose (its worker is a background thread).
+                hung = true;
+                Assert.Fail("An oversize transfer must fail, not hang.");
+            }
+
+            var error = await call;
+            error.Should().BeOfType<ArgumentException>("the transport rejects transfers above MaxTransferBytes up front");
         }
-
-        var (result, error) = await call;
-        transport.Dispose();
-        (error is not null || result is { Ok: false }).Should().BeTrue(
-            $"an oversize transfer must be reported as an error (got Ok={result?.Ok}, {result?.BytesTransferred} bytes)");
-        error.Should().BeOfType<ArgumentException>("the transport rejects transfers above MaxTransferBytes up front");
+        finally
+        {
+            if (!hung)
+            {
+                transport.Dispose();
+            }
+        }
     }
 
     [SkippableFact]

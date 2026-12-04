@@ -51,9 +51,9 @@ public sealed class ImapiTransport : IMmcTransport
         }
         catch (InvalidCastException ex)
         {
-            // MsftDiscRecorder2 did not expose IDiscRecorder2/IDiscRecorder2Ex (QueryInterface failed).
+            // QueryInterface for IDiscRecorder2 or IDiscRecorder2Ex failed.
             DisposeCore();
-            throw new OpticalException(Format($"Recorder {uniqueId} does not support IDiscRecorder2Ex", ex.HResult));
+            throw new OpticalException(Format($"Recorder {uniqueId} does not expose IDiscRecorder2/IDiscRecorder2Ex", ex.HResult));
         }
         catch
         {
@@ -163,7 +163,7 @@ public sealed class ImapiTransport : IMmcTransport
                     if (outLength > 0)
                     {
                         var h = ex.SendCommandSendDataToDevice(cdbPtr, cdbLength, (IntPtr)pSense, timeoutSeconds, outPtr, outLength);
-                        return (h, h == 0 ? (int)outLength : 0);
+                        return (h, SentBytes(h, (int)outLength));
                     }
 
                     if (inLength > 0)
@@ -206,24 +206,30 @@ public sealed class ImapiTransport : IMmcTransport
         DisposeCore();
     }
 
+    /// <summary>
+    /// Bytes sent by a dataOut command: the full buffer for any non-failure HRESULT (S_OK, or a sense-carrying
+    /// success code such as a RECOVERED ERROR), 0 on failure. <see cref="Interpret"/> zeroes it when the result is not Ok.
+    /// </summary>
+    internal static int SentBytes(int hr, int outLength) => hr >= 0 ? outLength : 0;
+
     /// <summary>Argument checks for <see cref="Execute"/>; data phases above <paramref name="maxTransfer"/> are rejected up front.</summary>
     internal static void ValidateExecuteArgs(int cdbLength, int inLength, int outLength, int maxTransfer)
     {
         if (cdbLength is < 6 or > 16)
         {
-            throw new ArgumentException("CDB must be 6 to 16 bytes long.", "cdb");
+            throw new ArgumentException("CDB must be 6 to 16 bytes long.", nameof(cdbLength));
         }
 
         if (inLength > 0 && outLength > 0)
         {
-            throw new ArgumentException("At most one of dataIn/dataOut may be non-empty.", "dataOut");
+            throw new ArgumentException("At most one of dataIn/dataOut may be non-empty.", nameof(outLength));
         }
 
         if (inLength > maxTransfer || outLength > maxTransfer)
         {
             throw new ArgumentException(
                 string.Create(CultureInfo.InvariantCulture, $"Transfer of {Math.Max(inLength, outLength)} bytes exceeds MaxTransferBytes ({maxTransfer})."),
-                inLength > maxTransfer ? "dataIn" : "dataOut");
+                inLength > maxTransfer ? nameof(inLength) : nameof(outLength));
         }
     }
 
