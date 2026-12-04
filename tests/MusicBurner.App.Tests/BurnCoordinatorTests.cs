@@ -1,0 +1,788 @@
+using System.Globalization;
+using MusicBurner.App.Fakes;
+using MusicBurner.App.Localization;
+using MusicBurner.App.Services;
+using MusicBurner.App.Settings;
+using MusicBurner.App.ViewModels;
+using MusicBurner.Core.Audio;
+using MusicBurner.Core.CdText;
+using MusicBurner.Core.Layout;
+using MusicBurner.Core.Model;
+using MusicBurner.Optical;
+using MusicBurner.Optical.Burn;
+using MusicBurner.Optical.Verify;
+
+namespace MusicBurner.App.Tests;
+
+/// <summary>REC orchestration with every drive, image and UI seam simulated (Task 17).</summary>
+public sealed class BurnCoordinatorTests : IDisposable
+{
+    private static readonly DriveId Drive = new("demo-f", "F: GU90N");
+    private readonly string _previousLanguage = Localizer.Instance.Language;
+    private readonly AppSettings _settings = new(CultureInfo.InvariantCulture) { Verify = false };
+    private readonly MutableMedia _media = new();
+    private readonly TestWatcher _watcher = new();
+    private readonly RecordingBurner _burner = new();
+    private readonly HookEraser _eraser = new();
+    private readonly RecordingVerifier _verifier = new();
+    private readonly FakeImageFactory _images = new();
+    private readonly FakeDiscHandling _handling = new();
+    private readonly SessionDriveFlags _flags = new();
+    private readonly RecordingPrompts _prompts = new();
+    private readonly ListProgress _ui = new();
+
+    public BurnCoordinatorTests() => Localizer.Instance.Language = "en";
+
+    public void Dispose() => Localizer.Instance.Language = _previousLanguage;
+
+    private Func<TimeSpan, CancellationToken, Task> _delay = (_, _) => Task.CompletedTask;
+
+    private BurnCoordinator Create(DriveMonitor? monitor = null) =>
+        new(new DriveMediaSource(_watcher, _media), _burner, _eraser, _verifier, _images, _handling, _flags, monitor)
+        {
+            FileExists = _ => true,
+            Delay = (t, ct) => _delay(t, ct),
+        };
+
+    /// <summary>A project of <paramref name="tracks"/> tracks of <paramref name="seconds"/> seconds each.</summary>
+    private static BurnProject Project(int tracks = 3, double seconds = 240, string? titlePrefix = null)
+    {
+        var p = new BurnProject { InitialSilenceSectors = 225 };
+        p.Disc.Values[CdTextField.Title] = "Noches de ruta";
+        p.Disc.Values[CdTextField.Performer] = "Los Faros";
+        for (var i = 0; i < tracks; i++)
+        {
+            var t = new TrackItem { SourcePath = $@"C:\music\{i + 1:00}.flac", SourceFrames = (long)(seconds * 44100) };
+            t.Own[CdTextField.Title] = (titlePrefix ?? "Track ") + (i + 1).ToString(CultureInfo.InvariantCulture);
+            p.Tracks.Add(t);
+        }
+
+        return p;
+    }
+
+    private Task<BurnOutcome> RunAsync(BurnProject p, BurnCoordinator? c = null, CancellationToken ct = default) =>
+        (c ?? Create()).RunAsync(p, _settings, _ui, ct, _prompts);
+
+    // ---------------------------------------------------------------- brief tests
+
+    [Fact]
+    public async Task Rec_RevalidatesMediaAtPress()
+    {
+        // The window saw an 80-min blank CD-R; a Mini CD (21 min) is in the drive when REC is pressed.
+        _media.Current = FakeMediaInfo.BlankCdR80 with { LastLeadOutLba = 21 * 60 * 75 };
+
+        var outcome = await RunAsync(Project(tracks: 15, seconds: 240));
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("OverCapacity");
+        _burner.Calls.Should().Be(0);
+        _images.Built.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Rec_RevalidatesMediaAtPress_FromStaleWindow()
+    {
+        SynchronizationContext.SetSynchronizationContext(null);
+        var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
+        var tracks = new TrackListViewModel(Project(tracks: 15, seconds: 240), _settings);
+        var vm = new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
+            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create());
+        await vm.RefreshMediaAsync();
+        vm.ActionBar.CanRecord.Should().BeTrue("the window still shows the 80-min disc");
+
+        _media.Current = FakeMediaInfo.BlankCdR80 with { LastLeadOutLba = 21 * 60 * 75 };
+        var outcome = await vm.RecAsync(_prompts);
+
+        outcome!.Code.Should().Be("OverCapacity");
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_InsufficientTempSpace_BlocksBeforeWriting()
+    {
+        var p = Project();
+        _images.Available = _images.RequiredBytes(DiscLayoutBuilder.Build(p)) - 1;
+
+        var outcome = await RunAsync(p);
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("InsufficientTempSpace");
+        _images.Built.Should().BeEmpty("nothing is built");
+        _burner.Calls.Should().Be(0, "nothing is written");
+        BurnMessages.Describe(outcome).Should().Contain("temporary folder");
+    }
+
+    [Fact]
+    public async Task Burn_Failure_DeletesTempImage()
+    {
+        _burner.Throw = new BurnException("TransportError", "device removed");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("TransportError");
+        outcome.Detail.Should().Be("device removed");
+        _images.Built.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Burn_Cancel_DeletesTempImage()
+    {
+        using var cts = new CancellationTokenSource();
+        _burner.OnBurn = () =>
+        {
+            cts.Cancel();
+            cts.Token.ThrowIfCancellationRequested();
+        };
+
+        var outcome = await RunAsync(Project(), ct: cts.Token);
+
+        outcome.Result.Should().Be(BurnResult.Cancelled);
+        _images.Built.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Burn_Success_DeletesTempImage()
+    {
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(1);
+        _images.Built.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Burn_CdTextOver100_Blocked()
+    {
+        var p = Project(tracks: 20, seconds: 120, titlePrefix: new string('x', 200));
+        CdTextUsage.Percent(p, new CdTextOptions()).Should().BeGreaterThan(100);
+
+        var outcome = await RunAsync(p);
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("CdTextOver");
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(100, 5.0, "TooManyTracks", null)]
+    [InlineData(3, 2.0, "TrackTooShort", "2")]
+    public async Task Burn_TooManyTracksOrShortTrack_Blocked(int tracks, double seconds, string code, string? detail)
+    {
+        var outcome = await RunAsync(Project(tracks, seconds));
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be(code);
+        outcome.Detail.Should().Be(detail);
+        _burner.Calls.Should().Be(0);
+        _images.Built.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Burn_NotCdTextCapable_BurnsWithoutCdTextAfterWarning()
+    {
+        _media.Current = FakeMediaInfo.BlankCdR80 with { CdTextCapable = false };
+        _prompts.NoCdTextAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _prompts.NoCdTextAsked.Should().Be(1);
+        _burner.Calls.Should().Be(1);
+        _burner.LastCdText.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Burn_NotCdTextCapable_Declined_WritesNothing()
+    {
+        _media.Current = FakeMediaInfo.BlankCdR80 with { CdTextCapable = false };
+        _prompts.NoCdTextAnswer = false;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Cancelled);
+        outcome.Code.Should().Be("CdTextDeclined");
+        _burner.Calls.Should().Be(0);
+        _images.Built.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Burn_CdTextCapable_SendsBlock()
+    {
+        await RunAsync(Project());
+
+        _burner.LastCdText.Should().NotBeNull();
+        _prompts.NoCdTextAsked.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_AsksEraseThenBurns()
+    {
+        var blankRw = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
+        _media.Current = blankRw with { State = MediaState.Closed, LastLeadOutLba = 0, CdTextCapable = false };
+        _eraser.OnErase = () => _media.Current = blankRw;
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _prompts.EraseAsked.Should().Be(1);
+        _eraser.Count.Should().Be(1);
+        _burner.Calls.Should().Be(1);
+        _burner.LastCdText.Should().NotBeNull("CD-Text capability is read again after the erase");
+        _ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Preparing, LcdUpdateKind.Erasing, LcdUpdateKind.Rec);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_EraseDeclined_WritesNothing()
+    {
+        _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw, State = MediaState.Closed };
+        _prompts.EraseAnswer = false;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("EraseDeclined");
+        _eraser.Count.Should().Be(0);
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Copies3_EjectsAndWaitsForBlankBetween()
+    {
+        _settings.Copies = 3;
+        var polls = 0;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            // First poll after the eject: tray still empty; second: a new blank disc.
+            if (++polls % 2 == 0) _media.Current = FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(3);
+        _burner.Calls.Should().Be(3);
+        _handling.EjectCount.Should().Be(2);
+        _images.Built.Should().ContainSingle("the image is reused by every copy").Which.Disposed.Should().BeTrue();
+        _ui.Updates.Where(u => u.Kind == LcdUpdateKind.InsertDisc).Select(u => (u.N, u.Total))
+           .Should().Equal((2, 3), (3, 3));
+        polls.Should().Be(4);
+    }
+
+    [Fact]
+    public async Task Burn_Copies_BurntDiscReinserted_KeepsWaiting()
+    {
+        _settings.Copies = 2;
+        var polls = 0;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _delay = (_, _) =>
+        {
+            // The tray never opened: the burnt disc is still there for two polls.
+            if (++polls == 3) _media.Current = FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.CopiesDone.Should().Be(2);
+        polls.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task Burn_VerifyOn_RefreshNeedsReload_ShowsCloseTrayThenVerifies()
+    {
+        _settings.Verify = true;
+        _handling.RefreshResults.Enqueue(RefreshResult.NeedsReload);
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _handling.EjectCount.Should().Be(1);
+        _verifier.Calls.Should().Be(1);
+        outcome.Reports.Should().ContainSingle();
+        _ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Rec, LcdUpdateKind.Verify, LcdUpdateKind.CloseTray,
+                                          LcdUpdateKind.Verify, LcdUpdateKind.VerifyResult);
+        _ui.Updates.Last().Errors.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Verify_StillNoTocAfterReload_WarnsAndSkips()
+    {
+        _settings.Verify = true;
+        _handling.RefreshResults.Enqueue(RefreshResult.NeedsReload);
+        _handling.RefreshResults.Enqueue(RefreshResult.NeedsReload);
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.Warnings.Should().Contain("VerifyNoToc");
+        _verifier.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Verify_CdTextNotVerifiable_ShownDistinctly()
+    {
+        _settings.Verify = true;
+        _verifier.CdText = CdTextVerify.NotVerifiable;
+        var lcd = new LcdViewModel(_settings);
+        var ui = new ListProgress(u => u.ApplyTo(lcd));
+
+        await Create().RunAsync(Project(), _settings, ui, default, _prompts);
+
+        ui.Updates.Last().Should().Match<LcdUpdate>(u => u.Kind == LcdUpdateKind.VerifyResult && u.CdTextNotVerifiable);
+        lcd.State.Should().Be(LcdState.VerifyOk);
+        lcd.StateText.Should().Be("VERIFY OK · CD-TEXT N/V");
+    }
+
+    [Fact]
+    public async Task Burn_Verify_Errors_ShowVerifyErrN()
+    {
+        _settings.Verify = true;
+        _verifier.FailingSectors = 7;
+        var lcd = new LcdViewModel(_settings);
+
+        var outcome = await Create().RunAsync(Project(), _settings, new ListProgress(u => u.ApplyTo(lcd)), default, _prompts);
+
+        outcome.VerifyOk.Should().BeFalse();
+        lcd.StateText.Should().Be("VERIFY ERR 7");
+    }
+
+    [Fact]
+    public async Task Burn_TestWriteNotHonored_ShowsMessageAndHidesOptionForDrive()
+    {
+        _settings.TestWrite = true;
+        _burner.Throw = new BurnException("TestWriteNotHonored");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("TestWriteNotHonored");
+        BurnMessages.Describe(outcome).Should().Contain("ignored the simulation");
+        _flags.TestWriteAvailable(Drive.Id).Should().BeFalse();
+        _settings.TestWrite.Should().BeFalse();
+
+        var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
+        using var options = new OptionsViewModel(_settings, store, _watcher, _flags);
+        options.TestWriteAvailable.Should().BeFalse("the simulation option is hidden for this drive");
+    }
+
+    [Fact]
+    public async Task Burn_TestWrite_SinglePassNoVerify()
+    {
+        _settings.TestWrite = true;
+        _settings.Copies = 3;
+        _settings.Verify = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Simulated.Should().BeTrue();
+        _burner.Calls.Should().Be(1);
+        _burner.LastOptions!.TestWrite.Should().BeTrue();
+        _verifier.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public void Estimate_IncludesVerify()
+    {
+        const long sectors = 60 * 60 * 75;
+        var burn = TimeSpan.FromSeconds(sectors / (16.0 * 75)) + TimeSpan.FromSeconds(30);
+        var read = TimeSpan.FromSeconds(sectors / (24.0 * 75));
+
+        BurnEstimate.Compute(sectors, 16, verify: false, readSpeedX: 24).Should().Be(burn);
+        BurnEstimate.Compute(sectors, 16, verify: true, readSpeedX: 24).Should().Be(burn + read);
+        BurnEstimate.Compute(sectors, 16, verify: true, readSpeedX: 48).Should().Be(burn + read / 2);
+    }
+
+    // ---------------------------------------------------------------- progress, warnings, drive monitor
+
+    [Theory]
+    [InlineData(BurnPhase.Preparing, 0.5, 0.0)]
+    [InlineData(BurnPhase.LeadIn, 1.0, 0.05)]
+    [InlineData(BurnPhase.Program, 0.5, 0.5)]
+    [InlineData(BurnPhase.Program, 1.0, 0.95)]
+    [InlineData(BurnPhase.Finalizing, 1.0, 1.0)]
+    public void RecFraction_WeightsLeadIn5Program90Finalizing5(BurnPhase phase, double f, double expected) =>
+        BurnCoordinator.RecFraction(new BurnProgress(phase, f)).Should().BeApproximately(expected, 1e-9);
+
+    [Fact]
+    public async Task Burn_ReportsRecPercentWithSpeed()
+    {
+        _burner.Progress = [new(BurnPhase.LeadIn, 1), new(BurnPhase.Program, 0.5), new(BurnPhase.Finalizing, 1)];
+
+        await Create().RunAsync(Project(), _settings, _ui, default, _prompts, speedX: 24);
+
+        var recs = _ui.Updates.Where(u => u.Kind == LcdUpdateKind.Rec).ToList();
+        recs.Should().OnlyContain(u => u.SpeedX == 24);
+        recs.Select(u => Math.Round(u.Fraction, 2)).Should().Contain([0.05, 0.5, 1.0]);
+        _burner.LastOptions!.SpeedX.Should().Be(24);
+    }
+
+    [Fact]
+    public async Task Burn_PreventAllowFailsAfterClose_IsWarningNotFailure()
+    {
+        _watcher.Transport = () => new ScriptedTransport(failOpcode: 0x1E);
+        _burner.OnBurnTransport = t =>
+        {
+            // What SaoBurner does at the end: writes, SYNCHRONIZE CACHE, then PREVENT ALLOW (fails).
+            Exec(t, 0x2A);
+            Exec(t, 0x35);
+            if (!Exec(t, 0x1E)) throw new BurnException("DriveError", "unlock failed");
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.Warnings.Should().Contain("UnlockFailed");
+        BurnMessages.Warnings(outcome).Should().ContainSingle().Which.Should().Contain("tray");
+    }
+
+    [Fact]
+    public async Task Burn_WriteFailsThenAbortFlush_StaysFailure()
+    {
+        _watcher.Transport = () => new ScriptedTransport(failOpcode: 0x2A);
+        _burner.OnBurnTransport = t =>
+        {
+            Exec(t, 0x2A);
+            Exec(t, 0x35); // abort flush
+            Exec(t, 0x1E);
+            throw new BurnException("DriveError", "write error");
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("DriveError");
+    }
+
+    [Fact]
+    public async Task Burn_SuspendsDriveMonitorWhileHoldingDrive()
+    {
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        var suspendedDuringBurn = false;
+        _burner.OnBurn = () => suspendedDuringBurn = monitor.IsSuspended;
+
+        await RunAsync(Project(), Create(monitor));
+
+        suspendedDuringBurn.Should().BeTrue();
+        monitor.IsSuspended.Should().BeFalse("polling resumes after the burn");
+    }
+
+    [Fact]
+    public async Task DriveMonitor_Suspended_DoesNotQueryTheDrive()
+    {
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        await monitor.QueryAsync();
+        var before = _media.Queries;
+
+        using (await monitor.SuspendAsync())
+        {
+            var snap = await monitor.QueryAsync();
+            snap.Media.Should().NotBeNull("the last snapshot is returned");
+            _media.Queries.Should().Be(before);
+        }
+
+        await monitor.QueryAsync();
+        _media.Queries.Should().Be(before + 1);
+    }
+
+    [Fact]
+    public async Task DriveMonitor_RaisesMediaChangedOnlyOnChange()
+    {
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        var events = new List<MediaSnapshot>();
+        monitor.MediaChanged += (_, s) => events.Add(s);
+
+        await monitor.QueryAsync();
+        await monitor.QueryAsync();
+        _media.Current = FakeMediaInfo.BlankCdR80 with { WriteSpeedsX = [24, 16, 10] };
+        await monitor.QueryAsync();
+        _media.Current = null;
+        await monitor.QueryAsync();
+
+        events.Should().HaveCount(2);
+        events[^1].Media!.Kind.Should().Be(MediaKind.None);
+    }
+
+    [Fact]
+    public async Task Burn_NoDisc_Blocked()
+    {
+        _media.Current = null;
+        (await RunAsync(Project())).Code.Should().Be("NoDisc");
+    }
+
+    [Fact]
+    public async Task Burn_MissingFile_BlockedAndMarked()
+    {
+        var p = Project();
+        var c = new BurnCoordinator(new DriveMediaSource(_watcher, _media), _burner, _eraser, _verifier, _images, _handling, _flags)
+        {
+            FileExists = path => !path.EndsWith("02.flac", StringComparison.Ordinal),
+        };
+
+        var outcome = await RunAsync(p, c);
+
+        outcome.Code.Should().Be("MissingFiles");
+        outcome.Detail.Should().Be("02.flac");
+        p.Tracks[1].IsMissing.Should().BeTrue();
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(BurnResult.Success)]
+    [InlineData(BurnResult.Failed)]
+    [InlineData(BurnResult.Cancelled)]
+    public async Task RecAsync_EndsLcdOperation_OnSuccessFailureAndCancel(BurnResult result)
+    {
+        // No UI context: LCD updates are applied in order on the reporting thread (the Avalonia dispatcher is FIFO).
+        SynchronizationContext.SetSynchronizationContext(null);
+        using var cts = new CancellationTokenSource();
+        if (result == BurnResult.Failed) _burner.Throw = new BurnException("DriveError", "x");
+        var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
+        var tracks = new TrackListViewModel(Project(), _settings);
+        var vm = new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
+            new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create());
+        await vm.RefreshMediaAsync();
+        if (result == BurnResult.Cancelled)
+        {
+            _burner.OnBurn = () =>
+            {
+                vm.CancelBurn();
+                throw new OperationCanceledException();
+            };
+        }
+        var wasLocked = false;
+        _burner.OnBurnTransport = _ => wasLocked = tracks.IsLocked && vm.IsBurning;
+        LcdState? shownDuringDialog = null;
+
+        var outcome = await vm.RecAsync(_prompts, _ =>
+        {
+            shownDuringDialog = vm.Lcd.State;
+            return Task.CompletedTask;
+        });
+
+        outcome!.Result.Should().Be(result);
+        wasLocked.Should().BeTrue("editing is locked during the burn");
+        shownDuringDialog.Should().Be(LcdState.Rec, "the LCD keeps the operation until the result was seen");
+        vm.Lcd.InOperation.Should().BeFalse();
+        vm.Lcd.State.Should().Be(LcdState.Ready);
+        vm.IsBurning.Should().BeFalse();
+        tracks.IsLocked.Should().BeFalse();
+    }
+
+    // ---------------------------------------------------------------- messages
+
+    [Theory]
+    [InlineData("NoAtip")]
+    [InlineData("OverCapacity")]
+    [InlineData("TestWriteNotHonored")]
+    [InlineData("ExclusiveAccessDenied")]
+    [InlineData("TransportError")]
+    [InlineData("DriveError")]
+    [InlineData("NoDisc")]
+    [InlineData("DiscNotBlank")]
+    [InlineData("WriteParametersUnavailable")]
+    [InlineData("AudioFormat")]
+    [InlineData("AudioDrm")]
+    [InlineData("AudioCorrupt")]
+    [InlineData("AudioChanged")]
+    [InlineData("InsufficientTempSpace")]
+    [InlineData("CdTextOver")]
+    [InlineData("TooManyTracks")]
+    [InlineData("TrackTooShort")]
+    [InlineData("MissingFiles")]
+    [InlineData("UnlockFailed")]
+    public void BurnMessages_EveryCodeLocalizedInBothLanguages(string code)
+    {
+        foreach (var lang in new[] { "en", "es" })
+        {
+            Localizer.Instance.Language = lang;
+            var text = BurnMessages.ForCode(code, "x");
+            text.Should().NotStartWith("Error " + code, $"{code} needs a {lang} text");
+            text.Should().NotContain("Burn_");
+        }
+    }
+
+    [Fact]
+    public void BurnMessages_AudioChanged_Spanish()
+    {
+        Localizer.Instance.Language = "es";
+        var ex = new MusicBurner.Audio.UnsupportedAudioException(@"C:\m\01.flac", MusicBurner.Audio.UnsupportedAudioReason.Changed, "changed");
+        BurnMessages.ForAudio(ex).Should().Be("01.flac: archivo cambiado desde la importación. Quítalo y vuelve a agregarlo.");
+    }
+
+    [Fact]
+    public async Task Burn_SourceChangedSinceImport_FailsWithAudioChanged()
+    {
+        _images.BuildError = new MusicBurner.Audio.UnsupportedAudioException(@"C:\music\02.flac",
+            MusicBurner.Audio.UnsupportedAudioReason.Changed, "changed");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("AudioChanged");
+        BurnMessages.Describe(outcome).Should().Be("02.flac: file changed since import. Remove it and add it again.");
+        _burner.Calls.Should().Be(0);
+    }
+
+    // ---------------------------------------------------------------- fakes
+
+    private static bool Exec(IMmcTransport t, byte op) => t.Execute([op, 0, 0, 0, 0, 0, 0, 0, 0, 0], [], [], TimeSpan.FromSeconds(1)).Ok;
+
+    private sealed class MutableMedia : IMediaInfoProvider
+    {
+        public MediaInfo? Current { get; set; } = FakeMediaInfo.BlankCdR80;
+
+        public int Queries { get; private set; }
+
+        public MediaInfo Query(IMmcTransport t)
+        {
+            Queries++;
+            return Current ?? new MediaInfo(MediaKind.None, MediaState.None, 0, 0, [], false, false, false);
+        }
+    }
+
+    private sealed class TestWatcher : IDriveWatcher
+    {
+        public Func<IMmcTransport> Transport { get; set; } = () => new FakeMmcTransport();
+
+        public IReadOnlyList<DriveId> Drives { get; } = [Drive];
+
+        public event EventHandler? DrivesChanged
+        {
+            add { }
+            remove { }
+        }
+
+        public IMmcTransport Open(DriveId id) => Transport();
+    }
+
+    private sealed class ScriptedTransport(byte failOpcode) : IMmcTransport
+    {
+        public int MaxTransferBytes => 65536;
+
+        public void AcquireExclusive(string appName) { }
+
+        public void ReleaseExclusive() { }
+
+        public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout) =>
+            new(cdb[0] != failOpcode, cdb[0] == failOpcode ? new MmcSense(4, 0x44, 0) : default, 0);
+
+        public void Dispose() { }
+    }
+
+    private sealed class RecordingBurner : IDiscBurner
+    {
+        public int Calls { get; private set; }
+
+        public CdTextBlock? LastCdText { get; private set; }
+
+        public BurnOptions? LastOptions { get; private set; }
+
+        public Exception? Throw { get; set; }
+
+        public Action? OnBurn { get; set; }
+
+        public Action<IMmcTransport>? OnBurnTransport { get; set; }
+
+        public IReadOnlyList<BurnProgress> Progress { get; set; } = [];
+
+        public void Burn(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText, BurnOptions o,
+                         IProgress<BurnProgress> p, CancellationToken ct)
+        {
+            Calls++;
+            LastCdText = cdText;
+            LastOptions = o;
+            image.TotalFrames.Should().Be((layout.LeadOutLba + 150) * DiscLayoutBuilder.FramesPerSector);
+            foreach (var x in Progress) p.Report(x);
+            OnBurnTransport?.Invoke(t);
+            OnBurn?.Invoke();
+            if (Throw is not null) throw Throw;
+        }
+    }
+
+    private sealed class HookEraser : IDiscEraser
+    {
+        public int Count { get; private set; }
+
+        public Action? OnErase { get; set; }
+
+        public void QuickErase(IMmcTransport t, CancellationToken ct)
+        {
+            Count++;
+            OnErase?.Invoke();
+        }
+    }
+
+    private sealed class RecordingVerifier : IDiscVerifier
+    {
+        public int Calls { get; private set; }
+
+        public CdTextVerify CdText { get; set; } = CdTextVerify.Ok;
+
+        public int FailingSectors { get; set; }
+
+        public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
+                                   IProgress<BurnProgress> p, CancellationToken ct)
+        {
+            Calls++;
+            p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
+            var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
+                tr.Number == 1 ? FailingSectors : 0, 0, 0xDEADBEEF)).ToList();
+            return new VerifyReport(true, CdText, tracks, 6);
+        }
+    }
+
+    private sealed class RecordingPrompts : IBurnPrompts
+    {
+        public bool EraseAnswer { get; set; }
+
+        public bool NoCdTextAnswer { get; set; }
+
+        public int EraseAsked { get; private set; }
+
+        public int NoCdTextAsked { get; private set; }
+
+        public Task<bool> ConfirmEraseAsync(CancellationToken ct)
+        {
+            EraseAsked++;
+            return Task.FromResult(EraseAnswer);
+        }
+
+        public Task<bool> ConfirmBurnWithoutCdTextAsync(CancellationToken ct)
+        {
+            NoCdTextAsked++;
+            return Task.FromResult(NoCdTextAnswer);
+        }
+    }
+
+    private sealed class ListProgress(Action<LcdUpdate>? also = null) : IProgress<LcdUpdate>
+    {
+        private readonly List<LcdUpdate> _updates = [];
+
+        public IReadOnlyList<LcdUpdate> Updates
+        {
+            get
+            {
+                lock (_updates) return _updates.ToList();
+            }
+        }
+
+        public IReadOnlyList<LcdUpdateKind> Kinds => Updates.Select(u => u.Kind).ToList();
+
+        public void Report(LcdUpdate value)
+        {
+            lock (_updates) _updates.Add(value);
+            also?.Invoke(value);
+        }
+    }
+}

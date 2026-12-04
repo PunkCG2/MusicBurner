@@ -78,6 +78,7 @@
           <MenuItem x:Name="CopyPerformerItem" Header="{loc:Loc MenuCopyAlbumPerformer}" Click="OnCopyPerformer" />
           <MenuItem x:Name="ClearItem" Header="{loc:Loc MenuClearField}" Click="OnClear" />
           <Separator />
+          <MenuItem x:Name="LocateItem" Header="{loc:Loc MenuLocate}" Click="OnLocate" />
           <MenuItem x:Name="RemoveItem" Header="{loc:Loc MenuRemoveTracks}" InputGesture="Delete" Click="OnRemove" />
         </ContextMenu>
       </DataGrid.ContextMenu>

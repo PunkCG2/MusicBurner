@@ -46,12 +46,15 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     private readonly AppSettings _s;
     private readonly SettingsStore _store;
+    private readonly Services.SessionDriveFlags? _flags;
     private readonly List<IDisposable> _choices = [];
     private bool _loading = true;
 
     /// <summary>Creates the model over the shared settings instance.</summary>
-    public OptionsViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives)
+    /// <param name="flags">Session drive flags: simulation is hidden for drives that did not honour it.</param>
+    public OptionsViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, Services.SessionDriveFlags? flags = null)
     {
+        _flags = flags;
         _s = settings;
         _store = store;
 
@@ -204,7 +207,11 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
 
     /// <summary>Selected recorder.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(TestWriteAvailable))]
     private DriveId? selectedDrive;
+
+    /// <summary>The simulation option is offered: hidden for a drive that did not honour Test Write this session (spec §9.3).</summary>
+    public bool TestWriteAvailable => _flags?.TestWriteAvailable((SelectedDrive ?? Drives.FirstOrDefault())?.Id) ?? true;
 
     // --- Storage notice ---
 

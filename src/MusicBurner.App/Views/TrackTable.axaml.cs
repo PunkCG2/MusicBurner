@@ -171,6 +171,9 @@ public partial class TrackTable : UserControl
         CopyPerformerItem.IsEnabled = _vm is { IsLocked: false } && sel.Count > 0
                                       && !string.IsNullOrEmpty(_vm.Header.Get(CdTextField.Performer));
         RemoveItem.IsEnabled = _vm is { IsLocked: false } && sel.Count > 0;
+        // "Locate…" relinks a track whose source file is missing (spec §11.3).
+        LocateItem.IsVisible = sel.Count == 1 && sel[0].IsMissing;
+        LocateItem.IsEnabled = _vm is { IsLocked: false };
     }
 
     private void OnGridPointerPressed(object? sender, PointerPressedEventArgs e)
@@ -258,6 +261,33 @@ public partial class TrackTable : UserControl
         else if (extra is not null) _vm.Clear(extra, Selection);
     }
 
+    private async void OnLocate(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is null || _prompting || Selection is not [{ IsMissing: true } row] || TopLevel.GetTopLevel(this) is not Window owner) return;
+        _prompting = true;
+        try
+        {
+            var loc = Localizer.Instance;
+            var path = await Dialogs.PickAudioFileAsync(owner, loc.Format("LocateTitle", row.Origin));
+            if (path is null || _vm.IsLocked) return;
+            try
+            {
+                await _vm.RelinkAsync(row, path);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                await Dialogs.ShowMessageAsync(owner, loc.Format("LocateTitle", row.Origin), loc["LocateError"], ex.Message);
+            }
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"Locate failed: {ex}");
+        }
+        finally
+        {
+            _prompting = false;
+        }
+    }
     private void OnRemove(object? sender, RoutedEventArgs e) => _vm?.Remove(Selection);
 
     // ---- Row drag (reorder) -------------------------------------------------------------------------------

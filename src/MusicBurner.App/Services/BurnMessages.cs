@@ -1,0 +1,52 @@
+using MusicBurner.App.Localization;
+using MusicBurner.Audio;
+
+namespace MusicBurner.App.Services;
+
+/// <summary>
+/// Localized texts for <see cref="BurnOutcome"/> codes: blocking checks, <c>BurnException</c> codes of the optical
+/// engine (NoAtip, OverCapacity, TestWriteNotHonored, ExclusiveAccessDenied, TransportError, DriveError, NoDisc, ...)
+/// and <see cref="UnsupportedAudioReason"/>s. Resource keys are <c>Burn_&lt;Code&gt;</c>; unknown codes fall back to a
+/// generic text with the code.
+/// </summary>
+public static class BurnMessages
+{
+    /// <summary>Main message of <paramref name="o"/> (null for a plain success or a user cancel without code).</summary>
+    public static string? Describe(BurnOutcome o, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        loc ??= Localizer.Instance;
+        if (o.Result == BurnResult.Success) return null;
+        if (o.Code is null) return o.Result == BurnResult.Cancelled ? loc["Burn_Cancelled"] : null;
+        return ForCode(o.Code, o.Detail, loc);
+    }
+
+    /// <summary>Text of one code; <paramref name="detail"/> fills <c>{0}</c> (track, file name, sizes or drive message).</summary>
+    public static string ForCode(string code, string? detail = null, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(code);
+        loc ??= Localizer.Instance;
+        var key = "Burn_" + code;
+        var text = loc[key];
+        if (text == key) return loc.Format("Burn_Unknown", code, detail ?? "");
+        return text.Contains("{0}", StringComparison.Ordinal) ? loc.Format(key, detail ?? "") : text;
+    }
+
+    /// <summary>Texts of the warnings of <paramref name="o"/> (codes may carry a detail after ':').</summary>
+    public static IReadOnlyList<string> Warnings(BurnOutcome o, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return o.Warnings.Select(w =>
+        {
+            var i = w.IndexOf(':', StringComparison.Ordinal);
+            return i < 0 ? ForCode(w, null, loc) : ForCode(w[..i], w[(i + 1)..], loc);
+        }).ToList();
+    }
+
+    /// <summary>Localized reason of an audio file that cannot be used (import and burn).</summary>
+    public static string ForAudio(UnsupportedAudioException ex, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(ex);
+        return ForCode("Audio" + ex.Reason, Path.GetFileName(ex.Path), loc);
+    }
+}

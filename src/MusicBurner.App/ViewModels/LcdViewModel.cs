@@ -21,6 +21,8 @@ public enum LcdState
     VerifyErr,
     InsertDisc,
     CloseTray,
+    Preparing,
+    Erasing,
 }
 
 /// <summary>
@@ -164,10 +166,24 @@ public sealed partial class LcdViewModel : ObservableObject
     public void ShowVerify(double fraction) =>
         ShowOperation(LcdState.Verify, () => _loc.Format("LcdVerify", Percent(fraction)), fraction);
 
-    /// <summary>Shows <c>VERIFY OK</c> or <c>VERIFY ERR n</c>.</summary>
-    public void ShowVerifyResult(int errors) =>
+    /// <summary>
+    /// Shows <c>VERIFY OK</c> or <c>VERIFY ERR n</c>; a clean result whose CD-Text could not be read back shows
+    /// <c>VERIFY OK · CD-TEXT N/V</c> (not verifiable is not an error, spec §9.5).
+    /// </summary>
+    public void ShowVerifyResult(int errors, bool cdTextNotVerifiable = false) =>
         ShowOperation(errors == 0 ? LcdState.VerifyOk : LcdState.VerifyErr,
-                      () => errors == 0 ? _loc["LcdVerifyOk"] : _loc.Format("LcdVerifyErr", errors), 1);
+                      () => errors != 0 ? _loc.Format("LcdVerifyErr", errors)
+                          : cdTextNotVerifiable ? _loc["LcdVerifyOkCdTextNv"] : _loc["LcdVerifyOk"], 1);
+
+    /// <summary>Shows <c>PREPARING nn%</c> while the temporary disc image is built.</summary>
+    public void ShowPreparing(double fraction) =>
+        ShowOperation(LcdState.Preparing, () => _loc.Format("LcdPreparing", Percent(fraction)), fraction);
+
+    /// <summary>Shows <c>ERASING</c> while a CD-RW is quick-erased.</summary>
+    public void ShowErasing() => ShowOperation(LcdState.Erasing, () => _loc["LcdErasing"], 0);
+
+    /// <summary>An operation text (REC, VERIFY, ...) is shown until <see cref="EndOperation"/>.</summary>
+    public bool InOperation => _operationText is not null;
 
     /// <summary>Shows <c>INSERT DISC n/N</c> between copies.</summary>
     public void ShowInsertDisc(int n, int total) =>

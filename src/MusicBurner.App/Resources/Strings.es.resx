@@ -144,4 +144,93 @@
   <data name="ImportTooManyTracks" xml:space="preserve"><value>No se agregaron {1} archivos más: un CD admite como máximo {0} pistas.</value></data>
   <data name="ImportLinkSkipped" xml:space="preserve"><value>Carpeta enlazada (unión o enlace simbólico): no se recorre.</value></data>
   <data name="InvalidCodesHint" xml:space="preserve"><value>⚠ ISRC/UPC no válido: no se grabará</value></data>
+  <!-- Burn orchestration, project file, tags (Task 17) -->
+  <data name="LcdVerifyOkCdTextNv" xml:space="preserve"><value>VERIFY OK · CD-TEXT N/V</value></data>
+  <data name="LcdPreparing" xml:space="preserve"><value>PREPARANDO {0}%</value></data>
+  <data name="LcdErasing" xml:space="preserve"><value>BORRANDO CD-RW</value></data>
+  <data name="ActionStop" xml:space="preserve"><value>■ Detener</value></data>
+  <data name="ActionStopTip" xml:space="preserve"><value>Cancelar el quemado</value></data>
+  <data name="FooterProject" xml:space="preserve"><value>Proyecto ▾</value></data>
+  <data name="MenuNew" xml:space="preserve"><value>Nuevo</value></data>
+  <data name="MenuOpen" xml:space="preserve"><value>Abrir…</value></data>
+  <data name="MenuSave" xml:space="preserve"><value>Guardar</value></data>
+  <data name="MenuSaveAs" xml:space="preserve"><value>Guardar como…</value></data>
+  <data name="MenuSaveTags" xml:space="preserve"><value>Guardar tags en archivos…</value></data>
+  <data name="MenuLocate" xml:space="preserve"><value>Buscar…</value></data>
+  <data name="ProjectUntitled" xml:space="preserve"><value>Sin título</value></data>
+  <data name="ProjectFilter" xml:space="preserve"><value>Proyecto de MusicBurner</value></data>
+  <data name="ProjectOpenTitle" xml:space="preserve"><value>Abrir proyecto</value></data>
+  <data name="ProjectSaveTitle" xml:space="preserve"><value>Guardar proyecto</value></data>
+  <data name="ProjectOpenError" xml:space="preserve"><value>No se pudo abrir el proyecto:</value></data>
+  <data name="ProjectSaveError" xml:space="preserve"><value>No se pudo guardar el proyecto:</value></data>
+  <data name="ProjectMissingNotice" xml:space="preserve"><value>No se encontraron {0} archivos de origen del proyecto. Están marcados en la tabla: usa “Buscar…” (clic derecho) para localizarlos. REC queda bloqueado hasta entonces.</value></data>
+  <data name="ProjectDirtyTitle" xml:space="preserve"><value>Cambios sin guardar</value></data>
+  <data name="ProjectDirtyText" xml:space="preserve"><value>¿Guardar los cambios de “{0}”?</value></data>
+  <data name="DialogSave" xml:space="preserve"><value>Guardar</value></data>
+  <data name="DialogDontSave" xml:space="preserve"><value>No guardar</value></data>
+  <data name="DialogYes" xml:space="preserve"><value>Sí</value></data>
+  <data name="DialogNo" xml:space="preserve"><value>No</value></data>
+  <data name="LocateTitle" xml:space="preserve"><value>Buscar “{0}”</value></data>
+  <data name="LocateError" xml:space="preserve"><value>Este archivo no se puede usar:</value></data>
+  <data name="TagsConfirmTitle" xml:space="preserve"><value>Guardar tags en archivos</value></data>
+  <data name="TagsConfirmText" xml:space="preserve"><value>¿Escribir los títulos, intérpretes y demás valores de la tabla en los tags de los {0} archivos de audio? Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
+  <data name="TagsDone" xml:space="preserve"><value>Tags guardados en {0} archivos.</value></data>
+  <data name="TagsFailed" xml:space="preserve"><value>Estos archivos no se pudieron escribir:</value></data>
+  <data name="EraseConfirmTitle" xml:space="preserve"><value>Borrar CD-RW</value></data>
+  <data name="EraseConfirmText" xml:space="preserve"><value>El CD-RW tiene datos. ¿Borrarlo (borrado rápido) y quemar? Su contenido actual se pierde.</value></data>
+  <data name="NoCdTextTitle" xml:space="preserve"><value>CD-Text no disponible</value></data>
+  <data name="NoCdTextText" xml:space="preserve"><value>Esta unidad o este disco no admite CD-Text. ¿Quemar sin CD-Text?</value></data>
+  <data name="CancelConfirmTitle" xml:space="preserve"><value>Cancelar el quemado</value></data>
+  <data name="CancelConfirmText" xml:space="preserve"><value>¿Cancelar ahora? Un CD-R que se está grabando queda inutilizable.</value></data>
+  <data name="CloseBurningText" xml:space="preserve"><value>Hay un quemado en curso. ¿Cancelarlo y cerrar? Un CD-R que se está grabando queda inutilizable.</value></data>
+  <data name="BurnResultTitle" xml:space="preserve"><value>Resultado del quemado</value></data>
+  <data name="BurnDone" xml:space="preserve"><value>Quemado terminado: {0} de {1} copias.</value></data>
+  <data name="BurnDoneSimulated" xml:space="preserve"><value>Simulación terminada: el disco sigue en blanco.</value></data>
+  <data name="BurnNotes" xml:space="preserve"><value>Notas:</value></data>
+  <data name="VerifyReportTitle" xml:space="preserve"><value>Informe de verificación</value></data>
+  <data name="VerifyReportCopy" xml:space="preserve"><value>Copia {0}</value></data>
+  <data name="VerifyReportToc" xml:space="preserve"><value>TOC: {0}</value></data>
+  <data name="VerifyReportCdText" xml:space="preserve"><value>CD-Text: {0}</value></data>
+  <data name="VerifyReportOffset" xml:space="preserve"><value>Desfase de lectura: {0} muestras</value></data>
+  <data name="VerifyReportColumns" xml:space="preserve"><value> #  resultado  sectores distintos  C2  CRC32</value></data>
+  <data name="VerifyOkWord" xml:space="preserve"><value>OK</value></data>
+  <data name="VerifyFailWord" xml:space="preserve"><value>ERROR</value></data>
+  <data name="VerifyCdText_Ok" xml:space="preserve"><value>OK</value></data>
+  <data name="VerifyCdText_Mismatch" xml:space="preserve"><value>DISTINTO</value></data>
+  <data name="VerifyCdText_NotVerifiable" xml:space="preserve"><value>no verificable (la unidad no lo puede leer)</value></data>
+  <data name="VerifyCdText_Absent" xml:space="preserve"><value>sin CD-Text</value></data>
+  <data name="VerifySuggest" xml:space="preserve"><value>Hay errores: prueba una velocidad más baja u otro disco.</value></data>
+  <data name="Burn_Cancelled" xml:space="preserve"><value>Quemado cancelado.</value></data>
+  <data name="Burn_NoDrive" xml:space="preserve"><value>No se encontró ninguna grabadora.</value></data>
+  <data name="Burn_NoDisc" xml:space="preserve"><value>No hay disco en la unidad.</value></data>
+  <data name="Burn_NoTracks" xml:space="preserve"><value>El proyecto no tiene pistas.</value></data>
+  <data name="Burn_MissingFiles" xml:space="preserve"><value>Faltan archivos de origen: {0}. Usa “Buscar…” para localizarlos.</value></data>
+  <data name="Burn_TooManyTracks" xml:space="preserve"><value>Un CD de audio admite como máximo 99 pistas.</value></data>
+  <data name="Burn_TrackTooShort" xml:space="preserve"><value>La pista {0} dura menos de 4 segundos (mínimo Red Book).</value></data>
+  <data name="Burn_OverCapacity" xml:space="preserve"><value>Las pistas no caben en este disco.</value></data>
+  <data name="Burn_CdTextOver" xml:space="preserve"><value>El CD-Text supera el 100 %: acorta los textos.</value></data>
+  <data name="Burn_DiscNotUsable" xml:space="preserve"><value>El disco de la unidad no se puede quemar (no es un CD-R/RW en blanco).</value></data>
+  <data name="Burn_CapacityUnknown" xml:space="preserve"><value>La unidad no informa la capacidad de este disco.</value></data>
+  <data name="Burn_InsufficientTempSpace" xml:space="preserve"><value>No hay espacio libre suficiente en la carpeta temporal para la imagen del disco ({0} necesarios / libres). Libera espacio y vuelve a intentarlo.</value></data>
+  <data name="Burn_TestWriteUnsupported" xml:space="preserve"><value>Esta unidad no puede simular (Test Write) con este disco. Desactiva la simulación en Opciones.</value></data>
+  <data name="Burn_EraseDeclined" xml:space="preserve"><value>No se borró el CD-RW; no se escribió nada.</value></data>
+  <data name="Burn_CdTextDeclined" xml:space="preserve"><value>Se rechazó quemar sin CD-Text; no se escribió nada.</value></data>
+  <data name="Burn_AudioFormat" xml:space="preserve"><value>{0}: formato no soportado.</value></data>
+  <data name="Burn_AudioDrm" xml:space="preserve"><value>{0}: el archivo está protegido con DRM.</value></data>
+  <data name="Burn_AudioCorrupt" xml:space="preserve"><value>{0}: el archivo está dañado o truncado.</value></data>
+  <data name="Burn_AudioChanged" xml:space="preserve"><value>{0}: archivo cambiado desde la importación. Quítalo y vuelve a agregarlo.</value></data>
+  <data name="Burn_ImageFailed" xml:space="preserve"><value>No se pudo generar la imagen del disco: {0}</value></data>
+  <data name="Burn_NoAtip" xml:space="preserve"><value>La unidad no puede leer el ATIP del disco (necesario para el CD-Text). Prueba con otro disco.</value></data>
+  <data name="Burn_TestWriteNotHonored" xml:space="preserve"><value>La unidad ignoró la simulación: el disco ya no está en blanco. La simulación queda desactivada para esta unidad hasta reiniciar MusicBurner.</value></data>
+  <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Otro programa está usando la grabadora. Ciérralo y vuelve a intentarlo.</value></data>
+  <data name="Burn_DiscNotBlank" xml:space="preserve"><value>El disco no está en blanco.</value></data>
+  <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>La unidad no acepta el modo de escritura session-at-once.</value></data>
+  <data name="Burn_DriveError" xml:space="preserve"><value>La unidad informó un error: {0}</value></data>
+  <data name="Burn_TransportError" xml:space="preserve"><value>Falló la conexión con la unidad (¿se desconectó?): {0}</value></data>
+  <data name="Burn_EraseFailed" xml:space="preserve"><value>No se pudo borrar el CD-RW: {0}</value></data>
+  <data name="Burn_Unexpected" xml:space="preserve"><value>Error inesperado: {0}</value></data>
+  <data name="Burn_UnlockFailed" xml:space="preserve"><value>El disco se grabó, pero el programa no pudo desbloquear la bandeja. Usa el botón de la unidad si no se abre.</value></data>
+  <data name="Burn_VerifyNoToc" xml:space="preserve"><value>La unidad sigue sin mostrar el contenido del disco tras recargarlo: se omitió la verificación.</value></data>
+  <data name="Burn_VerifyFailed" xml:space="preserve"><value>La verificación no pudo terminar: {0}</value></data>
+  <data name="Burn_Unknown" xml:space="preserve"><value>Error {0}. {1}</value></data>
 </root>

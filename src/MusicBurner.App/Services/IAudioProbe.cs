@@ -10,8 +10,7 @@ public sealed record AudioInfo(long Frames44k, string Codec);
 /// corrupt files; <see cref="ImportService"/> reports those as rejected with the exception message.
 /// </summary>
 /// <remarks>
-/// App-side seam over <c>MusicBurner.Audio.AudioProbe</c> (Task 9). The real adapter is wired at
-/// integration; until then <see cref="InterimAudioProbe"/> is registered.
+/// App-side seam over <c>MusicBurner.Audio.AudioProbe</c>; <see cref="AudioProbeAdapter"/> is the real implementation.
 /// </remarks>
 public interface IAudioProbe
 {
@@ -21,23 +20,22 @@ public interface IAudioProbe
 }
 
 /// <summary>
-/// Stand-in probe until the FFmpeg-based <c>AudioProbe</c> (Task 9) is integrated: reads the container
-/// header with TagLib# (duration and codec). Its length is approximate (no gapless trimming); the real
-/// probe replaces it.
+/// Real probe: <see cref="MusicBurner.Audio.AudioProbe"/> decodes the whole file (exact gapless length, damage
+/// detection). Unsupported, DRM-protected and corrupt files are rejected with a localized reason.
 /// </summary>
-public sealed class InterimAudioProbe : IAudioProbe
+public sealed class AudioProbeAdapter : IAudioProbe
 {
     /// <inheritdoc />
     public AudioInfo Probe(string path)
     {
-        using var file = TagLib.File.Create(path);
-        var props = file.Properties ?? throw new InvalidDataException("No audio stream.");
-        if ((props.MediaTypes & TagLib.MediaTypes.Audio) == 0 || props.Duration <= TimeSpan.Zero)
+        try
         {
-            throw new InvalidDataException("No audio stream.");
+            var info = MusicBurner.Audio.AudioProbe.Probe(path);
+            return new AudioInfo(info.Frames44k, info.Codec.ToUpperInvariant());
         }
-
-        var codec = props.Codecs.FirstOrDefault(c => c is not null)?.Description ?? Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-        return new AudioInfo((long)Math.Round(props.Duration.TotalSeconds * 44100), codec);
+        catch (MusicBurner.Audio.UnsupportedAudioException ex)
+        {
+            throw new InvalidDataException(BurnMessages.ForAudio(ex), ex);
+        }
     }
 }

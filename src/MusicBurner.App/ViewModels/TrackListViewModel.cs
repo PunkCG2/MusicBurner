@@ -79,7 +79,7 @@ public sealed partial class TrackListViewModel : ObservableObject
             var used = Project.Tracks.Count == 0 ? 0 : DiscLayoutBuilder.Build(Project).TotalSectors;
             var cdText = Project.Tracks.Count == 0 ? 0 : CdTextUsage.Percent(Project, CdTextOptions);
             return new ProjectSummary(Header.Get(CdTextField.Title), Header.Get(CdTextField.Performer), used,
-                                      Project.Tracks.Count, cdText);
+                                      Project.Tracks.Count, cdText, Project.Tracks.Count(t => t.IsMissing));
         }
     }
 
@@ -242,6 +242,49 @@ public sealed partial class TrackListViewModel : ObservableObject
         RaiseChanged();
     }
 
+    /// <summary>
+    /// Replaces the edited project's content with <paramref name="source"/> (New / Open): disc values, tracks, dither seed
+    /// and initial silence are copied into <see cref="Project"/>, which stays the same instance.
+    /// </summary>
+    public void ReplaceProject(BurnProject source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (ReferenceEquals(source, Project)) return;
+        Project.Disc.Values.Clear();
+        foreach (var (k, v) in source.Disc.Values) Project.Disc.Values[k] = v;
+        Project.Tracks.Clear();
+        Rows.Clear();
+        foreach (var t in source.Tracks)
+        {
+            Project.Tracks.Add(t);
+            Rows.Add(CreateRow(t));
+        }
+
+        Project.DitherSeed = source.DitherSeed;
+        Project.InitialSilenceSectors = source.InitialSilenceSectors;
+        Header.Refresh();
+        Renumber();
+        RaiseChanged();
+    }
+
+    /// <summary>
+    /// "Locate…" for a missing file (spec §11.3): probes <paramref name="path"/> and points the row's track at it.
+    /// The file is probed on a worker thread. Throws when it cannot be probed (the row stays missing).
+    /// </summary>
+    public async Task RelinkAsync(TrackRowViewModel row, string path)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        var importer = _importer ?? throw new InvalidOperationException("No import service.");
+        var info = await Task.Run(() => importer.Probe(path)).ConfigureAwait(true);
+        row.Item.SourcePath = Path.GetFullPath(path);
+        row.Item.SourceFrames = info.Frames44k;
+        row.Item.IsMissing = false;
+        row.NotifySourceChanged();
+        RaiseChanged();
+    }
+
+    /// <summary>Some track's source file is missing (REC is blocked).</summary>
+    public bool HasMissing => Project.Tracks.Any(t => t.IsMissing);
     /// <summary>Re-reads the settings (initial silence) and every cell (charset or language changed).</summary>
     public void RefreshAll()
     {
@@ -279,6 +322,7 @@ public sealed partial class TrackListViewModel : ObservableObject
 
         _pendingChange = false;
         OnPropertyChanged(nameof(HasInvalidCodes));
+        OnPropertyChanged(nameof(HasMissing));
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

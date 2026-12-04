@@ -172,7 +172,8 @@
           <ComboBox Grid.Column="1" ItemsSource="{Binding CopiesChoices}" SelectedItem="{Binding Copies}" MaxDropDownHeight="300" />
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,*">
-          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsTestWrite}" IsChecked="{Binding TestWrite}" />
+          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsTestWrite}" IsChecked="{Binding TestWrite}"
+                    IsVisible="{Binding TestWriteAvailable}" />
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,*">
           <CheckBox Grid.Column="1" Content="{loc:Loc OptionsVerify}" IsChecked="{Binding Verify}" />

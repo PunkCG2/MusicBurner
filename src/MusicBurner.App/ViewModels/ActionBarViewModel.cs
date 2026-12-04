@@ -30,6 +30,9 @@ public sealed partial class ActionBarViewModel : ObservableObject
     /// <summary>Raised by REC.</summary>
     public event EventHandler? RecRequested;
 
+    /// <summary>Raised by the stop button while a burn runs (the view confirms before cancelling).</summary>
+    public event EventHandler? CancelRequested;
+
     /// <summary>Speeds the drive reports for the loaded disc, labeled (spec §6.4).</summary>
     public ObservableCollection<SpeedChoice> Speeds { get; } = [];
 
@@ -55,7 +58,7 @@ public sealed partial class ActionBarViewModel : ObservableObject
 
     /// <summary>A burn/verify is running: editing, eject and REC are locked.</summary>
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(EjectCommand), nameof(RecCommand), nameof(AddCommand))]
+    [NotifyCanExecuteChangedFor(nameof(EjectCommand), nameof(RecCommand), nameof(AddCommand), nameof(CancelBurnCommand))]
     private bool isBurning;
 
     /// <summary>The LCD state allows recording (usable blank disc, everything fits).</summary>
@@ -116,4 +119,7 @@ public sealed partial class ActionBarViewModel : ObservableObject
     private void Rec() => RecRequested?.Invoke(this, EventArgs.Empty);
 
     private bool CanRec() => CanRecord && !IsBurning;
+
+    [RelayCommand(CanExecute = nameof(IsBurning))]
+    private void CancelBurn() => CancelRequested?.Invoke(this, EventArgs.Empty);
 }
