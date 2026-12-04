@@ -6,9 +6,20 @@ namespace MusicBurner.Optical.Mmc;
 /// Reads medium kind, state, capacity, write speeds and SAO/CD-Text capabilities (spec §9.1, §6.4):
 /// TEST UNIT READY (bounded wait) → GET CONFIGURATION (current profile, feature 002Eh) → READ DISC INFORMATION →
 /// READ ATIP → GET PERFORMANCE (fallback: page 2Ah) → MODE SELECT probe of page 05h (SAO) on blank CD-R/RW.
+/// <para>
+/// <see cref="Query"/> must not be called while a burn or erase holds the drive: the probe issues MODE SELECT, which
+/// would change the write parameters of a running burn. The app's drive monitor suspends polling during burn/erase.
+/// The probe result is cached per medium (profile, disc status, disc information addresses and ATIP), so polling the
+/// same blank disc never re-sends MODE SELECT. Reuse one instance per drive to benefit from the cache.
+/// </para>
 /// </summary>
-public sealed class MediaInfoProvider : IMediaInfoProvider
+/// <param name="probeCdText">False skips the MODE SELECT probe entirely (CdTextCapable is then always false).</param>
+public sealed class MediaInfoProvider(bool probeCdText = true) : IMediaInfoProvider
 {
+    private const int MaxCachedProbes = 64;
+    private readonly Dictionary<string, bool> _probeCache = new(StringComparer.Ordinal);
+    private readonly Lock _probeLock = new();
+
     /// <summary>1× CD speed in kB/s (75 sectors × 2352 bytes).</summary>
     public const double KBpsPerX = 176.4;
 
@@ -70,9 +81,10 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
         long leadOut = di.Length >= 24 && di[21] != 0xFF ? Msf.ToLba(di[21], di[22], di[23], leadInWrap: false) : 0;
 
         // ATIP (bytes 8–10 = lead-in start, 12–14 = last possible lead-out start) is authoritative for blank media.
+        byte[] atip = [];
         try
         {
-            var atip = dev.ReadAtip();
+            atip = dev.ReadAtip();
             if (atip.Length >= 15 && atip[8] != 0)
             {
                 leadIn = Msf.ToLba(atip[8], atip[9], atip[10]);
@@ -96,14 +108,16 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
 
         // §9.1: CD-Text needs SAO and R-W in 002Eh AND a write parameters page that accepts SAO. Probing changes the
         // drive's page 05h, so only do it on blank media, which is what a burn needs anyway.
-        var cdText = sao && rw && state == MediaState.Blank && ProbeSao(dev);
+        var cdText = sao && rw && state == MediaState.Blank && probeCdText && CachedProbe(dev, profile, di, atip);
 
         return new MediaInfo(kind, state, leadIn, leadOut, speeds, cdText, testWrite, bufe);
     }
 
     /// <summary>
-    /// MODE SELECT probe: reads page 05h, selects it with Write Type = SAO, then restores the original page.
-    /// Returns false when the drive rejects SAO (e.g. 05/26/00 INVALID FIELD IN PARAMETER LIST) or lacks page 05h.
+    /// MODE SELECT probe: reads page 05h and selects the same SAO page the burner sends (Test Write and BUFE off),
+    /// then restores the original page (in a finally, best effort). Not accepted when the drive rejects it (e.g.
+    /// 05/26/00 INVALID FIELD IN PARAMETER LIST), lacks page 05h, or answers RECOVERED ERROR with ASC 37h
+    /// (ROUNDED PARAMETER: it changed the requested values).
     /// </summary>
     public static bool ProbeSao(MmcDevice dev)
     {
@@ -118,32 +132,65 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
             return false;
         }
 
-        if (original.Length < 3)
+        if (WriteParametersPage.Sao(original, testWrite: false, bufe: false) is not { } probe)
         {
             return false;
         }
 
-        var probe = (byte[])original.Clone();
-        probe[2] = (byte)((probe[2] & 0xF0) | 0x02);
+        var mayHaveChanged = true;
         try
         {
             dev.ModeSelect(probe);
+            return dev.LastRecovered is not { Asc: 0x37 };
         }
         catch (OpticalException)
         {
+            // CHECK CONDITION: the drive rejected the page and kept its current parameters.
+            mayHaveChanged = false;
             return false;
         }
-
-        try
+        finally
         {
-            dev.ModeSelect(original);
+            if (mayHaveChanged)
+            {
+                try
+                {
+                    dev.ModeSelect(original);
+                }
+                catch (Exception)
+                {
+                    // Best effort: the burner selects the page it needs before writing anyway.
+                }
+            }
         }
-        catch (OpticalException)
+    }
+
+    private bool CachedProbe(MmcDevice dev, ushort profile, byte[] di, byte[] atip)
+    {
+        // Medium identity: profile, disc status byte, disc information addresses (bytes 16+) and the raw ATIP.
+        var status = di.Length > 2 ? di[2] : (byte)0xFF;
+        var addresses = di.Length > 16 ? Convert.ToHexString(di.AsSpan(16)) : string.Empty;
+        var key = $"{profile:X4}|{status:X2}|{addresses}|{Convert.ToHexString(atip)}";
+        lock (_probeLock)
         {
-            // Best effort: the burner selects the page it needs before writing anyway.
+            if (_probeCache.TryGetValue(key, out var known))
+            {
+                return known;
+            }
         }
 
-        return true;
+        var result = ProbeSao(dev);
+        lock (_probeLock)
+        {
+            if (_probeCache.Count >= MaxCachedProbes)
+            {
+                _probeCache.Clear();
+            }
+
+            _probeCache[key] = result;
+        }
+
+        return result;
     }
 
     /// <summary>Returns the feature descriptor (header included) of <paramref name="code"/>, or empty.</summary>

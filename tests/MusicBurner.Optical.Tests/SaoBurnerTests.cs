@@ -241,6 +241,7 @@ public class SaoBurnerTests
         t.CallsOf(0x2A).Should().HaveCount(3);
         var sync = t.Calls.IndexOf(t.CallsOf(0x35).Single());
         sync.Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x1E).Last()), "the abort flush precedes ALLOW");
+        t.CallsOf(0x35).Single().Timeout.Should().Be(SaoBurner.AbortFlushTimeout);
     }
 
     [Fact]
@@ -278,6 +279,7 @@ public class SaoBurnerTests
         t.CallsOf(0x2A).Should().HaveCount(5);
         var sync = t.CallsOf(0x35).Should().ContainSingle("writes had started, so the drive is flushed").Subject;
         t.Calls.IndexOf(sync).Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x1E).Last()));
+        sync.Timeout.Should().BeLessThanOrEqualTo(TimeSpan.FromSeconds(120), "an abort must not block for 15 min");
         t.ExclusiveHeld.Should().BeFalse();
         t.CallsOf(0x1E).Last().Cdb[4].Should().Be(0);
     }
@@ -527,6 +529,20 @@ public class SaoBurnerTests
 
         t.Opcodes.Should().Equal(0x00, 0x00, 0xA1);
         delays.Should().Equal(TimeSpan.FromMilliseconds(250));
+    }
+
+    [Fact]
+    public void Erase_ExclusiveAccessDenied_ThrowsBurnExceptionWithoutRelease()
+    {
+        var t = new FakeTransport { AcquireFailure = new IOException("drive in use") };
+
+        var act = () => new QuickEraser().QuickErase(t, CancellationToken.None);
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Code.Should().Be("ExclusiveAccessDenied");
+        ex.Cause.Should().BeOfType<IOException>();
+        t.Calls.Should().BeEmpty();
+        t.Events.Should().NotContain("release");
     }
 
     [Fact]

@@ -157,6 +157,79 @@ public class MediaInfoProviderTests
     }
 
     [Fact]
+    public void MediaInfo_CdTextProbe_CachedPerMedium()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var provider = new MediaInfoProvider { Delay = _ => { } };
+
+        provider.Query(t).CdTextCapable.Should().BeTrue();
+        var selects = t.CallsOf(0x55).Count;
+        provider.Query(t).CdTextCapable.Should().BeTrue();
+
+        t.CallsOf(0x55).Should().HaveCount(selects, "the same blank disc is never probed twice");
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_NewMediumIsProbedAgain()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var provider = new MediaInfoProvider { Delay = _ => { } };
+        provider.Query(t);
+        var atip = SyntheticDrive.Atip();
+        atip[10] = 0x10; // different lead-in start: another disc
+        t.On(c => c[0] == 0x43, _ => FakeResponse.Data(atip));
+
+        provider.Query(t);
+
+        t.CallsOf(0x55).Should().HaveCount(4);
+    }
+
+    [Fact]
+    public void MediaInfo_ProbeDisabled_SendsNoModeSelect()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        new MediaInfoProvider(probeCdText: false) { Delay = _ => { } }.Query(t).CdTextCapable.Should().BeFalse();
+        t.CallsOf(0x55).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_SendsSamePageAsBurner()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        Query(t);
+
+        var original = SyntheticDrive.ModeSenseWriteParameters().AsSpan(8).ToArray();
+        var burnerPage = MusicBurner.Optical.Burn.SaoBurner.WriteParametersPage(original, new BurnOptions(0, false, false));
+        t.CallsOf(0x55)[0].DataOut.AsSpan(8).ToArray().Should().Equal(burnerPage);
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_RoundedParameter_NotAcceptedAndRestored()
+    {
+        // SPC-4: RECOVERED ERROR / 37h ROUNDED PARAMETER — the drive changed the requested values.
+        var t = SyntheticDrive.BlankCdr();
+        t.Once(c => c[0] == 0x55, FakeResponse.Recovered(0x37, 0x00));
+
+        Query(t).CdTextCapable.Should().BeFalse();
+        t.CallsOf(0x55).Should().HaveCount(2, "the original page is restored");
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_TransportThrows_StillRestores()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var selects = 0;
+        t.ThrowWhen(c => c.Opcode == 0x55 && ++selects == 1, () => new IOException("bridge reset"));
+
+        var act = () => Query(t);
+
+        act.Should().Throw<IOException>();
+        t.CallsOf(0x55).Should().HaveCount(2, "the restore runs in a finally");
+    }
+
+    [Fact]
     public void MediaInfo_NonBlankDisc_NoProbe()
     {
         var t = SyntheticDrive.BlankCdr();

@@ -24,6 +24,9 @@ public sealed class MmcDevice(IMmcTransport t)
     /// <summary>Default timeout for BLANK (minimal blank takes ~1–2 min; a margin for slow drives).</summary>
     public static readonly TimeSpan BlankTimeout = TimeSpan.FromMinutes(20);
 
+    /// <summary>Sense of the last command if it completed with RECOVERED ERROR (SK 1h); null otherwise.</summary>
+    public MmcSense? LastRecovered { get; private set; }
+
     /// <summary>The underlying transport.</summary>
     public IMmcTransport Transport { get; } = t ?? throw new ArgumentNullException(nameof(t));
 
@@ -214,10 +217,18 @@ public sealed class MmcDevice(IMmcTransport t)
 
     private int Run(byte[] cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
     {
+        LastRecovered = null;
         var r = Transport.Execute(cdb, dataIn, dataOut, timeout);
-        if (r.Ok || r.Sense.Key == 1)
+        if (r.Ok)
         {
-            // RECOVERED ERROR (SK 1h): the command completed; the drive only reports that it had to retry.
+            return r.BytesTransferred;
+        }
+
+        if (r.Sense.Key == 1)
+        {
+            // RECOVERED ERROR (SK 1h): the command completed; the drive reports a retry or an adjustment
+            // (e.g. ASC 37h ROUNDED PARAMETER), which callers can inspect through LastRecovered.
+            LastRecovered = r.Sense;
             return r.BytesTransferred;
         }
 

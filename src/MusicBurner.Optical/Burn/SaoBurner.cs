@@ -20,6 +20,9 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
     /// <summary>SYNCHRONIZE CACHE timeout (the drive writes the lead-out meanwhile).</summary>
     public static readonly TimeSpan SyncTimeout = TimeSpan.FromMinutes(15);
 
+    /// <summary>SYNCHRONIZE CACHE timeout when aborting a burn: bounded so cancel/failure never hangs for long.</summary>
+    public static readonly TimeSpan AbortFlushTimeout = TimeSpan.FromSeconds(120);
+
     private const int BufferPollEveryWrites = 16;
     private const double MinFreeBufferFraction = 0.20;
     private const int MaxBufferWaits = 600;
@@ -87,8 +90,9 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
                 throw new BurnException("DiscNotBlank");
             }
 
-            // 2. ATIP: lead-in start (bytes 8–10) and last possible lead-out start (12–14), MSF. Mandatory only for
-            //    CD-Text, whose lead-in the host writes from the ATIP lead-in start.
+            // 2. ATIP: lead-in start (bytes 8–10) and last possible lead-out start (12–14), MSF. Always read, because
+            //    it feeds the OverCapacity guard; mandatory only for CD-Text, whose lead-in the host writes from the
+            //    ATIP lead-in start. Without CD-Text a failure is tolerated (disc information 21–23 is the fallback).
             byte[]? atip = null;
             try
             {
@@ -199,7 +203,7 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
             // Aborted after writing started: flush so the drive leaves write mode (it closes what it can).
             if (session.Started && !finished)
             {
-                BestEffort(() => dev.SynchronizeCache(SyncTimeout));
+                BestEffort(() => dev.SynchronizeCache(AbortFlushTimeout));
             }
 
             if (locked)
@@ -225,25 +229,14 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
     }
 
     /// <summary>
-    /// Returns the page to send: Write Type = SAO (02h), Test Write and BUFE per <paramref name="o"/>, LS_V clear,
-    /// no multi-session/FP/copy, audio track mode 0, data block type 0 (raw 2352), session format 00h. The page
-    /// length reported by MODE SENSE is kept (SPC-4: MODE SELECT must use the device's page length).
+    /// Returns the page 05h to send: Write Type = SAO, Test Write and BUFE per <paramref name="o"/>. Built by the same
+    /// helper the CD-Text capability probe uses, so both send an identical page.
     /// </summary>
     public static byte[] WriteParametersPage(ReadOnlySpan<byte> current, BurnOptions o)
     {
         ArgumentNullException.ThrowIfNull(o);
-        if (current.Length < 9 || (current[0] & 0x3F) != 0x05)
-        {
-            throw new BurnException("WriteParametersUnavailable");
-        }
-
-        var page = current.ToArray();
-        page[0] = 0x05;
-        page[2] = (byte)(0x02 | (o.TestWrite ? 0x10 : 0) | (o.Bufe ? 0x40 : 0));
-        page[3] = 0x00;
-        page[4] = 0x00;
-        page[8] = 0x00;
-        return page;
+        return Mmc.WriteParametersPage.Sao(current, o.TestWrite, o.Bufe)
+               ?? throw new BurnException("WriteParametersUnavailable");
     }
 
     private static void WriteLeadIn(Session s, byte[] leadIn, int start, IProgress<BurnProgress> p)

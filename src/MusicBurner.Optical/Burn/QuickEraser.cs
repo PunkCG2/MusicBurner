@@ -17,7 +17,15 @@ public sealed class QuickEraser : IDiscEraser
         ArgumentNullException.ThrowIfNull(t);
         ct.ThrowIfCancellationRequested();
 
-        t.AcquireExclusive("MusicBurner");
+        try
+        {
+            t.AcquireExclusive("MusicBurner");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new BurnException("ExclusiveAccessDenied", ex.Message, (ex as OpticalException)?.Sense, ex);
+        }
+
         try
         {
             var dev = new MmcDevice(t);
