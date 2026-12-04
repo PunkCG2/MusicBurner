@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using MusicBurner.Optical;
 using MusicBurner.Optical.Mmc;
@@ -5,17 +6,38 @@ using MusicBurner.Optical.Mmc;
 namespace BurnSpike;
 
 /// <summary>
-/// Decorator that logs every MMC command that ends in CHECK CONDITION (SK/ASC/ASCQ) or throws. Consecutive identical
-/// failures (same opcode and sense, e.g. "long write in progress" retries) are collapsed into one line plus a count.
+/// Decorator that logs every MMC command that ends in CHECK CONDITION (SK/ASC/ASCQ), succeeds with sense data
+/// (recovered errors) or throws. Consecutive identical failures (same opcode and sense, e.g. "long write in progress"
+/// retries) are collapsed into one line plus a count.
+/// <para>Simulation guard: with <see cref="RequireTestWrite"/>, SEND CUE SHEET and WRITE(10) are refused unless the
+/// last MODE SELECT of page 05h had the Test Write bit set.</para>
+/// <para>ReleaseExclusive failures are logged as warnings and swallowed (<see cref="ReleaseFailure"/>), so they never
+/// turn a successful burn into a failure nor mask the original error of a failed one.</para>
 /// </summary>
 internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
 {
+    private const byte ModeSelect10 = 0x55;
+    private const byte SendCueSheet = 0x5D;
+    private const byte Write10 = 0x2A;
+
     private string? _lastKey;
     private int _repeats;
+
+    /// <summary>Test Write bit of the last MODE SELECT of page 05h; null if none was sent yet.</summary>
+    private bool? _lastPage05TestWrite;
 
     public int MaxTransferBytes => inner.MaxTransferBytes;
 
     public int Failures { get; private set; }
+
+    /// <summary>Simulation guard: refuse cue sheet and writes unless page 05h was selected with Test Write.</summary>
+    public bool RequireTestWrite { get; set; }
+
+    /// <summary>True once a WRITE(10) has been sent to the drive.</summary>
+    public bool WriteStarted { get; private set; }
+
+    /// <summary>Last ReleaseExclusive failure, if any.</summary>
+    public Exception? ReleaseFailure { get; private set; }
 
     public void AcquireExclusive(string appName)
     {
@@ -41,13 +63,16 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
         catch (Exception ex)
         {
             Flush();
-            Log.Exception("[mmc] ReleaseExclusive failed", ex);
-            throw;
+            ReleaseFailure = ex;
+            Log.Exception("[mmc] WARNING: ReleaseExclusive failed (ignored)", ex);
         }
     }
 
     public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
     {
+        var op = cdb[0];
+        Guard(op, cdb, dataOut);
+
         MmcResult r;
         try
         {
@@ -57,15 +82,15 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
         {
             Flush();
             Failures++;
-            Log.Exception($"[mmc] {Name(cdb[0])} cdb={Convert.ToHexString(cdb)} threw", ex);
+            Log.Exception($"[mmc] {Name(op)} cdb={Convert.ToHexString(cdb)} threw", ex);
             throw;
         }
 
+        var s = r.Sense;
         if (!r.Ok)
         {
             Failures++;
-            var s = r.Sense;
-            var key = string.Create(CultureInfo.InvariantCulture, $"{cdb[0]:X2}-{s.Key:X2}{s.Asc:X2}{s.Ascq:X2}");
+            var key = string.Create(CultureInfo.InvariantCulture, $"{op:X2}-{s.Key:X2}{s.Asc:X2}{s.Ascq:X2}");
             if (key == _lastKey)
             {
                 _repeats++;
@@ -74,13 +99,33 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
             {
                 Flush();
                 _lastKey = key;
-                Log.Error($"[mmc] CHECK {Name(cdb[0])} cdb={Convert.ToHexString(cdb)} SK/ASC/ASCQ={s.Key:X2}/{s.Asc:X2}/{s.Ascq:X2} " +
+                Log.Error($"[mmc] CHECK {Name(op)} cdb={Convert.ToHexString(cdb)} SK/ASC/ASCQ={s.Key:X2}/{s.Asc:X2}/{s.Ascq:X2} " +
                           $"xfer={r.BytesTransferred} {SenseText.Describe(s, CultureInfo.InvariantCulture)}");
             }
+
+            return r;
         }
-        else if (_lastKey is not null)
+
+        if (_lastKey is not null)
         {
             Flush();
+        }
+
+        if (s != default)
+        {
+            Log.Line($"[mmc] RECOVERED {Name(op)} cdb={Convert.ToHexString(cdb)} SK/ASC/ASCQ={s.Key:X2}/{s.Asc:X2}/{s.Ascq:X2} " +
+                     $"xfer={r.BytesTransferred} {SenseText.Describe(s, CultureInfo.InvariantCulture)}");
+        }
+
+        if (op == ModeSelect10 && TryPage05TestWrite(dataOut, out var tw))
+        {
+            _lastPage05TestWrite = tw;
+            Log.Line($"[mmc] MODE SELECT page 05h accepted: Test Write = {tw}");
+        }
+
+        if (op == Write10)
+        {
+            WriteStarted = true;
         }
 
         return r;
@@ -102,6 +147,47 @@ internal sealed class LoggingTransport(IMmcTransport inner) : IMmcTransport
     {
         Flush();
         inner.Dispose();
+    }
+
+    private void Guard(byte op, ReadOnlySpan<byte> cdb, ReadOnlySpan<byte> dataOut)
+    {
+        if (!RequireTestWrite)
+        {
+            return;
+        }
+
+        // A MODE SELECT of page 05h without Test Write invalidates the state until the drive accepts a new one.
+        if (op == ModeSelect10 && TryPage05TestWrite(dataOut, out var tw) && !tw)
+        {
+            _lastPage05TestWrite = false;
+        }
+
+        if ((op == SendCueSheet || op == Write10) && _lastPage05TestWrite != true)
+        {
+            var msg = $"SAFETY GUARD: {Name(op)} refused in --simulate: the last MODE SELECT page 05h " +
+                      $"{(_lastPage05TestWrite is null ? "was never sent" : "did not set Test Write")}. cdb={Convert.ToHexString(cdb)}";
+            Log.Error(msg);
+            throw new InvalidOperationException(msg);
+        }
+    }
+
+    /// <summary>Parses a MODE SELECT(10) parameter list; true if it carries page 05h, with its Test Write bit.</summary>
+    private static bool TryPage05TestWrite(ReadOnlySpan<byte> data, out bool testWrite)
+    {
+        testWrite = false;
+        if (data.Length < 8)
+        {
+            return false;
+        }
+
+        var start = 8 + BinaryPrimitives.ReadUInt16BigEndian(data[6..]);
+        if (data.Length < start + 3 || (data[start] & 0x3F) != 0x05)
+        {
+            return false;
+        }
+
+        testWrite = (data[start + 2] & 0x10) != 0;
+        return true;
     }
 
     private static string Name(byte op) => op switch

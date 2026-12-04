@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text;
 using MusicBurner.Optical;
@@ -6,12 +7,17 @@ using MusicBurner.Optical.Mmc;
 
 namespace BurnSpike;
 
-/// <summary>Writes every line to the console and to a log file in %TEMP%\BurnSpike.</summary>
+/// <summary>
+/// Writes every line to the console and to a log file in %TEMP%\BurnSpike. All console and file I/O happens on one
+/// background writer thread fed by a queue, so the burn's WRITE loop never blocks on Console.Write (e.g. a console in
+/// selection mode). Call <see cref="Drain"/> before interactive prompts and before exit.
+/// </summary>
 internal static class Log
 {
-    private static readonly Lock Gate = new();
+    private static readonly BlockingCollection<Action> Queue = new();
     private static StreamWriter? _file;
     private static bool _inProgressLine;
+    private static Thread? _writer;
 
     public static string? FilePath { get; private set; }
 
@@ -21,63 +27,59 @@ internal static class Log
         Directory.CreateDirectory(dir);
         FilePath = Path.Combine(dir, "burnspike-" + DateTime.Now.ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture) + ".log");
         _file = new StreamWriter(FilePath, append: false, new UTF8Encoding(false)) { AutoFlush = true };
+        _writer = new Thread(() =>
+        {
+            foreach (var a in Queue.GetConsumingEnumerable())
+            {
+                try
+                {
+                    a();
+                }
+                catch (IOException)
+                {
+                    // Console or log file gone: nothing sensible to do.
+                }
+            }
+        })
+        {
+            IsBackground = true,
+            Name = "BurnSpike log writer",
+        };
+        _writer.Start();
+    }
+
+    /// <summary>Blocks until everything queued so far is written.</summary>
+    public static void Drain()
+    {
+        if (_writer is null)
+        {
+            return;
+        }
+
+        using var done = new ManualResetEventSlim();
+        Queue.Add(done.Set);
+        done.Wait(TimeSpan.FromSeconds(10));
     }
 
     public static void Close()
     {
-        lock (Gate)
+        Drain();
+        Queue.Add(() =>
         {
+            EndProgressLine();
             _file?.Dispose();
             _file = null;
-        }
+        });
+        Queue.CompleteAdding();
+        _writer?.Join(TimeSpan.FromSeconds(10));
     }
 
-    public static void Line(string text = "")
-    {
-        lock (Gate)
-        {
-            EndProgressLine();
-            Console.WriteLine(text);
-            _file?.WriteLine(Stamp() + text);
-        }
-    }
+    public static void Line(string text = "") => Enqueue(text, text, progress: false, toFile: true);
 
-    public static void Error(string text)
-    {
-        lock (Gate)
-        {
-            EndProgressLine();
-            // stdout, so errors stay in order with the rest of the output when it is captured.
-            Console.WriteLine("!! " + text);
-            _file?.WriteLine(Stamp() + "ERROR " + text);
-        }
-    }
+    public static void Error(string text) => Enqueue("!! " + text, "ERROR " + text, progress: false, toFile: true);
 
-    /// <summary>Overwrites the current console line (progress); the log file gets the line too.</summary>
-    public static void Progress(string text, bool toFile)
-    {
-        lock (Gate)
-        {
-            if (Console.IsOutputRedirected)
-            {
-                // No carriage-return animation in captured output: only the milestone lines.
-                if (toFile)
-                {
-                    Console.WriteLine(text);
-                }
-            }
-            else
-            {
-                Console.Write("\r" + text.PadRight(70));
-                _inProgressLine = true;
-            }
-
-            if (toFile)
-            {
-                _file?.WriteLine(Stamp() + text);
-            }
-        }
-    }
+    /// <summary>Progress line: overwritten in place on an interactive console; milestones also go to the file.</summary>
+    public static void Progress(string text, bool toFile) => Enqueue(text, text, progress: true, toFile);
 
     /// <summary>Logs an exception with its sense data, burn code and full chain.</summary>
     public static void Exception(string context, Exception ex)
@@ -109,6 +111,52 @@ internal static class Log
         }
     }
 
+    private static void Enqueue(string console, string file, bool progress, bool toFile)
+    {
+        var stamp = DateTime.Now.ToString("HH:mm:ss.fff ", CultureInfo.InvariantCulture);
+        void Write()
+        {
+            if (!progress)
+            {
+                EndProgressLine();
+                Console.WriteLine(console);
+            }
+            else if (Console.IsOutputRedirected)
+            {
+                // No carriage-return animation in captured output: only the milestone lines.
+                if (toFile)
+                {
+                    Console.WriteLine(console);
+                }
+            }
+            else
+            {
+                Console.Write("\r" + console.PadRight(70));
+                _inProgressLine = true;
+            }
+
+            if (toFile)
+            {
+                _file?.WriteLine(stamp + file);
+            }
+        }
+
+        if (_writer is null || Queue.IsAddingCompleted)
+        {
+            Write();
+            return;
+        }
+
+        try
+        {
+            Queue.Add(Write);
+        }
+        catch (InvalidOperationException)
+        {
+            Write();
+        }
+    }
+
     private static void EndProgressLine()
     {
         if (_inProgressLine)
@@ -117,6 +165,4 @@ internal static class Log
             _inProgressLine = false;
         }
     }
-
-    private static string Stamp() => DateTime.Now.ToString("HH:mm:ss.fff ", CultureInfo.InvariantCulture);
 }

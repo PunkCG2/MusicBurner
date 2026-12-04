@@ -13,7 +13,9 @@
 // Every MMC CHECK CONDITION (SK/ASC/ASCQ) and every exception is logged to the console and %TEMP%\BurnSpike\*.log.
 
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using BurnSpike;
 using MusicBurner.Audio;
 using MusicBurner.Audio.Native;
@@ -104,18 +106,35 @@ if (simulate && verify)
 var mode = simulate ? "SIMULATE (Test Write)" : burn ? "REAL BURN" : verify ? "VERIFY existing disc" : "PLAN ONLY";
 
 using var cts = new CancellationTokenSource();
+LoggingTransport? activeTransport = null;
+DateTime? lastCtrlC = null;
 Console.CancelKeyPress += (_, e) =>
 {
     e.Cancel = true;
-    if (!cts.IsCancellationRequested)
+    if (cts.IsCancellationRequested)
     {
-        Log.Error("Ctrl+C: cancelling. NOTE: a real burn cancelled mid-way leaves a CD-R unusable.");
-        cts.Cancel();
+        return;
     }
+
+    // Real burn already writing: cancelling ruins the CD-R, so require a second Ctrl+C within 5 s.
+    if (burn && activeTransport is { WriteStarted: true })
+    {
+        var now = DateTime.UtcNow;
+        if (lastCtrlC is not { } prev || now - prev > TimeSpan.FromSeconds(5))
+        {
+            lastCtrlC = now;
+            Log.Error("Ctrl+C during a REAL BURN: cancelling now leaves the CD-R unusable. Press Ctrl+C again within 5 s to cancel anyway.");
+            return;
+        }
+    }
+
+    Log.Error("Ctrl+C: cancelling." + (burn ? " NOTE: a real burn cancelled mid-way leaves a CD-R unusable." : string.Empty));
+    cts.Cancel();
 };
 var ct = cts.Token;
 
 Log.Open();
+Log.Line("Console: " + NativeMethods.DisableQuickEdit());
 try
 {
     return Run();
@@ -140,7 +159,7 @@ int Run()
 {
     Log.Line($"BurnSpike  mode: {mode}");
     Log.Line($"Album folder: {Path.GetFullPath(album)}");
-    Log.Line(string.Create(inv, $"Options: speed={speed}x pause={pauseSec}s initial-silence={initialSilenceSec}s cdtext={(noCdText ? "off" : "on")}"));
+    Log.Line(string.Create(inv, $"Options: speed={SpeedText(speed)} pause={pauseSec}s initial-silence={initialSilenceSec}s cdtext={(noCdText ? "off" : "on")}"));
     Log.Line();
 
     // ---------------------------------------------------------------- tracks
@@ -186,6 +205,8 @@ int Run()
     var project = new BurnProject
     {
         InitialSilenceSectors = (int)Math.Round(initialSilenceSec * 75),
+        // Fixed seed: simulate and burn runs must produce a bit-identical image (compare the logged SHA-256).
+        DitherSeed = 0,
     };
     foreach (var (k, v) in DiscDefaults.FromTracks(tags))
     {
@@ -238,7 +259,9 @@ int Run()
     MediaInfo? media = null;
     if (drive is not null)
     {
-        transport = new LoggingTransport(watcher.Open(drive));
+        // In --simulate the transport refuses SEND CUE SHEET / WRITE unless page 05h was selected with Test Write.
+        transport = new LoggingTransport(watcher.Open(drive)) { RequireTestWrite = simulate };
+        activeTransport = transport;
         try
         {
             media = new MediaInfoProvider().Query(transport);
@@ -296,6 +319,21 @@ int Run()
         {
             Log.Line($"  block: {cdText.Packs.Length / CdTextEncoder.PackSize} packs, lead-in cycle {CdTextEncoder.ToLeadInSectors(cdText).Length / SaoBurner.LeadInSectorBytes} sectors");
         }
+    }
+
+    Log.Line();
+    Log.Line("== Fingerprints (compare between simulate and burn runs) ==");
+    var layoutJson = JsonSerializer.Serialize(layout);
+    Log.Line($"  layout SHA-256: {Sha(Encoding.UTF8.GetBytes(layoutJson))}");
+    Log.Line($"  layout JSON: {layoutJson}");
+    if (cdText is not null)
+    {
+        Log.Line($"  CD-Text packs SHA-256: {Sha(cdText.Packs.Span)} ({cdText.Packs.Length} bytes)");
+        Log.Line($"  CD-Text lead-in SHA-256: {Sha(CdTextEncoder.ToLeadInSectors(cdText))}");
+    }
+    else
+    {
+        Log.Line("  CD-Text: none");
     }
 
     Log.Line();
@@ -413,13 +451,14 @@ int Run()
     {
         Log.Line();
         Log.Line("!!! REAL BURN: this writes the CD-R permanently (it cannot be erased). !!!");
-        Log.Line(string.Create(inv, $"!!! {project.Tracks.Count} tracks, {Msf(layout.LeadOutLba)}, {speed}x, CD-Text {(cdText is null ? "off" : "on")} on {drive!.DisplayName}"));
+        Log.Line(string.Create(inv, $"!!! {project.Tracks.Count} tracks, {Msf(layout.LeadOutLba)}, {SpeedText(speed)},CD-Text {(cdText is null ? "off" : "on")} on {drive!.DisplayName}"));
         if (Console.IsInputRedirected)
         {
             Log.Error("stdin is redirected: the YES confirmation must be typed interactively. Aborting.");
             return 2;
         }
 
+        Log.Drain();
         Console.Write("Type YES (uppercase) to burn, anything else aborts: ");
         var answer = Console.ReadLine();
         if (!string.Equals(answer?.Trim(), "YES", StringComparison.Ordinal))
@@ -431,18 +470,33 @@ int Run()
         Log.Line("Confirmed by user.");
     }
 
+    // Keep the system awake for the whole image/burn/verify run (same thread sets and clears the state).
+    Log.Line(NativeMethods.KeepAwake() ? "System sleep blocked (SetThreadExecutionState)." : "!! SetThreadExecutionState failed: disable sleep manually.");
+    try
+    {
+        return Act(transport, media, project, layout, cdText);
+    }
+    finally
+    {
+        NativeMethods.AllowSleep();
+    }
+}
+
+int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLayout layout, CdTextBlock? cdText)
+{
     // ---------------------------------------------------------------- image
     var tempDir = Path.Combine(Path.GetTempPath(), "BurnSpike");
     Log.Line();
     Log.Line($"== Building PCM image in {tempDir} ({PcmImageBuilder.RequiredBytes(layout) / (1024.0 * 1024.0):0.0} MiB) ==");
     using var image = PcmImageBuilder.Build(project, layout, new PipelineOptions(), tempDir, new FractionProgress("image"), ct);
     Log.Line("Image ready.");
+    Log.Line($"  PCM image SHA-256: {ImageSha(image)} ({image.TotalFrames} frames)");
 
     if (simulate || burn)
     {
         var opts = new BurnOptions(speed, TestWrite: simulate, Bufe: media.BufeCapable);
         Log.Line();
-        Log.Line($"== {(simulate ? "Simulation (TestWrite=true)" : "Burn (TestWrite=false)")}: speed {opts.SpeedX}x, BUFE {opts.Bufe}, CD-Text {(cdText is null ? "off" : "on")} ==");
+        Log.Line($"== {(simulate ? "Simulation (TestWrite=true)" : "Burn (TestWrite=false)")}: speed {SpeedText(opts.SpeedX)}, BUFE {opts.Bufe}, CD-Text {(cdText is null ? "off" : "on")} ==");
         var burner = new SaoBurner(CdTextEncoder.ToLeadInSectors);
         var started = DateTime.Now;
         try
@@ -464,18 +518,39 @@ int Run()
 
         transport.Flush();
         Log.Line($"SaoBurner.Burn returned OK after {(DateTime.Now - started).TotalSeconds:0}s.");
+        if (transport.ReleaseFailure is { } rel)
+        {
+            Log.Error($"WARNING: ReleaseExclusive failed after the {(simulate ? "simulation" : "burn")} ({rel.GetType().Name}: {rel.Message}). " +
+                      "The write itself completed; continuing.");
+        }
 
         if (simulate)
         {
             // Independent blank check: raw READ DISC INFORMATION plus a fresh MediaInfo (no cache).
-            var di = new MmcDevice(transport).ReadDiscInformation();
-            var status = di.Length > 2 ? di[2] & 0x03 : -1;
-            var after = new MediaInfoProvider(probeCdText: false).Query(transport);
+            int status;
+            MediaInfo after;
+            try
+            {
+                var di = new MmcDevice(transport).ReadDiscInformation();
+                status = di.Length > 2 ? di[2] & 0x03 : -1;
+                after = new MediaInfoProvider(probeCdText: false).Query(transport);
+            }
+            catch (OpticalException ex)
+            {
+                transport.Flush();
+                Log.Exception("Post-simulation blank check could not read the disc state", ex);
+                Log.Error("RESULT: simulation finished but its blank check is INCONCLUSIVE. Do NOT burn yet: eject, reinsert, " +
+                          "run --plan-only and confirm 'state: Blank' first.");
+                return 1;
+            }
+
             Log.Line($"READ DISC INFORMATION disc status = {status} ({(status == 0 ? "blank" : status == 1 ? "appendable" : status < 0 ? "short reply" : "complete")})");
             Log.Line($"MediaInfo after simulation: {after.Kind} / {after.State}");
             if (status == 0 && after.State == MediaState.Blank)
             {
                 Log.Line("RESULT: simulation completed and the disc is still BLANK.");
+                Log.Line("NEXT: eject the disc, reinsert it, run this tool with --plan-only and confirm 'state: Blank' " +
+                         "(and the same layout / CD-Text SHA-256) before running --burn.");
                 return 0;
             }
 
@@ -513,6 +588,7 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
         }
 
         transport.Flush();
+        Log.Drain();
         Console.ReadLine();
         refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
         if (refresh == RefreshResult.NeedsReload)
@@ -600,6 +676,12 @@ DriveId? SelectDrive(ImapiDriveWatcher watcher)
 
     if (driveLetter is null)
     {
+        if (watcher.Drives.Count > 1 && (simulate || burn))
+        {
+            Log.Error($"Several drives present: --drive is required with --simulate/--burn. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
+            return null;
+        }
+
         if (watcher.Drives.Count > 1)
         {
             Log.Line($"Several drives; using the first. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
@@ -616,6 +698,25 @@ DriveId? SelectDrive(ImapiDriveWatcher watcher)
     }
 
     return match;
+}
+
+static string SpeedText(int x) => x <= 0 ? "max" : x.ToString(CultureInfo.InvariantCulture) + "x";
+
+static string Sha(ReadOnlySpan<byte> data) => Convert.ToHexString(SHA256.HashData(data));
+
+static string ImageSha(MusicBurner.Core.Audio.IPcmImage image)
+{
+    using var h = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    var buf = new byte[1 << 20];
+    long frame = 0;
+    int n;
+    while ((n = image.Read(frame, buf)) > 0)
+    {
+        h.AppendData(buf, 0, n);
+        frame += n / 4;
+    }
+
+    return Convert.ToHexString(h.GetHashAndReset());
 }
 
 static string Msf(long sectors)
