@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Format" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="Asc_3A" xml:space="preserve">
+    <value>No hay disco en la unidad.</value>
+  </data>
+  <data name="Asc_04_01" xml:space="preserve">
+    <value>La unidad se está preparando; espera unos segundos.</value>
+  </data>
+  <data name="Asc_04_08" xml:space="preserve">
+    <value>La unidad está ocupada escribiendo.</value>
+  </data>
+  <data name="Asc_04" xml:space="preserve">
+    <value>La unidad no está lista.</value>
+  </data>
+  <data name="Asc_28" xml:space="preserve">
+    <value>El disco ha cambiado.</value>
+  </data>
+  <data name="Asc_29" xml:space="preserve">
+    <value>La unidad se ha reiniciado.</value>
+  </data>
+  <data name="Asc_30" xml:space="preserve">
+    <value>Disco incompatible o formato no reconocido.</value>
+  </data>
+  <data name="Asc_0C_09" xml:space="preserve">
+    <value>Se vació el búfer de escritura (buffer underrun).</value>
+  </data>
+  <data name="Asc_0C" xml:space="preserve">
+    <value>Error de escritura en el disco.</value>
+  </data>
+  <data name="Asc_11" xml:space="preserve">
+    <value>Error de lectura irrecuperable.</value>
+  </data>
+  <data name="Asc_20" xml:space="preserve">
+    <value>La unidad no admite este comando.</value>
+  </data>
+  <data name="Asc_21" xml:space="preserve">
+    <value>Dirección fuera del rango del disco.</value>
+  </data>
+  <data name="Asc_24" xml:space="preserve">
+    <value>Campo no válido en el comando.</value>
+  </data>
+  <data name="Asc_26" xml:space="preserve">
+    <value>Parámetro no válido en el comando.</value>
+  </data>
+  <data name="Asc_27" xml:space="preserve">
+    <value>El disco está protegido contra escritura.</value>
+  </data>
+  <data name="Asc_2C" xml:space="preserve">
+    <value>Error de secuencia de comandos.</value>
+  </data>
+  <data name="Asc_53_02" xml:space="preserve">
+    <value>La extracción del disco está bloqueada.</value>
+  </data>
+  <data name="Asc_57" xml:space="preserve">
+    <value>No se puede leer la TOC del disco.</value>
+  </data>
+  <data name="Asc_63" xml:space="preserve">
+    <value>Se alcanzó el final del área de usuario: el disco está lleno.</value>
+  </data>
+  <data name="Asc_64" xml:space="preserve">
+    <value>Modo no válido para esta pista.</value>
+  </data>
+  <data name="Asc_72" xml:space="preserve">
+    <value>Error al cerrar la sesión.</value>
+  </data>
+  <data name="Asc_73_03" xml:space="preserve">
+    <value>Error en el área de calibración de potencia (OPC).</value>
+  </data>
+  <data name="Asc_73" xml:space="preserve">
+    <value>Error de control del CD.</value>
+  </data>
+  <data name="Key_0" xml:space="preserve">
+    <value>Sin información de error.</value>
+  </data>
+  <data name="Key_1" xml:space="preserve">
+    <value>Error recuperado.</value>
+  </data>
+  <data name="Key_2" xml:space="preserve">
+    <value>La unidad no está lista.</value>
+  </data>
+  <data name="Key_3" xml:space="preserve">
+    <value>Error del medio.</value>
+  </data>
+  <data name="Key_4" xml:space="preserve">
+    <value>Error de hardware de la unidad.</value>
+  </data>
+  <data name="Key_5" xml:space="preserve">
+    <value>Solicitud no válida para la unidad.</value>
+  </data>
+  <data name="Key_6" xml:space="preserve">
+    <value>Atención: el estado de la unidad ha cambiado.</value>
+  </data>
+  <data name="Key_7" xml:space="preserve">
+    <value>El disco está protegido.</value>
+  </data>
+  <data name="Key_8" xml:space="preserve">
+    <value>El disco está en blanco o no tiene datos.</value>
+  </data>
+  <data name="Key_9" xml:space="preserve">
+    <value>Error específico del fabricante.</value>
+  </data>
+  <data name="Key_A" xml:space="preserve">
+    <value>Copia abortada.</value>
+  </data>
+  <data name="Key_B" xml:space="preserve">
+    <value>Comando abortado.</value>
+  </data>
+  <data name="Key_Other" xml:space="preserve">
+    <value>Error desconocido de la unidad.</value>
+  </data>
+</root>
