@@ -3,12 +3,16 @@
 //
 // Usage:
 //   BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]
-//             [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only]
+//             [--metadata <file.json>] [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only]
 //
 //   (no action)   plan only (same as --plan-only): no image is built and nothing is written.
 //   --simulate    builds the PCM image, runs SaoBurner with TestWrite=true, then checks that the disc is still blank.
 //   --burn        real burn (TestWrite=false). Needs --i-understand-this-writes-the-disc AND typing YES at the prompt.
 //   --verify      after --burn: MediaRefresher + DiscVerifier. Alone: verifies an already burned disc against the album.
+//
+//   --metadata    UTF-8 JSON overriding CD-Text: { "albumTitle", "albumPerformer", "tracks": [ { "file", "title", "performer" } ] }.
+//                 "file" is an exact file name in the album folder (case-insensitive). When "tracks" is present it must list
+//                 every album file exactly once; a track without "performer" inherits the disc performer.
 //
 // Every MMC CHECK CONDITION (SK/ASC/ASCQ) and every exception is logged to the console and %TEMP%\BurnSpike\*.log.
 
@@ -47,6 +51,7 @@ var burn = false;
 var confirmed = false;
 var verify = false;
 var planOnly = false;
+string? metadataPath = null;
 
 for (var i = 0; i < args.Length; i++)
 {
@@ -68,6 +73,7 @@ for (var i = 0; i < args.Length; i++)
         case ConfirmFlag: confirmed = true; break;
         case "--verify": verify = true; break;
         case "--plan-only": planOnly = true; break;
+        case "--metadata" when hasValue: metadataPath = args[++i]; break;
         default:
             Console.Error.WriteLine($"Unknown or malformed argument: {a}");
             return Usage();
@@ -160,6 +166,11 @@ int Run()
     Log.Line($"BurnSpike  mode: {mode}");
     Log.Line($"Album folder: {Path.GetFullPath(album)}");
     Log.Line(string.Create(inv, $"Options: speed={SpeedText(speed)} pause={pauseSec}s initial-silence={initialSilenceSec}s cdtext={(noCdText ? "off" : "on")}"));
+    if (metadataPath is not null)
+    {
+        Log.Line($"Metadata: {Path.GetFullPath(metadataPath)}");
+    }
+
     Log.Line();
 
     // ---------------------------------------------------------------- tracks
@@ -177,6 +188,42 @@ int Run()
     {
         Log.Error($"No supported audio files ({string.Join(", ", supportedExtensions)}) in {album}");
         return 2;
+    }
+
+    // ---------------------------------------------------------------- metadata (validated before any drive access)
+    AlbumMetadata? metadata = null;
+    var metadataByIndex = new Dictionary<int, MetadataTrack>();
+    if (metadataPath is not null)
+    {
+        if (!File.Exists(metadataPath))
+        {
+            Log.Error($"Metadata file not found: {metadataPath}");
+            return 2;
+        }
+
+        try
+        {
+            metadata = AlbumMetadata.Load(metadataPath);
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"Metadata file unusable ({metadataPath}): {ex.Message}");
+            return 2;
+        }
+
+        var (byIndex, mdErrors) = metadata.Match(files);
+        if (mdErrors.Count > 0)
+        {
+            foreach (var e in mdErrors)
+            {
+                Log.Error("Metadata: " + e);
+            }
+
+            Log.Error("Metadata does not match the album folder: refusing to continue.");
+            return 2;
+        }
+
+        metadataByIndex = byIndex;
     }
 
     Log.Line($"FFmpeg {FfmpegLoader.EnsureLoaded()}");
@@ -250,6 +297,44 @@ int Run()
         project.Tracks.Add(item);
     }
 
+    // ---------------------------------------------------------------- metadata overrides
+    var discFromMetadata = new HashSet<CdTextField>();
+    var titleFromMetadata = new HashSet<int>();
+    var performerFromMetadata = new HashSet<int>();
+    if (metadata is not null)
+    {
+        if (!string.IsNullOrWhiteSpace(metadata.AlbumTitle))
+        {
+            project.Disc.Values[CdTextField.Title] = metadata.AlbumTitle;
+            discFromMetadata.Add(CdTextField.Title);
+        }
+
+        if (!string.IsNullOrWhiteSpace(metadata.AlbumPerformer))
+        {
+            project.Disc.Values[CdTextField.Performer] = metadata.AlbumPerformer;
+            discFromMetadata.Add(CdTextField.Performer);
+        }
+
+        foreach (var (i, mt) in metadataByIndex)
+        {
+            var item = project.Tracks[i];
+            if (!string.IsNullOrWhiteSpace(mt.Title))
+            {
+                item.Own[CdTextField.Title] = mt.Title;
+                titleFromMetadata.Add(i);
+                titleFromFileName.Remove(i);
+            }
+
+            // Performer absent from the entry: inherit the disc performer.
+            item.Own.Remove(CdTextField.Performer);
+            if (!string.IsNullOrWhiteSpace(mt.Performer))
+            {
+                item.Own[CdTextField.Performer] = mt.Performer;
+                performerFromMetadata.Add(i);
+            }
+        }
+    }
+
     var layout = DiscLayoutBuilder.Build(project);
 
     // ---------------------------------------------------------------- drive and media
@@ -297,7 +382,7 @@ int Run()
     var issues = LayoutValidation.Validate(layout, capacity > 0 ? capacity : long.MaxValue);
 
     // ---------------------------------------------------------------- plan
-    PrintPlan(project, layout, infos, titleFromFileName, files);
+    PrintPlan(project, layout, infos, titleFromFileName, files, discFromMetadata, titleFromMetadata, performerFromMetadata);
     Log.Line();
     Log.Line("== CD-Text ==");
     if (noCdText)
@@ -335,6 +420,8 @@ int Run()
     {
         Log.Line("  CD-Text: none");
     }
+
+    Log.Line(metadata is not null ? $"  metadata SHA-256: {metadata.Sha256}" : "  metadata: none");
 
     Log.Line();
     Log.Line("== Drive / media ==");
@@ -627,7 +714,8 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
     return report.Ok;
 }
 
-void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, HashSet<int> titleFromFileName, List<string> files)
+void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, HashSet<int> titleFromFileName, List<string> files,
+    HashSet<CdTextField> discFromMetadata, HashSet<int> titleFromMetadata, HashSet<int> performerFromMetadata)
 {
     Log.Line();
     Log.Line("== Disc ==");
@@ -635,7 +723,7 @@ void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, Ha
     {
         if (project.Disc.Values.TryGetValue(f, out var v) && v is not null)
         {
-            Log.Line($"  {f,-10}: {v}");
+            Log.Line($"  {f,-10}: {v}{(discFromMetadata.Contains(f) ? " [metadata]" : string.Empty)}");
         }
     }
 
@@ -648,9 +736,11 @@ void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, Ha
         var t = project.Tracks[i];
         var l = layout.Tracks[i];
         var info = infos[i];
-        var title = project.Effective(t, CdTextField.Title) + (titleFromFileName.Contains(i) ? " [title from file name]" : string.Empty);
+        var title = project.Effective(t, CdTextField.Title) + (titleFromFileName.Contains(i) ? " [title from file name]" : string.Empty) +
+                    (titleFromMetadata.Contains(i) ? " [metadata]" : string.Empty);
         var performer = project.Effective(t, CdTextField.Performer) ?? "-";
-        var inherited = t.Own.ContainsKey(CdTextField.Performer) ? string.Empty : " (disc)";
+        var inherited = (t.Own.ContainsKey(CdTextField.Performer) ? string.Empty : " (disc)") +
+                        (performerFromMetadata.Contains(i) || (!t.Own.ContainsKey(CdTextField.Performer) && discFromMetadata.Contains(CdTextField.Performer)) ? " [metadata]" : string.Empty);
         Log.Line(string.Create(inv, $"{l.Number,2}. {title}"));
         Log.Line(string.Create(inv, $"    performer: {performer}{inherited}") +
                  (project.Effective(t, CdTextField.Songwriter) is { } sw ? $"   songwriter: {sw}" : string.Empty) +
@@ -736,6 +826,6 @@ static int Usage()
 {
     Console.Error.WriteLine(
         "Usage: BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]\n" +
-        "                 [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only]");
+        "                 [--metadata <file.json>] [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only]");
     return 2;
 }
