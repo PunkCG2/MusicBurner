@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Format" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="Asc_3A" xml:space="preserve">
+    <value>No disc in the drive.</value>
+  </data>
+  <data name="Asc_04_01" xml:space="preserve">
+    <value>The drive is becoming ready; wait a few seconds.</value>
+  </data>
+  <data name="Asc_04_08" xml:space="preserve">
+    <value>The drive is busy with a long write.</value>
+  </data>
+  <data name="Asc_04" xml:space="preserve">
+    <value>The drive is not ready.</value>
+  </data>
+  <data name="Asc_28" xml:space="preserve">
+    <value>The disc was changed.</value>
+  </data>
+  <data name="Asc_29" xml:space="preserve">
+    <value>The drive was reset.</value>
+  </data>
+  <data name="Asc_30" xml:space="preserve">
+    <value>Incompatible disc or unrecognised format.</value>
+  </data>
+  <data name="Asc_0C_09" xml:space="preserve">
+    <value>Write buffer underrun (loss of streaming).</value>
+  </data>
+  <data name="Asc_0C" xml:space="preserve">
+    <value>Write error on the disc.</value>
+  </data>
+  <data name="Asc_11" xml:space="preserve">
+    <value>Unrecovered read error.</value>
+  </data>
+  <data name="Asc_20" xml:space="preserve">
+    <value>The drive does not support this command.</value>
+  </data>
+  <data name="Asc_21" xml:space="preserve">
+    <value>Address out of range.</value>
+  </data>
+  <data name="Asc_24" xml:space="preserve">
+    <value>Invalid field in command.</value>
+  </data>
+  <data name="Asc_26" xml:space="preserve">
+    <value>Invalid field in parameter list.</value>
+  </data>
+  <data name="Asc_27" xml:space="preserve">
+    <value>The disc is write-protected.</value>
+  </data>
+  <data name="Asc_2C" xml:space="preserve">
+    <value>Command sequence error.</value>
+  </data>
+  <data name="Asc_53_02" xml:space="preserve">
+    <value>Medium removal is prevented.</value>
+  </data>
+  <data name="Asc_57" xml:space="preserve">
+    <value>Unable to recover the disc TOC.</value>
+  </data>
+  <data name="Asc_63" xml:space="preserve">
+    <value>End of user area reached: the disc is full.</value>
+  </data>
+  <data name="Asc_64" xml:space="preserve">
+    <value>Illegal mode for this track.</value>
+  </data>
+  <data name="Asc_72" xml:space="preserve">
+    <value>Session fixation error.</value>
+  </data>
+  <data name="Asc_73_03" xml:space="preserve">
+    <value>Power calibration area error (OPC).</value>
+  </data>
+  <data name="Asc_73" xml:space="preserve">
+    <value>CD control error.</value>
+  </data>
+  <data name="Key_0" xml:space="preserve">
+    <value>No error information.</value>
+  </data>
+  <data name="Key_1" xml:space="preserve">
+    <value>Recovered error.</value>
+  </data>
+  <data name="Key_2" xml:space="preserve">
+    <value>The drive is not ready.</value>
+  </data>
+  <data name="Key_3" xml:space="preserve">
+    <value>Medium error.</value>
+  </data>
+  <data name="Key_4" xml:space="preserve">
+    <value>Drive hardware error.</value>
+  </data>
+  <data name="Key_5" xml:space="preserve">
+    <value>Illegal request.</value>
+  </data>
+  <data name="Key_6" xml:space="preserve">
+    <value>Unit attention: the drive state changed.</value>
+  </data>
+  <data name="Key_7" xml:space="preserve">
+    <value>Data protect.</value>
+  </data>
+  <data name="Key_8" xml:space="preserve">
+    <value>Blank check.</value>
+  </data>
+  <data name="Key_9" xml:space="preserve">
+    <value>Vendor-specific error.</value>
+  </data>
+  <data name="Key_A" xml:space="preserve">
+    <value>Copy aborted.</value>
+  </data>
+  <data name="Key_B" xml:space="preserve">
+    <value>Aborted command.</value>
+  </data>
+  <data name="Key_Other" xml:space="preserve">
+    <value>Unknown drive error.</value>
+  </data>
+</root>
