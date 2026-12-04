@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- UI strings, neutral language (English). Every key must also exist in Strings.es.resx. -->
+<root>
+  <resheader name="resmimetype">
+    <value>text/microsoft-resx</value>
+  </resheader>
+  <resheader name="version">
+    <value>2.0</value>
+  </resheader>
+  <resheader name="reader">
+    <value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <resheader name="writer">
+    <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
+  </resheader>
+  <data name="AppTitle" xml:space="preserve"><value>MusicBurner</value></data>
+  <data name="LanguageName_es" xml:space="preserve"><value>Español</value></data>
+  <data name="LanguageName_en" xml:space="preserve"><value>English</value></data>
+  <data name="ThemeDark" xml:space="preserve"><value>☾ Dark</value></data>
+  <data name="ThemeLight" xml:space="preserve"><value>☀ Light</value></data>
+</root>
