@@ -31,6 +31,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MusicBurner.Platform.Window
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MusicBurner.Tags.Tests", "tests\MusicBurner.Tags.Tests\MusicBurner.Tags.Tests.csproj", "{D1A8E1C6-366C-43DD-8E38-934E8FE53657}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MmcCapture", "tools\MmcCapture\MmcCapture.csproj", "{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -185,6 +187,18 @@ Global
 		{D1A8E1C6-366C-43DD-8E38-934E8FE53657}.Release|x64.Build.0 = Release|Any CPU
 		{D1A8E1C6-366C-43DD-8E38-934E8FE53657}.Release|x86.ActiveCfg = Release|Any CPU
 		{D1A8E1C6-366C-43DD-8E38-934E8FE53657}.Release|x86.Build.0 = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|x64.Build.0 = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Debug|x86.Build.0 = Debug|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|Any CPU.Build.0 = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|x64.ActiveCfg = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|x64.Build.0 = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|x86.ActiveCfg = Release|Any CPU
+		{334116C2-5448-4CE0-BBE3-402DD3C4CFFE}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
