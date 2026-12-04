@@ -20,7 +20,34 @@ public static class ExtraKeys
 
     /// <summary>Disc number within the set (unsigned integer).</summary>
     public const string DiscNumber = "DiscNumber";
+
+    /// <summary>
+    /// Write-only: path of an image file to store as the front cover. "" or null removes the front cover;
+    /// other pictures are kept. Reading exposes the cover as <see cref="TrackTags.Cover"/>.
+    /// </summary>
+    public const string Cover = "Cover";
 }
+
+/// <summary>Disc-level values stored in each audio file's tags (spec §11.2).</summary>
+public enum DiscTagField
+{
+    /// <summary>Album title (TALB, ALBUM, WM/AlbumTitle).</summary>
+    AlbumTitle,
+
+    /// <summary>Album artist (TPE2, ALBUMARTIST, WM/AlbumArtist).</summary>
+    AlbumArtist,
+
+    /// <summary>UPC/EAN barcode (TXXX:BARCODE, BARCODE, WM/Barcode).</summary>
+    Upc,
+
+    /// <summary>Genre (TCON, GENRE, WM/Genre); disc-only in CD-Text.</summary>
+    Genre,
+}
+
+/// <summary>An embedded picture.</summary>
+/// <param name="Data">Image bytes.</param>
+/// <param name="MimeType">MIME type, e.g. "image/jpeg".</param>
+public sealed record CoverArt(byte[] Data, string MimeType);
 
 /// <summary>Native tag keys for each format (spec §7.1 table).</summary>
 internal sealed record FormatMap(
@@ -121,6 +148,37 @@ internal static class TagMapping
         }
     }
 
+    /// <summary>
+    /// The tag whose pictures are read and written. FLAC keeps pictures in native PICTURE metadata blocks,
+    /// not in the Vorbis comment; other formats use the native tag.
+    /// </summary>
+    public static Tag PictureTag(TagLib.File file, NativeTagAccess access) =>
+        file is TagLib.Flac.File ? file.GetTag(TagTypes.FlacMetadata, true) : access.Tag;
+
+    /// <summary>Front cover, else the first picture, else null.</summary>
+    public static CoverArt? ReadCover(IPicture[]? pictures)
+    {
+        if (pictures is null || pictures.Length == 0)
+        {
+            return null;
+        }
+
+        var p = pictures.FirstOrDefault(x => x.Type == PictureType.FrontCover) ?? pictures[0];
+        return p.Data is null || p.Data.Count == 0 ? null : new CoverArt(p.Data.Data, p.MimeType ?? "application/octet-stream");
+    }
+
+    /// <summary>Replaces (path) or removes (null/"") the front cover, keeping other pictures.</summary>
+    public static void WriteCover(Tag tag, string? imagePath)
+    {
+        var kept = (tag.Pictures ?? []).Where(p => p.Type != PictureType.FrontCover).ToList();
+        if (!string.IsNullOrEmpty(imagePath))
+        {
+            kept.Insert(0, new Picture(imagePath) { Type = PictureType.FrontCover });
+        }
+
+        tag.Pictures = [.. kept];
+    }
+
     /// <summary>Joins non-empty values; null if there are none.</summary>
     public static string? Join(IEnumerable<string?>? values)
     {
@@ -219,6 +277,12 @@ internal sealed class Id3Access(TagLib.Id3v2.Tag tag) : NativeTagAccess(TagMappi
                 }
 
                 SetOrRemove(frame, list.Count == 0 ? null : [.. list]);
+                if (value is null)
+                {
+                    // Clearing ARRANGER must not let a leftover TPE4 resurface on the next read.
+                    Id3.RemoveFrames(key);
+                }
+
                 return;
             }
         }

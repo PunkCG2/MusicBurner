@@ -74,7 +74,7 @@ public sealed class ProjectFileTests : IDisposable
         ProjectFile.Save(p, Settings, file);
         var (q, s) = ProjectFile.Load(file);
 
-        s.Should().Be(Settings);
+        s.Should().Be(Settings with { InitialSilenceSectors = 300 }); // project value is authoritative
         q.InitialSilenceSectors.Should().Be(300);
         q.DitherSeed.Should().Be(12345);
         q.Disc.Values.Should().BeEquivalentTo(p.Disc.Values);
@@ -194,5 +194,59 @@ public sealed class ProjectFileTests : IDisposable
         text.Should().Contain("\"rg\": \"Album\"");
         text.Should().Contain("\"Title\": \"Album\"");
         text.Should().NotContain("\"Performer\": null");
+    }
+
+    private static readonly string MinimalSettings =
+        """{ "speedX": 8, "defaultPauseSectors": 0, "initialSilenceSectors": 100, "rg": "Off", "verify": false, "copies": 1, "cdTextLanguage": 10, "asciiOnly": false }""";
+
+    [Fact]
+    public void Save_SnapshotInitialSilenceDiffers_ProjectValueWins()
+    {
+        var (p, _, _) = Sample(); // project 300, snapshot 225
+        var file = Path.Combine(_root, "disc.mbproj");
+
+        ProjectFile.Save(p, Settings, file);
+
+        var json = JsonNode.Parse(File.ReadAllText(file))!;
+        json["settings"]!["initialSilenceSectors"]!.GetValue<int>().Should().Be(300);
+        var (q, s) = ProjectFile.Load(file);
+        q.InitialSilenceSectors.Should().Be(300);
+        s.InitialSilenceSectors.Should().Be(300);
+        s.Should().Be(Settings with { InitialSilenceSectors = 300 });
+    }
+
+    [Fact]
+    public void Load_StoredValuesDiffer_ProjectValueWins()
+    {
+        var file = Path.Combine(_root, "hand.mbproj");
+        File.WriteAllText(file, $$"""{ "version": 1, "initialSilenceSectors": 450, "settings": {{MinimalSettings}}, "tracks": [] }""");
+
+        var (q, s) = ProjectFile.Load(file);
+
+        q.InitialSilenceSectors.Should().Be(450);
+        s.InitialSilenceSectors.Should().Be(450);
+    }
+
+    [Fact]
+    public void Load_MissingTopLevelInitialSilence_KeepsModelDefault225()
+    {
+        var file = Path.Combine(_root, "hand.mbproj");
+        File.WriteAllText(file, $$"""{ "version": 1, "settings": {{MinimalSettings}}, "tracks": [] }""");
+
+        var (q, s) = ProjectFile.Load(file);
+
+        q.InitialSilenceSectors.Should().Be(225);
+        s.InitialSilenceSectors.Should().Be(225);
+    }
+
+    [Fact]
+    public void Load_NullTrackEntry_Throws()
+    {
+        var file = Path.Combine(_root, "hand.mbproj");
+        File.WriteAllText(file, $$"""{ "version": 1, "settings": {{MinimalSettings}}, "tracks": [null] }""");
+
+        var act = () => ProjectFile.Load(file);
+
+        act.Should().Throw<ProjectFileException>().WithMessage("*null track*");
     }
 }

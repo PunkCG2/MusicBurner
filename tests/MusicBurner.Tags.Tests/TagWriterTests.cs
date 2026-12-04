@@ -19,9 +19,24 @@ public sealed class TagWriterTests : IDisposable
         [CdTextField.Songwriter] = "S",
         [CdTextField.Composer] = "C",
         [CdTextField.Arranger] = "A",
-        [CdTextField.Genre] = "Jazz",
         [CdTextField.Isrc] = "USABC2400001",
     };
+
+    private static Dictionary<DiscTagField, string?> AllDiscFields() => new()
+    {
+        [DiscTagField.AlbumTitle] = "Alb",
+        [DiscTagField.AlbumArtist] = "AA",
+        [DiscTagField.Upc] = "0724384960650",
+        [DiscTagField.Genre] = "Jazz",
+    };
+
+    private static void ShouldHaveDiscFields(TrackTags tags)
+    {
+        tags.AlbumTitle.Should().Be("Alb");
+        tags.AlbumArtist.Should().Be("AA");
+        tags.Upc.Should().Be("0724384960650");
+        tags.CdText[CdTextField.Genre].Should().Be("Jazz");
+    }
 
     private static byte Id3Version(string path)
     {
@@ -79,9 +94,11 @@ public sealed class TagWriterTests : IDisposable
             _ => AudioFixtures.CreateWav(_dir.Path),
         };
 
-        TagWriter.Write(path, AllTrackFields(), NoExtra);
+        TagWriter.Write(path, AllTrackFields(), NoExtra, AllDiscFields());
 
-        TagReader.Read(path).CdText.Should().BeEquivalentTo(AllTrackFields());
+        var tags = TagReader.Read(path);
+        tags.CdText.Where(kv => kv.Key != CdTextField.Genre).Should().BeEquivalentTo(AllTrackFields());
+        ShouldHaveDiscFields(tags);
     }
 
     [Fact]
@@ -91,10 +108,11 @@ public sealed class TagWriterTests : IDisposable
         var fields = AllTrackFields();
         fields.Remove(CdTextField.Arranger); // ASF has no arranger mapping (§7.1)
 
-        TagWriter.Write(path, fields, new Dictionary<string, string?> { [ExtraKeys.Comment] = "c" });
+        TagWriter.Write(path, fields, new Dictionary<string, string?> { [ExtraKeys.Comment] = "c" }, AllDiscFields());
 
         var tags = TagReader.Read(path);
-        tags.CdText.Should().BeEquivalentTo(fields);
+        tags.CdText.Where(kv => kv.Key != CdTextField.Genre).Should().BeEquivalentTo(fields);
+        ShouldHaveDiscFields(tags);
         tags.Extra[ExtraKeys.Comment].Should().Be("c");
     }
 
@@ -192,5 +210,41 @@ public sealed class TagWriterTests : IDisposable
             new Dictionary<string, string?> { [ExtraKeys.Year] = "abc" });
 
         act.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
+    public void Write_YearUnchanged_DoesNotTruncateFullDate()
+    {
+        var path = AudioFixtures.CreateFlac(_dir.Path);
+        using (var f = TagLib.File.Create(path))
+        {
+            ((TagLib.Ogg.XiphComment)f.GetTag(TagTypes.Xiph, true)).SetField("DATE", "1997-05-12");
+            f.Save();
+        }
+
+        TagWriter.Write(path, new Dictionary<CdTextField, string?>(), new Dictionary<string, string?> { [ExtraKeys.Year] = "1997" });
+
+        using var g = TagLib.File.Create(path);
+        ((TagLib.Ogg.XiphComment)g.GetTag(TagTypes.Xiph, false)).GetFirstField("DATE").Should().Be("1997-05-12");
+    }
+
+    [Fact]
+    public void Write_Id3_ClearingArranger_RemovesTiplRoleAndTpe4()
+    {
+        var path = AudioFixtures.CreateMp3(_dir.Path);
+        using (var f = TagLib.File.Create(path))
+        {
+            var tag = (Id3.Tag)f.GetTag(TagTypes.Id3v2, true);
+            tag.Version = 4;
+            tag.SetTextFrame("TIPL", "producer", "P", "arranger", "Arr");
+            tag.SetTextFrame("TPE4", "Remixer");
+            f.Save();
+        }
+
+        TagWriter.Write(path, new Dictionary<CdTextField, string?> { [CdTextField.Arranger] = null }, NoExtra);
+
+        TagReader.Read(path).CdText.Should().NotContainKey(CdTextField.Arranger);
+        using var g = TagLib.File.Create(path);
+        Id3.TextInformationFrame.Get((Id3.Tag)g.GetTag(TagTypes.Id3v2, false), "TIPL", false).Text.Should().Equal("producer", "P");
     }
 }

@@ -11,6 +11,7 @@ namespace MusicBurner.Tags;
 /// <param name="RgTrackGain">ReplayGain track gain in dB.</param>
 /// <param name="RgAlbumGain">ReplayGain album gain in dB.</param>
 /// <param name="RgTrackPeak">ReplayGain track peak (linear, 1.0 = full scale).</param>
+/// <param name="Cover">Front cover (or the first picture if none is marked front cover); null if there is no picture.</param>
 public sealed record TrackTags(
     IReadOnlyDictionary<CdTextField, string> CdText,
     IReadOnlyDictionary<string, string> Extra,
@@ -19,4 +20,5 @@ public sealed record TrackTags(
     string? Upc,
     double? RgTrackGain,
     double? RgAlbumGain,
-    double? RgTrackPeak);
+    double? RgTrackPeak,
+    CoverArt? Cover = null);

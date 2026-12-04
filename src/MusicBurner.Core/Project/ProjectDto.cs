@@ -8,15 +8,16 @@ internal sealed class ProjectDto
 
     public BurnSettingsSnapshot? Settings { get; set; }
 
-    /// <summary><see cref="Model.BurnProject.InitialSilenceSectors"/>.</summary>
-    public int InitialSilenceSectors { get; set; }
+    /// <summary><see cref="Model.BurnProject.InitialSilenceSectors"/>; absent keeps the model default (225).
+    /// Authoritative over <c>settings.initialSilenceSectors</c>.</summary>
+    public int? InitialSilenceSectors { get; set; }
 
     public int DitherSeed { get; set; }
 
     /// <summary>Disc values keyed by <see cref="Model.CdTextField"/> name. "" is an explicit empty value; null values are not written.</summary>
     public Dictionary<string, string>? Disc { get; set; }
 
-    public List<TrackDto>? Tracks { get; set; }
+    public List<TrackDto?>? Tracks { get; set; }
 }
 
 /// <summary>One track of a <c>.mbproj</c> file.</summary>

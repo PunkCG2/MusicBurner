@@ -26,6 +26,8 @@ public sealed class ProjectFileException : Exception
 /// separators (absolute, still with "/", when no relative path exists, e.g. another drive).
 /// Track <see cref="TrackItem.Own"/> entries that are null are not written (they inherit); "" is kept as an
 /// explicit empty value. <see cref="TrackItem.SourceFrames"/> is not stored: it is recomputed on decode.
+/// <see cref="BurnProject.InitialSilenceSectors"/> is authoritative: the snapshot's copy is overwritten with it
+/// on save and on load.
 /// </remarks>
 public static class ProjectFile
 {
@@ -53,11 +55,12 @@ public static class ProjectFile
         var dto = new ProjectDto
         {
             Version = CurrentVersion,
-            Settings = s,
+            // The project value is authoritative; keep the snapshot copy consistent with it.
+            Settings = s with { InitialSilenceSectors = p.InitialSilenceSectors },
             InitialSilenceSectors = p.InitialSilenceSectors,
             DitherSeed = p.DitherSeed,
             Disc = NonNull(p.Disc.Values),
-            Tracks = p.Tracks.Select(t => new TrackDto
+            Tracks = p.Tracks.Select(t => (TrackDto?)new TrackDto
             {
                 Path = ToStoredPath(baseDir, t.SourcePath),
                 PauseBeforeSectors = t.PauseBeforeSectors,
@@ -112,17 +115,25 @@ public static class ProjectFile
             throw new ProjectFileException($"'{path}' is not a valid MusicBurner project: {ex.Message}", ex);
         }
 
-        var settings = dto.Settings ?? throw new ProjectFileException($"'{path}' has no \"settings\".");
+        var stored = dto.Settings ?? throw new ProjectFileException($"'{path}' has no \"settings\".");
 
-        var project = new BurnProject
+        var project = new BurnProject { DitherSeed = dto.DitherSeed };
+        if (dto.InitialSilenceSectors is { } silence)
         {
-            InitialSilenceSectors = dto.InitialSilenceSectors,
-            DitherSeed = dto.DitherSeed,
-        };
+            project.InitialSilenceSectors = silence;
+        }
+
+        // The project value is authoritative over the snapshot copy.
+        var settings = stored with { InitialSilenceSectors = project.InitialSilenceSectors };
         CopyFields(dto.Disc, project.Disc.Values, path);
 
         foreach (var t in dto.Tracks ?? [])
         {
+            if (t is null)
+            {
+                throw new ProjectFileException($"'{path}' has a null track entry.");
+            }
+
             if (string.IsNullOrEmpty(t.Path))
             {
                 throw new ProjectFileException($"'{path}' has a track without \"path\".");

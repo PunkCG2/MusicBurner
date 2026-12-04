@@ -265,4 +265,38 @@ public sealed class TagReaderTests : IDisposable
         tags.CdText[CdTextField.Title].Should().Be("Wave Title");
         tags.CdText[CdTextField.Composer].Should().Be("Wave Composer");
     }
+
+    // ---------- Fallback to TagLib#'s generic tag ----------
+
+    [Fact]
+    public void Read_Id3v1OnlyMp3_FallsBackToGenericTag()
+    {
+        var path = AudioFixtures.CreateMp3(_dir.Path);
+        // Hand-written ID3v1 block (TagLib# would also add an ID3v2 tag on save).
+        var v1 = new byte[128];
+        void Put(int offset, string s) => System.Text.Encoding.Latin1.GetBytes(s).CopyTo(v1, offset);
+        Put(0, "TAG");
+        Put(3, "Old Title");
+        Put(33, "Old Artist");
+        Put(63, "Old Album");
+        Put(93, "1985");
+        v1[127] = 17; // Rock
+        using (var s = System.IO.File.Open(path, FileMode.Append))
+        {
+            s.Write(v1);
+        }
+
+        using (var check = TagLib.File.Create(path))
+        {
+            check.TagTypesOnDisk.Should().Be(TagTypes.Id3v1);
+        }
+
+        var tags = TagReader.Read(path);
+
+        tags.CdText[CdTextField.Title].Should().Be("Old Title");
+        tags.CdText[CdTextField.Performer].Should().Be("Old Artist");
+        tags.CdText[CdTextField.Genre].Should().Be("Rock");
+        tags.AlbumTitle.Should().Be("Old Album");
+        tags.Extra[ExtraKeys.Year].Should().Be("1985");
+    }
 }
