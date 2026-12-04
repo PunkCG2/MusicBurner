@@ -54,11 +54,11 @@ public sealed class MmcDevice(IMmcTransport t)
     public byte[] ReadAtip() => In(Cdb.ReadToc(4, 0, msf: true, 28), 28, QueryTimeout);
 
     /// <summary>READ TOC/PMA/ATIP with the given <paramref name="format"/> and track/session, LBA addressing
-    /// (formats 2 and 5 are MSF/packs regardless).</summary>
-    public byte[] ReadToc(byte format, byte track)
+    /// (formats 2 and 5 are MSF/packs regardless). <paramref name="timeout"/> defaults to <see cref="QueryTimeout"/>.</summary>
+    public byte[] ReadToc(byte format, byte track, TimeSpan? timeout = null)
     {
         var alloc = Cap(0xFFFE);
-        return In(Cdb.ReadToc(format, track, msf: format is 2, (ushort)alloc), alloc, QueryTimeout);
+        return In(Cdb.ReadToc(format, track, msf: format is 2, (ushort)alloc), alloc, timeout ?? QueryTimeout);
     }
 
     /// <summary>

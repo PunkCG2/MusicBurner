@@ -595,12 +595,6 @@ int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLa
         {
             burner.Burn(transport, layout, image, cdText, opts, new PhaseProgress(), ct);
         }
-        catch (BurnException ex) when (ex.Code == "TestWriteNotHonored")
-        {
-            transport.Flush();
-            Log.Exception("SIMULATION NOT HONORED: the drive reports the disc is no longer blank", ex);
-            return 1;
-        }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             transport.Flush();
@@ -618,6 +612,16 @@ int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLa
 
         if (simulate)
         {
+            // GU90N: right after a simulation the drive reports a phantom CLOSED disc (full TOC, garbage on READ CD)
+            // until the disc is ejected and reinserted. The disc state is only read after that reload.
+            Log.Line("Simulation finished. The drive's view of the disc is not trustworthy until it is reloaded.");
+            if (!ReloadDisc(transport, "Remove the disc and put it back in (close the tray) to check the simulation"))
+            {
+                Log.Error("RESULT: simulation finished but its blank check is INCONCLUSIVE (the disc was not reloaded). " +
+                          "Do NOT burn yet: eject, reinsert, run --plan-only and confirm 'state: Blank' first.");
+                return 1;
+            }
+
             // Independent blank check: raw READ DISC INFORMATION plus a fresh MediaInfo (no cache).
             int status;
             MediaInfo after;
@@ -637,16 +641,37 @@ int Act(LoggingTransport transport, MediaInfo media, BurnProject project, DiscLa
             }
 
             Log.Line($"READ DISC INFORMATION disc status = {status} ({(status == 0 ? "blank" : status == 1 ? "appendable" : status < 0 ? "short reply" : "complete")})");
-            Log.Line($"MediaInfo after simulation: {after.Kind} / {after.State}");
+            Log.Line($"MediaInfo after simulation and reload: {after.Kind} / {after.State}, lead-in {after.LeadInStartLba}, " +
+                     $"last lead-out {after.LastLeadOutLba} (before: {media.Kind}, {media.LeadInStartLba}, {media.LastLeadOutLba})");
+            if (status < 0 || after.Kind is not (MediaKind.CdR or MediaKind.CdRw) || after.State == MediaState.None)
+            {
+                Log.Error("RESULT: simulation finished but its blank check is INCONCLUSIVE (no readable CD after the reload). " +
+                          "Do NOT burn yet: reinsert the disc, run --plan-only and confirm 'state: Blank' first.");
+                return 1;
+            }
+
+            // Values a disc does not report (0) are not compared, so an unknown ATIP never hides a real burn.
+            static bool Same(long a, long b) => a == 0 || b == 0 || a == b;
+            if (after.Kind != media.Kind || !Same(after.LeadInStartLba, media.LeadInStartLba) ||
+                !Same(after.LastLeadOutLba, media.LastLeadOutLba))
+            {
+                Log.Error("RESULT: INCONCLUSIVE: a DIFFERENT disc was reinserted (ATIP / capacity differ). " +
+                          "Insert the simulated disc and run --plan-only to confirm 'state: Blank'.");
+                return 1;
+            }
+
             if (status == 0 && after.State == MediaState.Blank)
             {
-                Log.Line("RESULT: simulation completed and the disc is still BLANK.");
-                Log.Line("NEXT: eject the disc, reinsert it, run this tool with --plan-only and confirm 'state: Blank' " +
+                Log.Line("RESULT: simulation completed and the reloaded disc is still BLANK.");
+                Log.Line("NEXT: run this tool with --plan-only and confirm 'state: Blank' " +
                          "(and the same layout / CD-Text SHA-256) before running --burn.");
                 return 0;
             }
 
-            Log.Error("RESULT: simulation NOT respected: the disc is no longer blank.");
+            Log.Error("RESULT: SIMULATION NOT HONORED: the disc is still written after it was ejected and reinserted. " +
+                      "The drive burned it for real.");
+            Log.Line("Verifying it like a real burn.");
+            RunVerify(transport, layout, image, cdText);
             return 1;
         }
 
@@ -665,45 +690,54 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
     Log.Line();
     Log.Line("== Verify ==");
     var dev = new MmcDevice(transport);
-    Log.Line("Refreshing media (waiting for a TOC, up to 90 s)...");
-    var refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
-    if (refresh == RefreshResult.NeedsReload)
-    {
-        Log.Line("No TOC yet: ejecting. Close the tray (reinsert the disc) and press Enter.");
-        try
-        {
-            dev.StartStop(eject: true);
-        }
-        catch (OpticalException ex)
-        {
-            Log.Exception("Eject failed (eject manually)", ex);
-        }
-
-        transport.Flush();
-        Log.Drain();
-        Console.ReadLine();
-        refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
-        if (refresh == RefreshResult.NeedsReload)
-        {
-            Log.Error("Still no TOC after reload: cannot verify. Re-run later with --verify only.");
-            return false;
-        }
-    }
-
-    transport.Flush();
-    Log.Line("TOC present.");
-
     VerifyReport report;
     var verifyClock = System.Diagnostics.Stopwatch.StartNew();
-    try
+    for (var attempt = 0; ; attempt++)
     {
-        report = new DiscVerifier().Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
-    }
-    catch (Exception ex) when (ex is not OperationCanceledException)
-    {
+        // The drive (or Windows) may eject the disc right after a burn: refresh before verifying, and ask for the
+        // disc when there is no TOC or no medium.
+        Log.Line("Refreshing media (waiting for a TOC, up to 90 s)...");
+        var refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
+        if (refresh == RefreshResult.NeedsReload)
+        {
+            if (!ReloadDisc(transport, "No TOC yet. Close the tray (reinsert the disc)"))
+            {
+                Log.Error("The disc was not reloaded: cannot verify. Re-run later with --verify only.");
+                return false;
+            }
+
+            refresh = MediaRefresher.Refresh(dev, TimeSpan.FromSeconds(90));
+            if (refresh == RefreshResult.NeedsReload)
+            {
+                Log.Error("Still no TOC after reload: cannot verify. Re-run later with --verify only.");
+                return false;
+            }
+        }
+
         transport.Flush();
-        Log.Exception("Verification failed", ex);
-        return false;
+        Log.Line("TOC present.");
+        try
+        {
+            report = new DiscVerifier().Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
+            break;
+        }
+        catch (MediumLostException ex) when (attempt == 0)
+        {
+            // NoMedium / MediumChanged: the disc went away. Ask for it and verify once more.
+            transport.Flush();
+            Log.Exception($"Verification interrupted ({ex.Code})", ex);
+            if (!ReloadDisc(transport, "Reinsert the disc (close the tray) to verify it"))
+            {
+                Log.Error("The disc was not reloaded: cannot verify. Re-run later with --verify only.");
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            transport.Flush();
+            Log.Exception("Verification failed", ex);
+            return false;
+        }
     }
 
     transport.Flush();
@@ -719,6 +753,106 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
     Log.Line(string.Create(inv, $"Verify time: {verifyClock.Elapsed.TotalSeconds:0} s"));
     Log.Line($"RESULT: verify {(report.Ok ? "OK" : "FAILED")}");
     return report.Ok;
+}
+
+// Ejects (best effort), asks the user to take the disc out and put it back, and waits until the drive is ready with a
+// disc again. False when the user gives up (types q) or stdin is not interactive.
+bool ReloadDisc(LoggingTransport transport, string prompt)
+{
+    var dev = new MmcDevice(transport);
+    transport.ReleaseExclusive();
+    if (Console.IsInputRedirected)
+    {
+        Log.Error("stdin is redirected: cannot ask for the disc to be reloaded.");
+        return false;
+    }
+
+    // The disc must be SEEN absent (TEST UNIT READY 02/3A) before the reinserted one is trusted: only an unload clears
+    // the drive's state. A drive that acknowledges the eject without unloading is asked again.
+    while (true)
+    {
+        try
+        {
+            dev.StartStop(eject: true);
+            Log.Line("Eject command accepted.");
+        }
+        catch (OpticalException ex)
+        {
+            Log.Exception("Eject failed (take the disc out by hand)", ex);
+        }
+
+        transport.Flush();
+        if (SawNoMedium(dev, TimeSpan.FromSeconds(30)))
+        {
+            Log.Line("The drive reports no disc (unloaded).");
+            break;
+        }
+
+        transport.Flush();
+        Log.Drain();
+        Console.Write("The drive has not reported the disc as removed. Take the disc OUT, then press Enter (q gives up): ");
+        if (string.Equals(Console.ReadLine()?.Trim(), "q", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+    }
+
+    while (true)
+    {
+        Log.Drain();
+        Console.Write($"{prompt}, then press Enter (q gives up): ");
+        if (string.Equals(Console.ReadLine()?.Trim(), "q", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (ReadyWaiter.Wait(dev, Thread.Sleep, ct) == ReadyState.Ready)
+            {
+                transport.Flush();
+                Log.Line("Disc loaded and drive ready.");
+                return true;
+            }
+
+            Log.Line("The drive reports no disc.");
+        }
+        catch (OpticalException ex)
+        {
+            Log.Exception("The drive is not ready", ex);
+        }
+
+        transport.Flush();
+    }
+}
+
+// Polls TEST UNIT READY until it reports no medium (02/3A) or the limit passes.
+bool SawNoMedium(MmcDevice dev, TimeSpan limit)
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    while (true)
+    {
+        ct.ThrowIfCancellationRequested();
+        try
+        {
+            dev.TestUnitReady();
+        }
+        catch (OpticalException ex) when (ex.Sense is { Asc: 0x3A })
+        {
+            return true;
+        }
+        catch (OpticalException)
+        {
+            // Not ready / unit attention: keep polling.
+        }
+
+        if (clock.Elapsed >= limit)
+        {
+            return false;
+        }
+
+        Thread.Sleep(500);
+    }
 }
 
 void PrintPlan(BurnProject project, DiscLayout layout, List<AudioInfo> infos, HashSet<int> titleFromFileName, List<string> files,

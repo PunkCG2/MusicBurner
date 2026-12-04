@@ -15,6 +15,14 @@ public sealed class FakeMediaInfo : IMediaInfoProvider
     /// <summary>Medium returned by <see cref="Query"/>.</summary>
     public MediaInfo Current { get; set; } = BlankCdR80;
 
+    /// <summary>Set by the demo eject: the next query reports no disc (tray open), then <see cref="Current"/> again.</summary>
+    public bool Ejected { get; set; }
+
     /// <inheritdoc />
-    public MediaInfo Query(IMmcTransport t) => Current;
+    public MediaInfo Query(IMmcTransport t)
+    {
+        if (!Ejected) return Current;
+        Ejected = false;
+        return new MediaInfo(MediaKind.None, MediaState.None, 0, 0, [], false, false, false);
+    }
 }

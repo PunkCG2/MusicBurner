@@ -405,26 +405,31 @@ public class SaoBurnerTests
     }
 
     [Fact]
-    public void Burn_TestWrite_AfterwardsChecksDiscStillBlank()
+    public void Burn_TestWrite_DoesNotJudgeBlanknessAndAsksForReload()
     {
-        var t = Burn(SyntheticDrive.BlankCdr(), new BurnOptions(24, true, true));
-
-        t.Opcodes[^1].Should().Be(0x51);
-    }
-
-    [Fact]
-    public void Burn_TestWrite_DiscWritten_ThrowsTestWriteNotHonored()
-    {
+        // GU90N: after a simulation the drive reports a phantom CLOSED disc until it is ejected and reinserted.
         var t = SyntheticDrive.BlankCdr();
         var reads = 0;
         t.On(c => c[0] == 0x51, _ => FakeResponse.Data(SyntheticDrive.DiscInformation(status: (byte)(++reads == 1 ? 0 : 2))));
+        var p = new ListProgress();
 
-        var act = () => Burn(t, new BurnOptions(24, true, true));
+        Burn(t, new BurnOptions(24, true, true), p: p);
 
-        var ex = act.Should().Throw<BurnException>().Which;
-        ex.Code.Should().Be("TestWriteNotHonored");
-        ex.Message.Should().Contain("phantom").And.Contain("eject");
+        t.CallsOf(0x51).Should().ContainSingle("only the pre-burn blank check; the post-simulation state is not trusted");
+        p.Items[^1].Should().Be(new BurnProgress(BurnPhase.SimulationNeedsReload, 1));
+        p.Items.Should().NotContain(x => x.Phase == BurnPhase.Done, "the simulation is not confirmed until the reload check");
+        t.Opcodes.Should().NotContain(0x1B, "the burner never ejects; the caller does");
         t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_RealBurn_EndsWithDone()
+    {
+        var p = new ListProgress();
+
+        Burn(SyntheticDrive.BlankCdr(), p: p);
+
+        p.Items[^1].Should().Be(new BurnProgress(BurnPhase.Done, 1));
     }
 
     [Fact]

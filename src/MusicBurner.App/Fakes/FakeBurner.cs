@@ -19,7 +19,7 @@ public sealed class FakeBurner : IDiscBurner
         Simulate(Duration * 0.1, BurnPhase.LeadIn, p, ct);
         Simulate(Duration * 0.7, BurnPhase.Program, p, ct);
         Simulate(Duration * 0.1, BurnPhase.Finalizing, p, ct);
-        p.Report(new BurnProgress(BurnPhase.Done, 1));
+        p.Report(new BurnProgress(o.TestWrite ? BurnPhase.SimulationNeedsReload : BurnPhase.Done, 1));
     }
 
     internal static void Simulate(TimeSpan span, BurnPhase phase, IProgress<BurnProgress> p, CancellationToken ct)

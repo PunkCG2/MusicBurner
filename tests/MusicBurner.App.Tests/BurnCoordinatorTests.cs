@@ -35,6 +35,7 @@ public sealed class BurnCoordinatorTests : IDisposable
     {
         Localizer.Instance.Language = "en";
         _flags = new DriveFlags(_settings, () => _saves++);
+        _handling.OnEject = () => _media.Ejected = true;
     }
 
     private int _saves;
@@ -369,7 +370,7 @@ public sealed class BurnCoordinatorTests : IDisposable
         _watcher.Transport = () => new InquiryTransport("HL-DT-ST", "DVD+-RW GU90N", "A1C2");
         _settings.TestWrite = true;
         _settings.Verify = false;
-        _burner.Throw = new BurnException("TestWriteNotHonored");
+        BurnsForRealDespiteSimulation();
 
         var outcome = await RunAsync(Project());
 
@@ -409,7 +410,7 @@ public sealed class BurnCoordinatorTests : IDisposable
     {
         using var cts = new CancellationTokenSource();
         _settings.TestWrite = true;
-        _burner.Throw = new BurnException("TestWriteNotHonored");
+        BurnsForRealDespiteSimulation();
         _verifier.OnVerify = () =>
         {
             cts.Cancel();
@@ -425,6 +426,282 @@ public sealed class BurnCoordinatorTests : IDisposable
         BurnMessages.Warnings(outcome).Should().Contain("The verification was cancelled.");
         _settings.TestWriteNotHonoredDrives.Should().ContainSingle("the drive is flagged even though the run was cancelled");
         _images.Built.Single().Disposed.Should().BeTrue();
+    }
+
+    /// <summary>
+    /// The drive ignores Test Write: the disc is closed after the "simulation" and still closed after the reload.
+    /// </summary>
+    private void BurnsForRealDespiteSimulation()
+    {
+        var closed = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _burner.OnBurn = () => _media.Current = closed;
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = closed;
+            return Task.CompletedTask;
+        };
+    }
+
+    /// <summary>GU90N: right after a simulation the drive reports a phantom CLOSED disc; after a reload it is blank.</summary>
+    private void PhantomClosedAfterSimulation()
+    {
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_PhantomClosedState_ReloadsThenConfirmsBlank()
+    {
+        _watcher.Transport = () => new InquiryTransport("HL-DT-ST", "DVD+-RW GU90N", "A1C2");
+        _settings.TestWrite = true;
+        PhantomClosedAfterSimulation();
+        var lcd = new LcdViewModel(_settings);
+        Localizer.Instance.Language = "es";
+        var ui = new ListProgress(u => u.ApplyTo(lcd));
+        string? shown = null;
+        _handling.OnEject = () =>
+        {
+            _media.Current = null;
+            shown = null;
+        };
+        var delay = _delay;
+        _delay = (t, ct) =>
+        {
+            shown ??= lcd.AlertLine;
+            return delay(t, ct);
+        };
+
+        var outcome = await Create().RunAsync(Project(), _settings, ui, default, _prompts);
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.Code.Should().BeNull("the phantom closed state right after the simulation is not a real burn");
+        outcome.Simulated.Should().BeTrue();
+        outcome.BurnedDespiteSimulation.Should().BeFalse();
+        _handling.EjectCount.Should().Be(1, "the disc is ejected so that the drive forgets the simulation");
+        ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Rec, LcdUpdateKind.ReloadForSimulationCheck);
+        shown.Should().Be("SACA Y VUELVE A METER EL DISCO PARA COMPROBAR LA SIMULACIÓN");
+        _flags.TestWriteConfirmed(Drive).Should().BeTrue("the reloaded disc is blank");
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
+        _verifier.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_EjectFails_WaitsForDiscRemovedAndReinserted()
+    {
+        _settings.TestWrite = true;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => throw new OpticalException("eject refused");
+        var polls = 0;
+        _delay = (_, _) =>
+        {
+            // Phantom state for two polls (the user has not taken the disc out yet), then out, then back in.
+            _media.Current = ++polls switch
+            {
+                <= 2 => FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed },
+                3 => null,
+                _ => FakeMediaInfo.BlankCdR80,
+            };
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().BeNull();
+        outcome.Simulated.Should().BeTrue();
+        polls.Should().Be(4, "the disc state is read only after it was taken out and put back");
+        _flags.TestWriteConfirmed(Drive).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_EjectAcknowledgedButDiscNeverAbsent_PromptsAgainBeforeJudging()
+    {
+        // The drive acknowledged START STOP but the disc never showed as absent: the phantom state must not be judged.
+        _settings.TestWrite = true;
+        var phantom = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _burner.OnBurn = () => _media.Current = phantom;
+        _handling.OnEject = () =>
+        {
+            if (_handling.EjectCount == 2) _media.Current = null; // the second eject really unloads
+        };
+        var polls = 0;
+        _delay = (_, _) =>
+        {
+            polls++;
+            if (_media.Current is null) _media.Current = FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().BeNull("a disc that was never seen absent is not judged");
+        outcome.Simulated.Should().BeTrue();
+        _handling.EjectCount.Should().Be(2, "the user is asked again after the unload timeout");
+        _ui.Kinds.Count(k => k == LcdUpdateKind.ReloadForSimulationCheck).Should().Be(2);
+        polls.Should().BeGreaterThanOrEqualTo((int)(TimeSpan.FromSeconds(30) / TimeSpan.FromSeconds(2)));
+        _flags.TestWriteConfirmed(Drive).Should().BeTrue();
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_DifferentBlankDiscReinserted_NoVerdict()
+    {
+        _settings.TestWrite = true;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80 with { LastLeadOutLba = 336_075 }; // a 74-min blank
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("SimulationOtherDisc");
+        outcome.Simulated.Should().BeFalse();
+        BurnMessages.Describe(outcome).Should().Contain("different disc");
+        Localizer.Instance.Language = "es";
+        BurnMessages.Describe(outcome).Should().Contain("otro disco");
+        _flags.TestWriteConfirmed(Drive).Should().BeFalse();
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_DifferentWrittenDiscReinserted_NotFlaggedAsNotHonored()
+    {
+        _settings.TestWrite = true;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed, LeadInStartLba = -11_077 };
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("SimulationOtherDisc");
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
+        _verifier.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_WrittenDiscWithUnreadableAtip_StillNotHonored()
+    {
+        // A closed disc may report no lead-in / lead-out (FFh fields, no ATIP): unknown values do not count as "another disc".
+        _settings.TestWrite = true;
+        var closed = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed, LeadInStartLba = 0, LastLeadOutLba = 0 };
+        _burner.OnBurn = () => _media.Current = closed;
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = closed;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("TestWriteNotHonored");
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_CancelledWhileWaitingForReload_DriveNotJudged()
+    {
+        using var cts = new CancellationTokenSource();
+        _settings.TestWrite = true;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, ct) =>
+        {
+            cts.Cancel();
+            ct.ThrowIfCancellationRequested();
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project(), ct: cts.Token);
+
+        outcome.Result.Should().Be(BurnResult.Cancelled);
+        _flags.TestWriteConfirmed(Drive).Should().BeFalse();
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Burn_Verify_DiscEjectedAfterBurn_AsksToReinsertThenVerifiesOnce()
+    {
+        // GU90N: Windows ejected the disc right after the burn; the verifier aborts with NoMedium at once.
+        _settings.Verify = true;
+        _verifier.ThrowOnCall = 1;
+        _verifier.Error = new MediumLostException(MediumLostException.NoMedium, "No disc in the drive");
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.Warnings.Should().BeEmpty();
+        _verifier.Calls.Should().Be(2);
+        outcome.Reports.Should().ContainSingle();
+        _ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Verify, LcdUpdateKind.CloseTray, LcdUpdateKind.Verify,
+                                          LcdUpdateKind.VerifyResult);
+    }
+
+    [Fact]
+    public async Task Burn_Verify_MediumLostTwice_WarnsWithoutLooping()
+    {
+        _settings.Verify = true;
+        _verifier.ThrowAlways = true;
+        _verifier.Error = new MediumLostException(MediumLostException.MediumChanged, "The disc was changed");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _verifier.Calls.Should().Be(2, "one retry after the reinsert, no more");
+        outcome.Warnings.Should().ContainSingle().Which.Should().StartWith("VerifyFailed:");
+        outcome.Reports.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void BurnMessages_SimulationUnchecked_BothLanguages()
+    {
+        Localizer.Instance.Language = "es";
+        BurnMessages.ForCode("SimulationUnchecked").Should().Contain("simulación");
+        BurnMessages.ForCode("SimulationOtherDisc").Should().Contain("otro disco");
+        Localizer.Instance.Language = "en";
+        BurnMessages.ForCode("SimulationUnchecked").Should().Contain("simulation");
+        BurnMessages.ForCode("SimulationOtherDisc").Should().Contain("simulation");
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_ReloadedDiscUnreadable_WarnsAndDoesNotJudgeDrive()
+    {
+        _settings.TestWrite = true;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.Other, State = MediaState.Closed };
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        outcome.Code.Should().Be("SimulationUnchecked");
+        outcome.Simulated.Should().BeFalse("nothing proves the disc stayed blank");
+        outcome.BurnedDespiteSimulation.Should().BeFalse();
+        BurnMessages.Describe(outcome).Should().Contain("unchecked");
+        _flags.TestWriteConfirmed(Drive).Should().BeFalse();
+        _settings.TestWriteNotHonoredDrives.Should().BeEmpty();
     }
 
     [Fact]
@@ -775,11 +1052,22 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public int Queries { get; private set; }
 
+        /// <summary>Set by an eject: the next query reports no disc (the tray is open), then the disc is back.</summary>
+        public bool Ejected { get; set; }
+
         public MediaInfo Query(IMmcTransport t)
         {
             Queries++;
-            return Current ?? new MediaInfo(MediaKind.None, MediaState.None, 0, 0, [], false, false, false);
+            if (Ejected)
+            {
+                Ejected = false;
+                return NoDisc;
+            }
+
+            return Current ?? NoDisc;
         }
+
+        private static readonly MediaInfo NoDisc = new(MediaKind.None, MediaState.None, 0, 0, [], false, false, false);
     }
 
     private sealed class TestWatcher : IDriveWatcher
@@ -889,11 +1177,13 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public Action? OnVerify { get; set; }
 
+        public bool ThrowAlways { get; set; }
+
         public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
                                    IProgress<BurnProgress> p, CancellationToken ct)
         {
             Calls++;
-            if (Calls == ThrowOnCall && Error is not null) throw Error;
+            if ((ThrowAlways || Calls == ThrowOnCall) && Error is not null) throw Error;
             OnVerify?.Invoke();
             p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
             var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,

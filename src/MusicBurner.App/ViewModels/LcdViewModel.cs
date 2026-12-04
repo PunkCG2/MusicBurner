@@ -21,6 +21,7 @@ public enum LcdState
     VerifyErr,
     InsertDisc,
     CloseTray,
+    ReloadDisc,
     Preparing,
     Erasing,
 }
@@ -191,6 +192,13 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>Shows <c>CLOSE THE TRAY</c>.</summary>
     public void ShowCloseTray() => ShowOperation(LcdState.CloseTray, () => _loc["LcdCloseTray"], FillFraction);
+
+    /// <summary>
+    /// Shows <c>REMOVE AND REINSERT THE DISC TO CHECK THE SIMULATION</c>: after a simulation the drive's view of the
+    /// disc is only trustworthy once the disc has been reloaded.
+    /// </summary>
+    public void ShowReloadForSimulationCheck() =>
+        ShowOperation(LcdState.ReloadDisc, () => _loc["LcdReloadSimulation"], FillFraction);
 
     /// <summary>Leaves an operation state and returns to the medium/project view.</summary>
     public void EndOperation()

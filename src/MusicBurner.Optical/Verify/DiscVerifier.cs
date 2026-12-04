@@ -63,6 +63,15 @@ public sealed class DiscVerifier : IDiscVerifier
     /// <summary>Clock of the stall guard.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
 
+    /// <summary>Wait primitive of the bounded ready-wait (<see cref="ReadyWaiter"/>) after NOT READY 02/04h.</summary>
+    public Action<TimeSpan> Delay { get; init; } = Thread.Sleep;
+
+    /// <summary>
+    /// Timeout of the CD-Text read (READ TOC format 5). Right after a burn the drive may take longer than the usual
+    /// query timeout to answer it (GU90N: a 10 s timeout without sense data).
+    /// </summary>
+    public static readonly TimeSpan CdTextReadTimeout = TimeSpan.FromSeconds(30);
+
     /// <inheritdoc />
     /// <remarks>
     /// <para><see cref="VerifyReport.ReadOffsetSamples"/> is the combined write + read offset of this burn and drive, in
@@ -74,6 +83,11 @@ public sealed class DiscVerifier : IDiscVerifier
     /// (read sectors with at least one C2 flag) without failing the track on their own: the sample comparison is
     /// authoritative. If the drive rejects READ CD with C2 (sense key 5), C2 is disabled and the chunk is
     /// re-read without it.</para>
+    /// <para>A lost disc aborts at once with <see cref="MediumLostException"/> (no per-sector retries): sense 02/3Ah is
+    /// <see cref="MediumLostException.NoMedium"/>, unit attention 06/28h or 06/29h is
+    /// <see cref="MediumLostException.MediumChanged"/>. NOT READY 02/04h waits for the drive (bounded,
+    /// <see cref="ReadyWaiter"/>) and re-reads the chunk once; if that fails too the chunk is unreadable. No path
+    /// reports a sector that was not read and compared as OK.</para>
     /// <para>CRC32 covers only the compared range of each track: the offset-corrected read samples, excluding |offset|
     /// samples at each disc extreme.</para>
     /// </remarks>
@@ -100,7 +114,7 @@ public sealed class DiscVerifier : IDiscVerifier
 
         ct.ThrowIfCancellationRequested();
         var c2 = cdRead is { } f && (f & 0x02) != 0 && t.MaxTransferBytes >= AudioBytes + C2Bytes;
-        var reader = new AudioReader(dev, c2, Time, StallTimeout, MaxConsecutiveNoSenseFailures);
+        var reader = new AudioReader(dev, c2, Time, StallTimeout, MaxConsecutiveNoSenseFailures, Delay);
 
         var offset = FindOffset(reader, layout, image, p, ct) ?? 0;
         var tracks = CompareAudio(reader, layout, image, offset, p, ct);
@@ -116,8 +130,32 @@ public sealed class DiscVerifier : IDiscVerifier
         {
             toc = dev.ReadToc(0, 1);
         }
-        catch (OpticalException)
+        catch (OpticalException ex) when (ex.Sense is { Key: 6, Asc: 0x28 or 0x29 })
         {
+            // A single unit attention (medium may have changed / reset) is expected right after a reload: clear it
+            // with TEST UNIT READY and read once more. A second one means the disc really changed.
+            try
+            {
+                dev.TestUnitReady();
+            }
+            catch (OpticalException)
+            {
+                // The retried READ TOC tells what is going on.
+            }
+
+            try
+            {
+                toc = dev.ReadToc(0, 1);
+            }
+            catch (OpticalException again)
+            {
+                ThrowIfMediumLost(again, "READ TOC");
+                return false;
+            }
+        }
+        catch (OpticalException ex)
+        {
+            ThrowIfMediumLost(ex, "READ TOC");
             return false;
         }
 
@@ -165,12 +203,14 @@ public sealed class DiscVerifier : IDiscVerifier
         byte[] r;
         try
         {
-            r = dev.ReadToc(5, 0);
+            r = dev.ReadToc(5, 0, CdTextReadTimeout);
         }
-        catch (OpticalException)
+        catch (OpticalException ex)
         {
-            // ILLEGAL REQUEST (e.g. 24/00, 20/00) or any other drive error: the drive cannot read CD-Text. Not an
-            // error of the burn, and the audio verification still runs.
+            // ILLEGAL REQUEST (e.g. 24/00, 20/00), a timeout without sense or any other drive error: the drive cannot
+            // read CD-Text. Not an error of the burn; not retried, and the audio verification still runs. Only a lost
+            // disc ends the verification.
+            ThrowIfMediumLost(ex, "READ TOC format 5");
             return CdTextVerify.NotVerifiable;
         }
 
@@ -194,6 +234,14 @@ public sealed class DiscVerifier : IDiscVerifier
             && expected.All(kv => actual.TryGetValue(kv.Key, out var v) && string.Equals(v, kv.Value, StringComparison.Ordinal))
             ? CdTextVerify.Ok
             : CdTextVerify.Mismatch;
+    }
+
+    private static void ThrowIfMediumLost(OpticalException ex, string what)
+    {
+        if (MediumLostException.From(ex.Sense, what) is { } lost)
+        {
+            throw lost;
+        }
     }
 
     // GET CONFIGURATION, only feature 001Eh (CD Read): returns descriptor byte 4 (bit 0 CD-Text, bit 1 C2 Flags;
@@ -427,13 +475,16 @@ public sealed class DiscVerifier : IDiscVerifier
         private readonly TimeProvider _time;
         private readonly TimeSpan _stallTimeout;
         private readonly int _maxNoSense;
+        private readonly Action<TimeSpan> _delay;
         private TimeSpan _failing; // time spent in failed READ CDs since the last successful one
         private int _noSense;      // consecutive failures without sense data
 
-        public AudioReader(MmcDevice dev, bool c2, TimeProvider time, TimeSpan stallTimeout, int maxNoSense)
+        public AudioReader(MmcDevice dev, bool c2, TimeProvider time, TimeSpan stallTimeout, int maxNoSense,
+                           Action<TimeSpan> delay)
         {
             _dev = dev;
             _time = time;
+            _delay = delay;
             _stallTimeout = stallTimeout;
             _maxNoSense = Math.Max(1, maxNoSense);
             C2 = c2;
@@ -456,6 +507,9 @@ public sealed class DiscVerifier : IDiscVerifier
         /// per-sector retries: each retry could wait for the full command timeout. Sense key 5 with C2 disables C2 and
         /// re-reads without it. Other errors propagate. Throws <see cref="OpticalException"/> when the failed READ CDs
         /// since the last success exceed the stall timeout, or after too many consecutive failures without sense.
+        /// A lost disc (02/3Ah, 06/28h, 06/29h) throws <see cref="MediumLostException"/> at once. NOT READY 02/04h
+        /// waits for the drive (<see cref="ReadyWaiter"/>, bounded) and re-reads the chunk once; a second failure flags
+        /// the rest of the chunk unreadable without per-sector retries.
         /// </summary>
         public void Read(long lba, int n, bool wantC2, Span<byte> audio, Span<byte> c2Flags, Span<bool> unreadable,
                          CancellationToken ct)
@@ -469,11 +523,11 @@ public sealed class DiscVerifier : IDiscVerifier
             var useC2 = wantC2 && C2;
             var size = AudioBytes + (useC2 ? C2Bytes : 0);
             int got;
-            var noSense = false;
+            var noRetries = false; // flag the rest of the chunk unreadable without per-sector retries
             var started = _time.GetTimestamp();
             try
             {
-                got = _dev.ReadCd((int)lba, n, useC2, _buf);
+                got = ReadCd(lba, n, useC2, _buf);
                 Succeeded();
             }
             catch (OpticalException ex) when (useC2 && ex.Sense is { Key: 5 })
@@ -482,18 +536,36 @@ public sealed class DiscVerifier : IDiscVerifier
                 Read(lba, n, wantC2, audio, c2Flags, unreadable, ct);
                 return;
             }
-            catch (OpticalException ex) when (IsReadFailure(ex.Sense) || ex.Sense is null)
+            catch (OpticalException ex) when (ex.Sense is { Key: 2, Asc: 0x04 })
+            {
+                // NOT READY (becoming ready, operation in progress…): wait for the drive, then read the chunk again.
+                Failed(started, lba, ex);
+                WaitUntilReady(lba, ct);
+                started = _time.GetTimestamp();
+                try
+                {
+                    got = ReadCd(lba, n, useC2, _buf);
+                    Succeeded();
+                }
+                catch (OpticalException again) when (IsSectorFailure(again))
+                {
+                    Failed(started, lba, again);
+                    got = 0;
+                    noRetries = true;
+                }
+            }
+            catch (OpticalException ex) when (IsSectorFailure(ex))
             {
                 Failed(started, lba, ex);
                 got = 0;
-                noSense = ex.Sense is null;
+                noRetries = ex.Sense is null;
             }
 
             for (var s = Math.Min(got / size, n); s < n; s++)
             {
                 ct.ThrowIfCancellationRequested();
                 var sector = _buf.AsSpan(s * size, size);
-                if (noSense)
+                if (noRetries)
                 {
                     unreadable[s] = true;
                 }
@@ -502,18 +574,18 @@ public sealed class DiscVerifier : IDiscVerifier
                     var t0 = _time.GetTimestamp();
                     try
                     {
-                        if (_dev.ReadCd((int)(lba + s), 1, useC2, sector) < size)
+                        if (ReadCd(lba + s, 1, useC2, sector) < size)
                         {
                             unreadable[s] = true;
                         }
 
                         Succeeded();
                     }
-                    catch (OpticalException ex) when (IsReadFailure(ex.Sense) || ex.Sense is null)
+                    catch (OpticalException ex) when (IsSectorFailure(ex))
                     {
                         Failed(t0, lba + s, ex);
                         unreadable[s] = true;
-                        noSense = ex.Sense is null;
+                        noRetries = ex.Sense is null;
                     }
                 }
 
@@ -530,6 +602,30 @@ public sealed class DiscVerifier : IDiscVerifier
                 {
                     _buf.AsSpan(s * size + AudioBytes, C2Bytes).CopyTo(c2Flags[(s * C2Bytes)..]);
                 }
+            }
+        }
+
+        // READ CD; a lost disc becomes a MediumLostException (never retried).
+        private int ReadCd(long lba, int n, bool c2, Span<byte> dest)
+        {
+            try
+            {
+                return _dev.ReadCd((int)lba, n, c2, dest);
+            }
+            catch (OpticalException ex) when (MediumLostException.From(ex.Sense, $"READ CD at LBA {lba}") is { } lost)
+            {
+                throw lost;
+            }
+        }
+
+        // Bounded wait (ReadyWaiter, ~20 s) after NOT READY; no medium is a lost disc. A drive that stays not ready
+        // makes ReadyWaiter throw, which ends the verification.
+        private void WaitUntilReady(long lba, CancellationToken ct)
+        {
+            if (ReadyWaiter.Wait(_dev, _delay, ct) == ReadyState.NoMedium)
+            {
+                throw new MediumLostException(MediumLostException.NoMedium, string.Create(CultureInfo.InvariantCulture,
+                    $"No disc in the drive (TEST UNIT READY after NOT READY at LBA {lba})."));
             }
         }
 
@@ -559,6 +655,10 @@ public sealed class DiscVerifier : IDiscVerifier
 
         // NOT READY, MEDIUM ERROR, HARDWARE ERROR, ABORTED COMMAND.
         private static bool IsReadFailure(MmcSense? s) => s is { Key: 2 or 3 or 4 or 0x0B };
+
+        // A failure that makes sectors unreadable (with or without sense data), never a lost disc.
+        private static bool IsSectorFailure(OpticalException ex) =>
+            ex is not MediumLostException && (IsReadFailure(ex.Sense) || ex.Sense is null);
     }
 
     private sealed class TrackAcc
