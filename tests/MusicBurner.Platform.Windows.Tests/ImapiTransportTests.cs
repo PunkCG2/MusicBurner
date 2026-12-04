@@ -49,6 +49,66 @@ public class ImapiTransportTests
     }
 
     [SkippableFact]
+    public void AcquireExclusive_NonAdmin_Succeeds()
+    {
+        Skip.If(IsElevated(), "Run from a non-elevated console: this test proves access without admin rights.");
+        using var transport = HwDrive.OpenOrSkip();
+
+        transport.AcquireExclusive("MusicBurner.Tests");
+        try
+        {
+            // The drive still answers commands while we hold it.
+            var data = new byte[36];
+            transport.Execute(Inquiry36, data, ReadOnlySpan<byte>.Empty, Timeout10s).Ok.Should().BeTrue();
+        }
+        finally
+        {
+            transport.ReleaseExclusive();
+        }
+    }
+
+    [SkippableFact]
+    public void ReadCd_27Sectors_Succeeds()
+    {
+        using var transport = HwDrive.OpenOrSkip();
+        var firstAudioLba = FindFirstAudioTrackLba(transport);
+        Skip.If(firstAudioLba is null, "No audio CD in the drive.");
+
+        var data = new byte[27 * 2352];
+        var result = transport.Execute(ReadCdCdb(firstAudioLba!.Value, 27), data, ReadOnlySpan<byte>.Empty, TimeSpan.FromSeconds(30));
+
+        result.Ok.Should().BeTrue($"sense {result.Sense}");
+        result.BytesTransferred.Should().Be(63504);
+    }
+
+    [SkippableFact]
+    public async Task ReadCd_OverMaxTransfer_ReturnsErrorNotHang()
+    {
+        using var transport = HwDrive.OpenOrSkip();
+        var sectors = (transport.MaxTransferBytes / 2352) + 1;
+        var data = new byte[sectors * 2352];
+        data.Length.Should().BeGreaterThan(transport.MaxTransferBytes);
+
+        var lba = FindFirstAudioTrackLba(transport) ?? 0;
+        var call = Task.Run<(MmcResult? Result, Exception? Error)>(() =>
+        {
+            try
+            {
+                return (transport.Execute(ReadCdCdb(lba, sectors), data, ReadOnlySpan<byte>.Empty, TimeSpan.FromSeconds(30)), null);
+            }
+            catch (OpticalException ex)
+            {
+                return (null, ex);
+            }
+        });
+
+        // WaitAsync throws TimeoutException if the transport hangs.
+        var (result, error) = await call.WaitAsync(TimeSpan.FromSeconds(60));
+        (error is not null || result is { Ok: false }).Should().BeTrue(
+            $"an oversize transfer must be reported as an error (got Ok={result?.Ok}, {result?.BytesTransferred} bytes)");
+    }
+
+    [SkippableFact]
     public void DriveWatcher_DisplayName_HasVendorProductAndVolume()
     {
         using var watcher = new ImapiDriveWatcher();
@@ -59,6 +119,49 @@ public class ImapiTransportTests
             ?? watcher.Drives[0];
         drive.DisplayName.Should().MatchRegex(@"^\S.* \([A-Z]:\\\)$");
         drive.Id.Should().NotBeNullOrWhiteSpace();
+    }
+
+    private static readonly byte[] Inquiry36 = [0x12, 0x00, 0x00, 0x00, 0x24, 0x00];
+
+    private static bool IsElevated()
+    {
+        using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+        return new System.Security.Principal.WindowsPrincipal(identity)
+            .IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+    }
+
+    /// <summary>READ CD (BEh): expected sector type any, user data only (byte 9 = 10h).</summary>
+    private static byte[] ReadCdCdb(int lba, int sectors) =>
+    [
+        0xBE, 0x00,
+        (byte)(lba >> 24), (byte)(lba >> 16), (byte)(lba >> 8), (byte)lba,
+        (byte)(sectors >> 16), (byte)(sectors >> 8), (byte)sectors,
+        0x10, 0x00, 0x00,
+    ];
+
+    /// <summary>LBA of the first audio track from READ TOC format 0, or null when there is no audio track.</summary>
+    private static int? FindFirstAudioTrackLba(IMmcTransport transport)
+    {
+        byte[] cdb = [0x43, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00];
+        var toc = new byte[0x800];
+        var result = transport.Execute(cdb, toc, ReadOnlySpan<byte>.Empty, Timeout10s);
+        if (!result.Ok || result.BytesTransferred < 12)
+        {
+            return null;
+        }
+
+        var length = Math.Min(result.BytesTransferred, ((toc[0] << 8) | toc[1]) + 2);
+        for (var offset = 4; offset + 8 <= length; offset += 8)
+        {
+            var control = toc[offset + 1] & 0x0F;
+            var track = toc[offset + 2];
+            if (track != 0xAA && (control & 0x04) == 0)
+            {
+                return (toc[offset + 4] << 24) | (toc[offset + 5] << 16) | (toc[offset + 6] << 8) | toc[offset + 7];
+            }
+        }
+
+        return null;
     }
 }
 
