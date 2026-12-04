@@ -1,0 +1,274 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using MusicBurner.Optical;
+using MusicBurner.Platform.Windows.Interop;
+
+namespace MusicBurner.Platform.Windows;
+
+/// <summary>
+/// <see cref="IMmcTransport"/> over IMAPI2 <c>IDiscRecorder2Ex.SendCommand*</c> (spec §5, §5.1).
+/// Owns a <see cref="DriveWorker"/>; the recorder objects are created from the recorder's unique id on it.
+/// </summary>
+public sealed class ImapiTransport : IMmcTransport
+{
+    /// <summary>Upper bound for one transfer, whatever the drive reports (spec §5.1: ≤ 64 KB).</summary>
+    public const int TransferCap = 65536;
+
+    private readonly DriveWorker _worker;
+    private IDiscRecorder2? _recorder;
+    private IDiscRecorder2Ex? _recorderEx;
+    private bool _exclusive;
+    private bool _disposed;
+
+    /// <summary>Opens the recorder whose IMAPI2 unique id is <paramref name="uniqueId"/>.</summary>
+    public ImapiTransport(string uniqueId)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(uniqueId);
+        UniqueId = uniqueId;
+        _worker = new DriveWorker("MusicBurner.DriveWorker");
+        try
+        {
+            MaxTransferBytes = _worker.Invoke(() =>
+            {
+                var type = Type.GetTypeFromCLSID(Imapi2Clsid.MsftDiscRecorder2, throwOnError: true)!;
+                var recorder = (IDiscRecorder2)Activator.CreateInstance(type)!;
+                _recorder = recorder;
+                recorder.InitializeDiscRecorder(uniqueId);
+                _recorderEx = (IDiscRecorder2Ex)recorder;
+                var hr = _recorderEx.GetMaximumNonPageAlignedTransferSize(out var max);
+                if (hr < 0)
+                {
+                    throw new OpticalException(Format("GetMaximumNonPageAlignedTransferSize failed", hr));
+                }
+
+                return ComputeMaxTransfer(max);
+            });
+        }
+        catch (COMException ex)
+        {
+            DisposeCore();
+            throw new OpticalException(Format($"Cannot open recorder {uniqueId}", ex.HResult));
+        }
+        catch
+        {
+            DisposeCore();
+            throw;
+        }
+    }
+
+    /// <summary>IMAPI2 unique id of the recorder.</summary>
+    public string UniqueId { get; }
+
+    /// <inheritdoc />
+    public int MaxTransferBytes { get; }
+
+    /// <inheritdoc />
+    public void AcquireExclusive(string appName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(appName);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _worker.Invoke(() =>
+        {
+            try
+            {
+                _recorder!.AcquireExclusiveAccess(false, appName);
+            }
+            catch (COMException ex)
+            {
+                throw new OpticalException(Format("AcquireExclusiveAccess failed", ex.HResult));
+            }
+        });
+        _exclusive = true;
+    }
+
+    /// <inheritdoc />
+    public void ReleaseExclusive()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (!_exclusive)
+        {
+            return;
+        }
+
+        _worker.Invoke(() =>
+        {
+            try
+            {
+                _recorder!.ReleaseExclusiveAccess();
+            }
+            catch (COMException ex)
+            {
+                throw new OpticalException(Format("ReleaseExclusiveAccess failed", ex.HResult));
+            }
+        });
+        _exclusive = false;
+    }
+
+    /// <inheritdoc />
+    public unsafe MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (cdb.Length is < 6 or > 16)
+        {
+            throw new ArgumentException("CDB must be 6 to 16 bytes long.", nameof(cdb));
+        }
+
+        if (!dataIn.IsEmpty && !dataOut.IsEmpty)
+        {
+            throw new ArgumentException("At most one of dataIn/dataOut may be non-empty.", nameof(dataOut));
+        }
+
+        var timeoutSeconds = TimeoutSeconds(timeout);
+        var cdbLength = (uint)cdb.Length;
+        var inLength = (uint)dataIn.Length;
+        var outLength = (uint)dataOut.Length;
+
+        fixed (byte* pCdb = cdb)
+        fixed (byte* pIn = dataIn)
+        fixed (byte* pOut = dataOut)
+        {
+            // The caller blocks until the worker finishes, so the pinned pointers stay valid.
+            var cdbPtr = (IntPtr)pCdb;
+            var inPtr = (IntPtr)pIn;
+            var outPtr = (IntPtr)pOut;
+            var sense = new byte[18];
+
+            var (hr, transferred) = _worker.Invoke(() =>
+            {
+                fixed (byte* pSense = sense)
+                {
+                    var ex = _recorderEx!;
+                    if (outLength > 0)
+                    {
+                        var h = ex.SendCommandSendDataToDevice(cdbPtr, cdbLength, (IntPtr)pSense, timeoutSeconds, outPtr, outLength);
+                        return (h, h >= 0 ? (int)outLength : 0);
+                    }
+
+                    if (inLength > 0)
+                    {
+                        var h = ex.SendCommandGetDataFromDevice(cdbPtr, cdbLength, (IntPtr)pSense, timeoutSeconds, inPtr, inLength, out var fetched);
+                        return (h, (int)Math.Min(fetched, inLength));
+                    }
+
+                    return (ex.SendCommandNoData(cdbPtr, cdbLength, (IntPtr)pSense, timeoutSeconds), 0);
+                }
+            });
+
+            return Interpret(hr, sense, transferred, cdb[0]);
+        }
+    }
+
+    /// <summary>Releases exclusive access if held and frees the COM objects and the worker thread.</summary>
+    public void Dispose()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        if (_exclusive)
+        {
+            try
+            {
+                _worker.Invoke(() => _recorder?.ReleaseExclusiveAccess());
+            }
+            catch (COMException)
+            {
+                // Best effort on teardown.
+            }
+
+            _exclusive = false;
+        }
+
+        DisposeCore();
+    }
+
+    /// <summary><c>min(65536, reported)</c>; a zero report falls back to the cap.</summary>
+    internal static int ComputeMaxTransfer(uint reported) =>
+        reported == 0 ? TransferCap : (int)Math.Min(TransferCap, reported);
+
+    /// <summary>Timeout in whole seconds, rounded up, at least 1.</summary>
+    internal static uint TimeoutSeconds(TimeSpan timeout)
+    {
+        if (timeout <= TimeSpan.Zero)
+        {
+            return 1;
+        }
+
+        var seconds = Math.Ceiling(timeout.TotalSeconds);
+        return seconds >= uint.MaxValue ? uint.MaxValue : (uint)seconds;
+    }
+
+    /// <summary>
+    /// Maps an IMAPI2 HRESULT plus the 18-byte sense buffer to an <see cref="MmcResult"/>:
+    /// S_OK → Ok; any other HRESULT with valid sense → Ok=false; failure without sense → <see cref="OpticalException"/>.
+    /// </summary>
+    internal static MmcResult Interpret(int hr, ReadOnlySpan<byte> sense, int transferred, byte opcode)
+    {
+        if (hr == 0)
+        {
+            return new MmcResult(true, default, transferred);
+        }
+
+        if (TryParseSense(sense, out var parsed))
+        {
+            return new MmcResult(false, parsed, transferred);
+        }
+
+        if (hr < 0)
+        {
+            throw new OpticalException(Format($"MMC command {opcode:X2}h failed without sense data", hr));
+        }
+
+        // Other success codes without sense data.
+        return new MmcResult(true, default, transferred);
+    }
+
+    /// <summary>Parses fixed (70h/71h) or descriptor (72h/73h) sense data.</summary>
+    internal static bool TryParseSense(ReadOnlySpan<byte> sense, out MmcSense parsed)
+    {
+        parsed = default;
+        if (sense.Length < 4)
+        {
+            return false;
+        }
+
+        switch (sense[0] & 0x7F)
+        {
+            case 0x70 or 0x71 when sense.Length >= 14:
+                parsed = new MmcSense((byte)(sense[2] & 0x0F), sense[12], sense[13]);
+                return parsed != default;
+            case 0x72 or 0x73:
+                parsed = new MmcSense((byte)(sense[1] & 0x0F), sense[2], sense[3]);
+                return parsed != default;
+            default:
+                return false;
+        }
+    }
+
+    private static string Format(string message, int hr) =>
+        string.Create(CultureInfo.InvariantCulture, $"{message} (HRESULT 0x{hr:X8}).");
+
+    private void DisposeCore()
+    {
+        try
+        {
+            _worker.Invoke(() =>
+            {
+                if (_recorder is not null)
+                {
+                    Marshal.FinalReleaseComObject(_recorder);
+                }
+
+                _recorder = null;
+                _recorderEx = null;
+            });
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+
+        _worker.Dispose();
+    }
+}
