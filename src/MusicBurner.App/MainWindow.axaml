@@ -7,6 +7,7 @@
         x:Class="MusicBurner.App.MainWindow"
         x:DataType="vm:MainWindowViewModel"
         Title="{Binding WindowTitle}"
+        Icon="avares://MusicBurner.App/Assets/MusicBurner.ico"
         Width="780" Height="640"
         MinWidth="640" MinHeight="510"
         WindowStartupLocation="CenterScreen">
