@@ -12,4 +12,14 @@
     <PackageReference Include="FFmpeg.AutoGen" />
   </ItemGroup>
 
+  <!-- Minimal LGPL FFmpeg (native/ffmpeg/build-win-x64.sh). Copied flat next to the
+       assemblies so FfmpegLoader finds them via NATIVE_DLL_SEARCH_DIRECTORIES or
+       AppContext.BaseDirectory, also in referencing projects (tests, App). -->
+  <ItemGroup>
+    <None Include="runtimes\win-x64\native\*.dll"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
