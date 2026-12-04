@@ -105,13 +105,32 @@ public partial class TrackTable : UserControl
 
     private string? _typedText;
 
+    private bool _swallowSpace;
+
     private void OnGridTextInput(object? sender, TextInputEventArgs e)
     {
-        if (_editing || _vm is null || _vm.IsLocked || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
-        if (Table.CurrentColumn is not { Tag: string, IsReadOnly: false } || Table.SelectedItem is null) return;
-        _typedText = e.Text;
-        if (Table.BeginEdit()) e.Handled = true;
-        else _typedText = null;
+        // A space that already started the edit (see OnGridKeyDown) must not be typed twice.
+        if (_swallowSpace && e.Text == " ")
+        {
+            _swallowSpace = false;
+            e.Handled = true;
+            return;
+        }
+
+        _swallowSpace = false;
+        if (_editing || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
+        if (TryBeginTypedEdit(e.Text)) e.Handled = true;
+    }
+
+    /// <summary>Starts editing the current cell with <paramref name="text"/> as its new content.</summary>
+    private bool TryBeginTypedEdit(string text)
+    {
+        if (_vm is null || _vm.IsLocked) return false;
+        if (Table.CurrentColumn is not { Tag: string, IsReadOnly: false } || Table.SelectedItem is null) return false;
+        _typedText = text;
+        if (Table.BeginEdit()) return true;
+        _typedText = null;
+        return false;
     }
 
     private static void OnCellEditEnding(object? sender, DataGridCellEditEndingEventArgs e)
@@ -167,8 +186,19 @@ public partial class TrackTable : UserControl
 
     private void OnGridKeyDown(object? sender, KeyEventArgs e)
     {
+        // TextInput follows its KeyDown immediately: a pending swallow only applies to the space just pressed.
+        _swallowSpace = false;
         if (_editing || _vm is null || _vm.IsLocked) return;
-        if (e.Key == Key.D && e.KeyModifiers == KeyModifiers.Control)
+        if (e.Key == Key.Space && e.KeyModifiers == KeyModifiers.None)
+        {
+            // The grid uses Space for selection, so it never reaches TextInput: start the edit with a space here.
+            if (TryBeginTypedEdit(" "))
+            {
+                _swallowSpace = true;
+                e.Handled = true;
+            }
+        }
+        else if (e.Key == Key.D && e.KeyModifiers == KeyModifiers.Control)
         {
             FillDown();
             e.Handled = true;

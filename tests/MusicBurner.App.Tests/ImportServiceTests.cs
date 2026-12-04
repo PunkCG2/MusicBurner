@@ -142,11 +142,15 @@ public sealed class ImportServiceTests : IDisposable
         var r = Service().Import(files, existingTracks: 98);
 
         r.Added.Should().ContainSingle();
-        r.Rejected.Should().HaveCount(2).And.OnlyContain(x => x.Reason.Contains("99"));
+        var entry = r.Rejected.Should().ContainSingle("the overflow is reported once").Subject;
+        entry.Path.Should().Be(files[1]);
+        entry.Reason.Should().Contain("99").And.Contain("2");
     }
 
     [Theory]
-    [InlineData(@"C:\m\01 Luz de neón.flac", "Luz de neón")]
+    [InlineData(@"C:\m\01 Luz de neón.flac", "01 Luz de neón")] // no separator: kept
+    [InlineData(@"C:\m\99 Luftballons.mp3", "99 Luftballons")]
+    [InlineData(@"C:\m\01_Intro.flac", "Intro")]
     [InlineData(@"C:\m\01 - Luz de neón.mp3", "Luz de neón")]
     [InlineData(@"C:\m\3. Marea alta.wav", "Marea alta")]
     [InlineData(@"C:\m\10.mp3", "10")]
@@ -189,11 +193,33 @@ public sealed class ImportServiceTests : IDisposable
             var r = Service().Import([Path.Combine(_root, "album")]);
 
             r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac");
+            r.Rejected.Should().ContainSingle(x => x.Path == link, "a skipped link is reported");
         }
         finally
         {
             Directory.Delete(link); // removes the junction only
         }
+    }
+
+    [Fact]
+    public void Import_Folder_SkipsOnlyLinkedSubfolders_AndReportsThem()
+    {
+        Touch(@"album\1.flac");
+        Touch(@"album\cd2\2.flac"); // plain (e.g. OneDrive placeholder) folder: walked
+        Touch(@"album\linked\9.flac");
+        var svc = new ImportService(new FakeProbe(), Tags, isLinkedFolder: p => Path.GetFileName(p) == "linked");
+
+        var r = svc.Import([Path.Combine(_root, "album")]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac", "2.flac");
+        r.Rejected.Should().ContainSingle().Which.Path.Should().Be(Path.Combine(_root, "album", "linked"));
+    }
+
+    [Fact]
+    public void IsLinkedFolder_PlainFolder_False()
+    {
+        Directory.CreateDirectory(Path.Combine(_root, "plain"));
+        ImportService.IsLinkedFolder(Path.Combine(_root, "plain")).Should().BeFalse();
     }
 
     [Fact]

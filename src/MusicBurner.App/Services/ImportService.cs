@@ -37,11 +37,15 @@ public sealed partial class ImportService
     /// <summary>Creates the service.</summary>
     /// <param name="probe">Audio probe.</param>
     /// <param name="readTags">Tag reader; defaults to <see cref="TagReader.Read"/>.</param>
-    public ImportService(IAudioProbe probe, Func<string, TrackTags>? readTags = null)
+    /// <param name="isLinkedFolder">Junction/symbolic-link check for subfolders; defaults to <see cref="IsLinkedFolder"/>.</param>
+    public ImportService(IAudioProbe probe, Func<string, TrackTags>? readTags = null, Func<string, bool>? isLinkedFolder = null)
     {
         _probe = probe;
         _readTags = readTags ?? TagReader.Read;
+        _isLink = isLinkedFolder ?? IsLinkedFolder;
     }
+
+    private readonly Func<string, bool> _isLink;
 
     /// <summary>Default pause before each new track, in sectors (from the burn defaults).</summary>
     public int DefaultPauseSectors { get; set; }
@@ -61,12 +65,16 @@ public sealed partial class ImportService
         var tags = new List<TrackTags>();
         var rejected = new List<(string, string)>();
         var ordered = paths.OrderBy(p => p, NaturalComparer.Instance).ToList();
+        string? firstOverflow = null;
+        var overflow = 0;
 
         foreach (var file in Expand(ordered, rejected))
         {
             if (existingTracks + added.Count >= MaxTracks)
             {
-                rejected.Add((file, Localizer.Instance.Format("ImportTooManyTracks", MaxTracks)));
+                // Files past the Red Book limit are counted, not probed, and reported once.
+                firstOverflow ??= file;
+                overflow++;
                 continue;
             }
 
@@ -120,10 +128,15 @@ public sealed partial class ImportService
             tags.Add(t);
         }
 
+        if (firstOverflow is not null)
+        {
+            rejected.Add((firstOverflow, Localizer.Instance.Format("ImportTooManyTracks", MaxTracks, overflow)));
+        }
+
         return new ImportResult(added, rejected) { DiscDefaults = new Dictionary<CdTextField, string?>(Tags.DiscDefaults.FromTracks(tags)) };
     }
 
-    private static IEnumerable<string> Expand(IEnumerable<string> paths, List<(string, string)> rejected)
+    private IEnumerable<string> Expand(IEnumerable<string> paths, List<(string, string)> rejected)
     {
         foreach (var p in paths)
         {
@@ -150,10 +163,11 @@ public sealed partial class ImportService
         return stripped.Length > 0 ? stripped : name;
     }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*\d{1,3}(\s*[-._)\]]\s*|\s+)")]
+    // Only a number followed by a separator ("07 - ", "3. ", "01_", "2) ") is a track number: "99 Luftballons" stays.
+    [System.Text.RegularExpressions.GeneratedRegex(@"^\s*\d{1,3}\s*[-._)\]]+\s*")]
     private static partial System.Text.RegularExpressions.Regex LeadingTrackNumber();
 
-    private static IEnumerable<string> WalkFolder(string dir, List<(string, string)> rejected)
+    private IEnumerable<string> WalkFolder(string dir, List<(string, string)> rejected)
     {
         List<string> entries;
         try
@@ -170,8 +184,27 @@ public sealed partial class ImportService
         {
             if (Directory.Exists(e))
             {
-                // Junctions and symbolic links are not followed: they can loop or leave the dropped folder.
-                if (IsReparsePoint(e)) continue;
+                // Junctions and symbolic links are not followed (they can loop or leave the dropped folder); other
+                // reparse points such as OneDrive Files-On-Demand folders are ordinary folders and are walked.
+                string? linkError;
+                bool isLink;
+                try
+                {
+                    isLink = _isLink(e);
+                    linkError = null;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+                {
+                    isLink = true;
+                    linkError = ex.Message;
+                }
+
+                if (isLink)
+                {
+                    rejected.Add((e, linkError ?? Localizer.Instance["ImportLinkSkipped"]));
+                    continue;
+                }
+
                 foreach (var f in WalkFolder(e, rejected)) yield return f;
             }
             else if (AudioExtensions.Contains(Path.GetExtension(e)))
@@ -181,17 +214,8 @@ public sealed partial class ImportService
         }
     }
 
-    private static bool IsReparsePoint(string path)
-    {
-        try
-        {
-            return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return true;
-        }
-    }
+    /// <summary>True for a junction or symbolic link (a folder with a link target).</summary>
+    public static bool IsLinkedFolder(string path) => new DirectoryInfo(path).LinkTarget is not null;
 }
 
 /// <summary>Natural string order: digit runs compare by value ("2" &lt; "10"), the rest case-insensitively.</summary>

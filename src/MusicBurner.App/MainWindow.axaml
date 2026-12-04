@@ -30,6 +30,10 @@
     <Border Grid.Row="3" Classes="footer" Padding="6,3">
       <Grid ColumnDefinitions="Auto,*,Auto">
         <Button Grid.Column="0" Classes="flat" Content="{loc:Loc FooterOptions}" Click="OnOptions" />
+        <!-- Invalid ISRC / UPC-EAN stay in the table (cell warning) but are not burned. -->
+        <TextBlock Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center" FontSize="12"
+                   Foreground="{DynamicResource WarningBrush}" TextTrimming="CharacterEllipsis"
+                   Text="{loc:Loc InvalidCodesHint}" IsVisible="{Binding Tracks.HasInvalidCodes, FallbackValue=False}" />
         <Button Grid.Column="2" Classes="flat" Opacity="0.75" Content="{Binding DriveStatus}"
                 ToolTip.Tip="{loc:Loc FooterDriveTip}" Click="OnOptions" />
       </Grid>

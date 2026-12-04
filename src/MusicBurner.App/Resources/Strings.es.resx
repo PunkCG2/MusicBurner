@@ -136,10 +136,12 @@
   <data name="ImportRejectedIntro" xml:space="preserve"><value>No se pudieron agregar estos archivos:</value></data>
   <data name="ImportFileNotFound" xml:space="preserve"><value>No se encuentra el archivo.</value></data>
   <data name="CellMissingFile" xml:space="preserve"><value>No se encuentra el archivo: {0}</value></data>
-  <data name="CellIsrcInvalid" xml:space="preserve"><value>ISRC no válido: se espera CC-XXX-YY-NNNNN (12 caracteres)</value></data>
-  <data name="CellUpcInvalid" xml:space="preserve"><value>UPC/EAN no válido: se esperan 12 o 13 dígitos</value></data>
+  <data name="CellIsrcInvalid" xml:space="preserve"><value>ISRC no válido: se espera CC-XXX-YY-NNNNN (12 caracteres). No se grabará.</value></data>
+  <data name="CellUpcInvalid" xml:space="preserve"><value>UPC/EAN no válido: se esperan 12 o 13 dígitos. No se grabará.</value></data>
   <data name="CellCharsetWarning" xml:space="preserve"><value>Fuera del juego de caracteres del CD-Text; se grabará como: {0}</value></data>
   <data name="TableEmptyHint" xml:space="preserve"><value>Arrastra aquí archivos o carpetas de audio, o usa + Agregar</value></data>
   <data name="TableDragTip" xml:space="preserve"><value>Arrastra para reordenar</value></data>
-  <data name="ImportTooManyTracks" xml:space="preserve"><value>Un CD admite como máximo {0} pistas.</value></data>
+  <data name="ImportTooManyTracks" xml:space="preserve"><value>No se agregaron {1} archivos más: un CD admite como máximo {0} pistas.</value></data>
+  <data name="ImportLinkSkipped" xml:space="preserve"><value>Carpeta enlazada (unión o enlace simbólico): no se recorre.</value></data>
+  <data name="InvalidCodesHint" xml:space="preserve"><value>⚠ ISRC/UPC no válido: no se grabará</value></data>
 </root>
