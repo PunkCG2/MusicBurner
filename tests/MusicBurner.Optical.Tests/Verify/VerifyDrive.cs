@@ -59,6 +59,19 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
     /// <summary>READ CD with C2 pointers fails with ILLEGAL REQUEST 24/00 although 001Eh claims C2.</summary>
     public bool RejectC2 { get; init; }
 
+    /// <summary>
+    /// Every sector reads back as the drive's error concealment of an undecodable disc (seen on real hardware): one
+    /// constant non-zero stereo sample, with every C2 bit set when C2 pointers are requested.
+    /// </summary>
+    public bool Garbage { get; init; }
+
+    /// <summary>Layout: <paramref name="count"/> tracks of 100 sectors each, track 1 with a 150-sector pregap.</summary>
+    public static DiscLayout Tracks(int count) => new(
+        Enumerable.Range(0, count)
+                  .Select(i => new TrackLayout(i + 1, i == 0 ? -150 : i * 100, i * 100, (i + 1) * 100, (i * 100 + 150) * Spf, null))
+                  .ToList(),
+        count * 100, null);
+
     /// <summary>Layout: track 1 [−150, 100), track 2 [100, 200), track 3 [200, 300); lead-out 300.</summary>
     public static DiscLayout ThreeTracks() => new(
     [
@@ -152,6 +165,21 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
             }
 
             var dest = data.AsSpan(s * size, 2352);
+            if (Garbage)
+            {
+                for (var i = 0; i < 2352; i += 4)
+                {
+                    BinaryPrimitives.WriteUInt32BigEndian(dest[i..], 0x1ACE3D1B);
+                }
+
+                if (c2)
+                {
+                    data.AsSpan(s * size + 2352, 294).Fill(0xFF);
+                }
+
+                continue;
+            }
+
             var src = ((sector + 150) * Spf + ReadOffset) * 4;
             for (var i = 0; i < 2352; i++)
             {

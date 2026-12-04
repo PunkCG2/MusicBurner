@@ -428,4 +428,130 @@ public class DiscVerifierTests
         r.Ok.Should().BeTrue();
         t.CallsOf(0xBE).Count(c => c.Cdb[9] == 0x12).Should().Be(1, "C2 is disabled after the first rejection");
     }
+
+    // ---- Stall on real hardware (GU90N, undecodable CD-R): every read after a seek took 5–70 s and returned concealed
+    // garbage, so each offset anchor failed and the search seeked to every track before reporting any progress.
+
+    private static bool IsReadCd(byte[] c) => c[0] == 0xBE;
+
+    private static int Lba(FakeCall c) => BinaryPrimitives.ReadInt32BigEndian(c.Cdb.AsSpan(2));
+
+    private static int Count(FakeCall c) => (c.Cdb[6] << 16) | (c.Cdb[7] << 8) | c.Cdb[8];
+
+    // READ CDs that do not continue where the previous one ended (a seek on a real drive).
+    private static int Seeks(FakeTransport t)
+    {
+        var seeks = 0;
+        long next = -1;
+        foreach (var c in t.CallsOf(0xBE))
+        {
+            if (Lba(c) != next)
+            {
+                seeks++;
+            }
+
+            next = Lba(c) + Count(c);
+        }
+
+        return seeks;
+    }
+
+    [Fact]
+    public void Verify_GarbageDisc_OffsetSearchBoundedAndAllTracksFail()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { Garbage = true, C2Feature = true };
+        var t = d.Transport();
+
+        var r = Run(d, t);
+
+        r.ReadOffsetSamples.Should().Be(0);
+        r.Tracks.Should().HaveCount(8).And.OnlyContain(x => !x.Ok && x.DifferingSectors > 0 && x.C2Errors > 0);
+        var anchorReads = t.CallsOf(0xBE).Count(c => (c.Cdb[9] & 0x02) == 0);
+        anchorReads.Should().BeLessThanOrEqualTo(new DiscVerifier().MaxOffsetAnchors);
+        Seeks(t).Should().BeLessThanOrEqualTo(new DiscVerifier().MaxOffsetAnchors + 1, "the compare pass is sequential");
+    }
+
+    [Fact]
+    public void Verify_ProgressReportedForEveryReadCd()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { Garbage = true };
+        var t = d.Transport();
+        var p = new ListProgress();
+
+        Run(d, t, p: p);
+
+        p.Items.Count.Should().BeGreaterThanOrEqualTo(t.CallsOf(0xBE).Count + 1);
+        p.Items.Select(x => x.Fraction).Should().BeInAscendingOrder();
+        p.Items[^1].Fraction.Should().Be(1);
+    }
+
+    [Fact]
+    public void Verify_IsolatedReadTimeout_ChunkUnreadableWithoutPerSectorRetries()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        var timeouts = 0;
+        t.ThrowWhen(c => c.Opcode == 0xBE && (c.Cdb[9] & 0x02) == 0 && Lba(c) == 0 && Count(c) > 1 && timeouts++ == 1,
+                    () => new OpticalException("MMC command BEh failed without sense data (HRESULT 0xC0AA020D).", null));
+
+        var r = Run(d, t);
+
+        r.Tracks[0].Ok.Should().BeFalse();
+        r.Tracks[1].Ok.Should().BeTrue();
+        r.Tracks[2].Ok.Should().BeTrue();
+        t.CallsOf(0xBE).Should().NotContain(c => Count(c) == 1, "a timed-out chunk is not re-read sector by sector");
+    }
+
+    [Fact]
+    public void Verify_EveryReadTimesOut_StallGuardThrows()
+    {
+        var l = VerifyDrive.Tracks(8);
+        var d = new VerifyDrive(l, VerifyDrive.Image(l));
+        var t = d.Transport();
+        var time = new ManualTime();
+        t.ThrowWhen(c => c.Opcode == 0xBE, () =>
+        {
+            time.Advance(TimeSpan.FromSeconds(60));
+            return new OpticalException("MMC command BEh failed without sense data (HRESULT 0xC0AA020D).", null);
+        });
+        var v = new DiscVerifier { Time = time, StallTimeout = TimeSpan.FromMinutes(3) };
+
+        var act = () => v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None);
+
+        act.Should().Throw<OpticalException>().WithMessage("*stalled*");
+        t.CallsOf(0xBE).Count.Should().BeLessThanOrEqualTo(5);
+    }
+
+    [Fact]
+    public void Verify_SlowButSuccessfulReads_NoStall()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        var time = new ManualTime();
+        t.ThrowWhen(c =>
+        {
+            if (c.Opcode == 0xBE)
+            {
+                time.Advance(TimeSpan.FromMinutes(2)); // each read is slow but succeeds
+            }
+
+            return false;
+        }, () => new InvalidOperationException());
+        var v = new DiscVerifier { Time = time, StallTimeout = TimeSpan.FromMinutes(3) };
+
+        v.Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None).Ok.Should().BeTrue();
+    }
+
+    private sealed class ManualTime : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => _ticks;
+
+        public void Advance(TimeSpan d) => _ticks += d.Ticks;
+    }
 }

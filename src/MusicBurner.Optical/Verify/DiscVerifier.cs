@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO.Hashing;
 using System.Runtime.InteropServices;
 using MusicBurner.Core.Audio;
@@ -20,8 +21,9 @@ namespace MusicBurner.Optical.Verify;
 /// when feature 001Eh claims CD-Text read support.</item>
 /// <item>Audio: READ CD (BEh) in chunks of at most <see cref="IMmcTransport.MaxTransferBytes"/>, with C2 pointers when
 /// feature 001Eh reports them. The read offset is found once (<see cref="OffsetFinder"/>, re-anchored on later tracks if
-/// the first anchor does not match) and applied to the whole disc; |offset| samples at each disc extreme are excluded.
-/// Each sample is compared with the PCM image.</item>
+/// the first anchor does not match, at most <see cref="MaxOffsetAnchors"/> anchors) and applied to the whole disc;
+/// |offset| samples at each disc extreme are excluded. Each sample is compared with the PCM image. Progress is reported
+/// after every READ CD; a stall guard (<see cref="StallTimeout"/>) ends a verification whose reads all keep failing.</item>
 /// </list>
 /// Does not take or release exclusive access: the caller refreshes the medium first (<see cref="MediaRefresher"/>).
 /// </summary>
@@ -35,15 +37,32 @@ public sealed class DiscVerifier : IDiscVerifier
     /// <summary>Read offset search window, in samples (±5 sectors).</summary>
     public int OffsetWindowSamples { get; init; } = OffsetFinder.DefaultWindowSamples;
 
+    /// <summary>
+    /// Most anchors tried by the offset search (the first non-silent sample, then later tracks). Each anchor is a seek,
+    /// which on a real drive reading a poorly readable disc can take a minute; an undecodable disc never matches, so
+    /// trying every track only delays the (sequential) comparison.
+    /// </summary>
+    public int MaxOffsetAnchors { get; init; } = 3;
+
+    /// <summary>
+    /// Stall guard: verification fails with <see cref="OpticalException"/> when no READ CD has succeeded for this long
+    /// (every command keeps failing or timing out). Slow but successful reads never trip it.
+    /// </summary>
+    public TimeSpan StallTimeout { get; init; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>Clock of the stall guard.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     /// <inheritdoc />
     /// <remarks>
     /// <para><see cref="VerifyReport.ReadOffsetSamples"/> is the combined write + read offset of this burn and drive, in
     /// stereo samples, with the <see cref="OffsetFinder"/> sign convention: read sample k equals image sample k + offset
     /// (positive = the drive returns audio later than requested). 0 when the disc is silent or no anchor matched.</para>
     /// <para>A track is OK when none of its sectors differs. Unreadable sectors (NOT READY, MEDIUM ERROR, HARDWARE
-    /// ERROR or ABORTED COMMAND after a per-sector retry, or a short transfer) count as differing. C2 errors are
-    /// reported per track (read sectors with at least one C2 flag) without failing the track on their own: the sample
-    /// comparison is authoritative. If the drive rejects READ CD with C2 (sense key 5), C2 is disabled and the chunk is
+    /// ERROR or ABORTED COMMAND after a per-sector retry, a short transfer, or a READ CD that fails without sense data,
+    /// e.g. a command timeout, which is not retried per sector) count as differing. C2 errors are reported per track
+    /// (read sectors with at least one C2 flag) without failing the track on their own: the sample comparison is
+    /// authoritative. If the drive rejects READ CD with C2 (sense key 5), C2 is disabled and the chunk is
     /// re-read without it.</para>
     /// <para>CRC32 covers only the compared range of each track: the offset-corrected read samples, excluding |offset|
     /// samples at each disc extreme.</para>
@@ -71,9 +90,9 @@ public sealed class DiscVerifier : IDiscVerifier
 
         ct.ThrowIfCancellationRequested();
         var c2 = cdRead is { } f && (f & 0x02) != 0 && t.MaxTransferBytes >= AudioBytes + C2Bytes;
-        var reader = new AudioReader(dev, c2);
+        var reader = new AudioReader(dev, c2, Time, StallTimeout);
 
-        var offset = FindOffset(reader, layout, image, ct) ?? 0;
+        var offset = FindOffset(reader, layout, image, p, ct) ?? 0;
         var tracks = CompareAudio(reader, layout, image, offset, p, ct);
 
         p?.Report(new BurnProgress(BurnPhase.Verifying, 1));
@@ -183,7 +202,8 @@ public sealed class DiscVerifier : IDiscVerifier
     }
 
     // Tries the first non-silent sample of the program area, then the first non-silent sample of each later track.
-    private int? FindOffset(AudioReader reader, DiscLayout layout, IPcmImage image, CancellationToken ct)
+    private int? FindOffset(AudioReader reader, DiscLayout layout, IPcmImage image, IProgress<BurnProgress>? p,
+                            CancellationToken ct)
     {
         var total = layout.LeadOutLba * SamplesPerSector;
         var anchor = FirstNonSilentSample(image, 0, total, ct);
@@ -209,7 +229,12 @@ public sealed class DiscVerifier : IDiscVerifier
 
         foreach (var a in candidates)
         {
-            if (tried.Add(a) && TryAnchor(reader, layout, image, a, ct) is { } o)
+            if (tried.Count >= MaxOffsetAnchors)
+            {
+                break;
+            }
+
+            if (tried.Add(a) && TryAnchor(reader, layout, image, a, p, ct) is { } o)
             {
                 return o;
             }
@@ -218,7 +243,8 @@ public sealed class DiscVerifier : IDiscVerifier
         return null;
     }
 
-    private int? TryAnchor(AudioReader reader, DiscLayout layout, IPcmImage image, long anchor, CancellationToken ct)
+    private int? TryAnchor(AudioReader reader, DiscLayout layout, IPcmImage image, long anchor,
+                           IProgress<BurnProgress>? p, CancellationToken ct)
     {
         var w = OffsetWindowSamples;
 
@@ -242,6 +268,7 @@ public sealed class DiscVerifier : IDiscVerifier
             var n = Math.Min(reader.ChunkSectors, sectors - s);
             reader.Read(firstSector + s, n, wantC2: false, read.AsSpan(s * AudioBytes, n * AudioBytes), default,
                         unreadable, ct);
+            p?.Report(new BurnProgress(BurnPhase.Verifying, 0)); // heartbeat: the search precedes the compared range
             if (unreadable.AsSpan(0, n).Contains(true))
             {
                 return null;
@@ -377,10 +404,16 @@ public sealed class DiscVerifier : IDiscVerifier
     {
         private readonly MmcDevice _dev;
         private readonly byte[] _buf;
+        private readonly TimeProvider _time;
+        private readonly TimeSpan _stallTimeout;
+        private long _lastSuccess;
 
-        public AudioReader(MmcDevice dev, bool c2)
+        public AudioReader(MmcDevice dev, bool c2, TimeProvider time, TimeSpan stallTimeout)
         {
             _dev = dev;
+            _time = time;
+            _stallTimeout = stallTimeout;
+            _lastSuccess = time.GetTimestamp();
             C2 = c2;
             ChunkSectors = Math.Max(1, dev.Transport.MaxTransferBytes / (AudioBytes + (c2 ? C2Bytes : 0)));
             _buf = new byte[ChunkSectors * (AudioBytes + C2Bytes)];
@@ -396,8 +429,11 @@ public sealed class DiscVerifier : IDiscVerifier
         /// Reads <paramref name="n"/> (≤ <see cref="ChunkSectors"/>) sectors from <paramref name="lba"/>: audio into
         /// <paramref name="audio"/> (n·2352), C2 pointers into <paramref name="c2Flags"/> (n·294, zero without C2; may
         /// be empty). A chunk that fails with sense key 2/3/4/0Bh or transfers short is re-read sector by sector;
-        /// sectors that still fail or come back short are flagged in <paramref name="unreadable"/> and zeroed. Sense key
-        /// 5 with C2 disables C2 and re-reads without it. Other errors propagate.
+        /// sectors that still fail or come back short are flagged in <paramref name="unreadable"/> and zeroed. A failure
+        /// without sense data (command timeout, transport error) flags the rest of the chunk unreadable without
+        /// per-sector retries: each retry could wait for the full command timeout. Sense key 5 with C2 disables C2 and
+        /// re-reads without it. Other errors propagate. Throws <see cref="OpticalException"/> when no READ CD has
+        /// succeeded for the stall timeout.
         /// </summary>
         public void Read(long lba, int n, bool wantC2, Span<byte> audio, Span<byte> c2Flags, Span<bool> unreadable,
                          CancellationToken ct)
@@ -411,9 +447,11 @@ public sealed class DiscVerifier : IDiscVerifier
             var useC2 = wantC2 && C2;
             var size = AudioBytes + (useC2 ? C2Bytes : 0);
             int got;
+            var noSense = false;
             try
             {
                 got = _dev.ReadCd((int)lba, n, useC2, _buf);
+                Succeeded();
             }
             catch (OpticalException ex) when (useC2 && ex.Sense is { Key: 5 })
             {
@@ -421,25 +459,38 @@ public sealed class DiscVerifier : IDiscVerifier
                 Read(lba, n, wantC2, audio, c2Flags, unreadable, ct);
                 return;
             }
-            catch (OpticalException ex) when (IsReadFailure(ex.Sense))
+            catch (OpticalException ex) when (IsReadFailure(ex.Sense) || ex.Sense is null)
             {
+                CheckStall(lba);
                 got = 0;
+                noSense = ex.Sense is null;
             }
 
             for (var s = Math.Min(got / size, n); s < n; s++)
             {
                 ct.ThrowIfCancellationRequested();
                 var sector = _buf.AsSpan(s * size, size);
-                try
-                {
-                    if (_dev.ReadCd((int)(lba + s), 1, useC2, sector) < size)
-                    {
-                        unreadable[s] = true;
-                    }
-                }
-                catch (OpticalException ex) when (IsReadFailure(ex.Sense))
+                if (noSense)
                 {
                     unreadable[s] = true;
+                }
+                else
+                {
+                    try
+                    {
+                        if (_dev.ReadCd((int)(lba + s), 1, useC2, sector) < size)
+                        {
+                            unreadable[s] = true;
+                        }
+
+                        Succeeded();
+                    }
+                    catch (OpticalException ex) when (IsReadFailure(ex.Sense) || ex.Sense is null)
+                    {
+                        CheckStall(lba + s);
+                        unreadable[s] = true;
+                        noSense = ex.Sense is null;
+                    }
                 }
 
                 if (unreadable[s])
@@ -455,6 +506,18 @@ public sealed class DiscVerifier : IDiscVerifier
                 {
                     _buf.AsSpan(s * size + AudioBytes, C2Bytes).CopyTo(c2Flags[(s * C2Bytes)..]);
                 }
+            }
+        }
+
+        private void Succeeded() => _lastSuccess = _time.GetTimestamp();
+
+        private void CheckStall(long lba)
+        {
+            var idle = _time.GetElapsedTime(_lastSuccess);
+            if (idle >= _stallTimeout)
+            {
+                throw new OpticalException(string.Create(CultureInfo.InvariantCulture,
+                    $"Verification stalled: no READ CD succeeded for {idle.TotalSeconds:0} s (last failure at LBA {lba})."));
             }
         }
 
