@@ -1,0 +1,255 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             x:Class="MusicBurner.App.Views.TrackTable"
+             x:DataType="vm:TrackListViewModel"
+             DragDrop.AllowDrop="True">
+  <!-- Spec §6.1 point 3 and §6.3: spreadsheet-like track table. Column Tag = CdTextField name, or "x:" + Extra key.
+       Cells are committed by the code-behind (CellEditEnding), so Esc cancels an edit. -->
+  <UserControl.Styles>
+    <Style Selector="DataGrid">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="RowHeight" Value="26" />
+      <Setter Property="ColumnHeaderHeight" Value="24" />
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Padding" Value="8,0,4,0" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="SeparatorBrush" Value="{DynamicResource TableHeaderBorderBrush}" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Margin" Value="8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <!-- Inherited from the album header: grey italic (spec §6.3). -->
+    <Style Selector="TextBlock.cell.inh">
+      <Setter Property="Foreground" Value="{DynamicResource InheritedForegroundBrush}" />
+      <Setter Property="FontStyle" Value="Italic" />
+    </Style>
+    <Style Selector="TextBlock.cell.warn">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+      <Setter Property="TextDecorations" Value="Underline" />
+    </Style>
+    <Style Selector="TextBlock.num">
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+      <Setter Property="Cursor" Value="SizeNorthSouth" />
+    </Style>
+    <Style Selector="TextBlock.dim">
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+    </Style>
+    <Style Selector="TextBox.cell">
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="7,2" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBlock.hint">
+      <Setter Property="Foreground" Value="{DynamicResource MutedBrush}" />
+      <Setter Property="HorizontalAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextWrapping" Value="Wrap" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid>
+    <DataGrid x:Name="Table"
+              ItemsSource="{Binding Rows}"
+              SelectionMode="Extended"
+              CanUserSortColumns="False"
+              CanUserReorderColumns="False"
+              CanUserResizeColumns="True"
+              GridLinesVisibility="Horizontal"
+              HeadersVisibility="Column"
+              IsReadOnly="{Binding IsLocked}"
+              DragDrop.AllowDrop="True">
+      <DataGrid.ContextMenu>
+        <ContextMenu x:Name="RowMenu">
+          <MenuItem x:Name="FillDownItem" Header="{loc:Loc MenuFillDown}" InputGesture="Ctrl+D" Click="OnFillDown" />
+          <MenuItem x:Name="ApplyItem" Click="OnApply" />
+          <MenuItem x:Name="CopyPerformerItem" Header="{loc:Loc MenuCopyAlbumPerformer}" Click="OnCopyPerformer" />
+          <MenuItem x:Name="ClearItem" Header="{loc:Loc MenuClearField}" Click="OnClear" />
+          <Separator />
+          <MenuItem x:Name="RemoveItem" Header="{loc:Loc MenuRemoveTracks}" InputGesture="Delete" Click="OnRemove" />
+        </ContextMenu>
+      </DataGrid.ContextMenu>
+
+      <DataGrid.Columns>
+        <!-- # = row order; drag it to reorder. -->
+        <DataGridTemplateColumn Header="{loc:Loc ColNumber}" Width="48" MinWidth="48" IsReadOnly="True" CanUserResize="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell num" Text="{Binding Number}" ToolTip.Tip="{loc:Loc TableDragTip}"
+                         PointerPressed="OnGripPressed" PointerMoved="OnGripMoved" PointerReleased="OnGripReleased" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColTitle}" Tag="Title" Width="2*" MinWidth="140">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.inh="{Binding Title.IsInherited}" Classes.warn="{Binding Title.HasWarning}"
+                         Text="{Binding Title.Value}" ToolTip.Tip="{Binding Title.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Title.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColPerformer}" Tag="Performer" Width="1.5*" MinWidth="110">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.inh="{Binding Performer.IsInherited}" Classes.warn="{Binding Performer.HasWarning}"
+                         Text="{Binding Performer.Value}" ToolTip.Tip="{Binding Performer.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Performer.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColComposer}" Tag="Composer" Width="1.2*" MinWidth="100">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.inh="{Binding Composer.IsInherited}" Classes.warn="{Binding Composer.HasWarning}"
+                         Text="{Binding Composer.Value}" ToolTip.Tip="{Binding Composer.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Composer.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <!-- Extra: CD-Text fields beyond the default view. -->
+        <DataGridTemplateColumn Header="{loc:Loc ColSongwriter}" Tag="Songwriter" Width="1.2*" MinWidth="100" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.inh="{Binding Songwriter.IsInherited}" Classes.warn="{Binding Songwriter.HasWarning}"
+                         Text="{Binding Songwriter.Value}" ToolTip.Tip="{Binding Songwriter.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Songwriter.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColArranger}" Tag="Arranger" Width="1.2*" MinWidth="100" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.inh="{Binding Arranger.IsInherited}" Classes.warn="{Binding Arranger.HasWarning}"
+                         Text="{Binding Arranger.Value}" ToolTip.Tip="{Binding Arranger.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Arranger.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColIsrc}" Tag="Isrc" Width="112" MinWidth="112" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Classes.warn="{Binding Isrc.HasWarning}"
+                         Text="{Binding Isrc.Value}" ToolTip.Tip="{Binding Isrc.Tip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Isrc.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <!-- Extra: non-CD-Text fields (written to the source files and the project). -->
+        <DataGridTemplateColumn Header="{loc:Loc ColYear}" Tag="x:Year" Width="56" MinWidth="56" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Year.Value}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Year.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColComment}" Tag="x:Comment" Width="1.2*" MinWidth="110" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Comment.Value}" ToolTip.Tip="{Binding Comment.Value}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Comment.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColLabel}" Tag="x:Label" Width="1*" MinWidth="90" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Label.Value}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Label.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColCover}" Tag="x:Cover" Width="1.2*" MinWidth="110" IsVisible="False">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Cover.Value}" ToolTip.Tip="{Binding Cover.Value}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+          <DataGridTemplateColumn.CellEditingTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBox Classes="cell" Text="{Binding Cover.Value, Mode=OneWay}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellEditingTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColDuration}" Width="88" MinWidth="88" IsReadOnly="True">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell" Text="{Binding Duration}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+
+        <DataGridTemplateColumn Header="{loc:Loc ColOrigin}" Width="1*" MinWidth="100" IsReadOnly="True">
+          <DataGridTemplateColumn.CellTemplate>
+            <DataTemplate x:DataType="vm:TrackRowViewModel">
+              <TextBlock Classes="cell dim" Classes.warn="{Binding IsMissing}"
+                         Text="{Binding Origin}" ToolTip.Tip="{Binding OriginTip}" />
+            </DataTemplate>
+          </DataGridTemplateColumn.CellTemplate>
+        </DataGridTemplateColumn>
+      </DataGrid.Columns>
+    </DataGrid>
+
+    <TextBlock Classes="hint" Margin="20,30,20,0" Text="{loc:Loc TableEmptyHint}" IsVisible="{Binding IsEmpty}" />
+  </Grid>
+</UserControl>

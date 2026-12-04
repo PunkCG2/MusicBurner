@@ -1,0 +1,73 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             x:Class="MusicBurner.App.Views.AlbumHeader"
+             x:DataType="vm:TrackListViewModel">
+  <!-- Spec §6.1 point 2: disc fields that the tracks inherit (§6.3). Album, performer and composer are always
+       shown; lyricist, arranger, genre, message and UPC/EAN appear with the Extra toggle. -->
+  <UserControl.Styles>
+    <Style Selector="TextBox.field">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.field:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+    </Style>
+    <Style Selector="TextBox.field:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBox.field:pointerover, TextBox.field:focus">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBox.field.warn /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Margin" Value="0,0,6,0" />
+    </Style>
+  </UserControl.Styles>
+
+  <StackPanel Margin="0,0,0,8" Spacing="6">
+    <Grid ColumnDefinitions="Auto,2*,Auto,1.5*,Auto,1.5*">
+      <TextBlock Grid.Column="0" Classes="label" Text="{loc:Loc HeaderAlbum}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+      <TextBox Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Title.HasWarning}"
+               Text="{Binding Header.Title.Value}" ToolTip.Tip="{Binding Header.Title.Tip}" />
+      <TextBlock Grid.Column="2" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderPerformer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+      <TextBox Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Performer.HasWarning}"
+               Text="{Binding Header.Performer.Value}" ToolTip.Tip="{Binding Header.Performer.Tip}" />
+      <TextBlock Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderComposer}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+      <TextBox Grid.Column="5" Classes="field" Classes.warn="{Binding Header.Composer.HasWarning}"
+               Text="{Binding Header.Composer.Value}" ToolTip.Tip="{Binding Header.Composer.Tip}" />
+    </Grid>
+
+    <Grid ColumnDefinitions="Auto,*,Auto,*,Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6"
+          IsVisible="{Binding ExtraVisible}">
+      <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderSongwriter}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+      <TextBox Grid.Row="0" Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Songwriter.HasWarning}"
+               Text="{Binding Header.Songwriter.Value}" ToolTip.Tip="{Binding Header.Songwriter.Tip}" />
+      <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderArranger}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
+      <TextBox Grid.Row="0" Grid.Column="3" Classes="field" Classes.warn="{Binding Header.Arranger.HasWarning}"
+               Text="{Binding Header.Arranger.Value}" ToolTip.Tip="{Binding Header.Arranger.Tip}" />
+      <TextBlock Grid.Row="0" Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderGenre}" />
+      <TextBox Grid.Row="0" Grid.Column="5" Classes="field" Classes.warn="{Binding Header.Genre.HasWarning}"
+               Text="{Binding Header.Genre.Value}" ToolTip.Tip="{Binding Header.Genre.Tip}" />
+
+      <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderMessage}" />
+      <TextBox Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" Classes="field" Classes.warn="{Binding Header.Message.HasWarning}"
+               Text="{Binding Header.Message.Value}" ToolTip.Tip="{Binding Header.Message.Tip}" />
+      <TextBlock Grid.Row="1" Grid.Column="4" Classes="label" Margin="12,0,6,0" Text="{loc:Loc HeaderUpc}" />
+      <TextBox Grid.Row="1" Grid.Column="5" Classes="field" Classes.warn="{Binding Header.UpcEan.HasWarning}"
+               Text="{Binding Header.UpcEan.Value, UpdateSourceTrigger=LostFocus}" ToolTip.Tip="{Binding Header.UpcEan.Tip}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

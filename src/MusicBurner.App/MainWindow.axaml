@@ -15,11 +15,11 @@
     <!-- 1. LCD panel -->
     <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}" />
 
-    <!-- 2 + 3. Album header and track table: provided by Task 15 (placeholder region). -->
+    <!-- 2 + 3. Album header and track table (≥ 5 rows visible, grows with the window, spec §6.1). -->
     <Grid Grid.Row="1" x:Name="TrackRegion" RowDefinitions="Auto,*" Margin="10,0">
-      <ContentControl Grid.Row="0" x:Name="AlbumHeaderHost" MinHeight="36" />
-      <Border Grid.Row="1" Classes="panel" MinHeight="160">
-        <ContentControl x:Name="TrackTableHost" />
+      <v:AlbumHeader Grid.Row="0" DataContext="{Binding Tracks}" />
+      <Border Grid.Row="1" Classes="panel" MinHeight="160" ClipToBounds="True">
+        <v:TrackTable DataContext="{Binding Tracks}" />
       </Border>
     </Grid>
 

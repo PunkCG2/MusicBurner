@@ -98,4 +98,47 @@
   <data name="LcdTracksMany" xml:space="preserve"><value>{0} TRACKS</value></data>
   <data name="DriveStatusNotWritable" xml:space="preserve"><value>disc not writable</value></data>
   <data name="OptionsSaveError" xml:space="preserve"><value>Settings could not be saved:</value></data>
+  <!-- Track table and album header (Task 15) -->
+  <data name="ColNumber" xml:space="preserve"><value>#</value></data>
+  <data name="ColTitle" xml:space="preserve"><value>Title</value></data>
+  <data name="ColPerformer" xml:space="preserve"><value>Performer</value></data>
+  <data name="ColComposer" xml:space="preserve"><value>Composer</value></data>
+  <data name="ColSongwriter" xml:space="preserve"><value>Lyricist</value></data>
+  <data name="ColArranger" xml:space="preserve"><value>Arranger</value></data>
+  <data name="ColIsrc" xml:space="preserve"><value>ISRC</value></data>
+  <data name="ColYear" xml:space="preserve"><value>Year</value></data>
+  <data name="ColComment" xml:space="preserve"><value>Comment</value></data>
+  <data name="ColLabel" xml:space="preserve"><value>Label</value></data>
+  <data name="ColCover" xml:space="preserve"><value>Cover (path)</value></data>
+  <data name="ColDuration" xml:space="preserve"><value>Length</value></data>
+  <data name="ColOrigin" xml:space="preserve"><value>Source</value></data>
+  <data name="HeaderAlbum" xml:space="preserve"><value>Album</value></data>
+  <data name="HeaderPerformer" xml:space="preserve"><value>Performer</value></data>
+  <data name="HeaderComposer" xml:space="preserve"><value>Composer</value></data>
+  <data name="HeaderSongwriter" xml:space="preserve"><value>Lyricist</value></data>
+  <data name="HeaderArranger" xml:space="preserve"><value>Arranger</value></data>
+  <data name="HeaderGenre" xml:space="preserve"><value>Genre</value></data>
+  <data name="HeaderMessage" xml:space="preserve"><value>Message</value></data>
+  <data name="HeaderUpc" xml:space="preserve"><value>UPC/EAN</value></data>
+  <data name="HeaderInheritTip" xml:space="preserve"><value>Tracks with an empty cell inherit this value (shown grey italic)</value></data>
+  <data name="MenuFillDown" xml:space="preserve"><value>Fill down</value></data>
+  <data name="MenuApplyToSelection" xml:space="preserve"><value>Apply “{0}” to selection…</value></data>
+  <data name="MenuCopyAlbumPerformer" xml:space="preserve"><value>Copy album performer</value></data>
+  <data name="MenuClearField" xml:space="preserve"><value>Clear field</value></data>
+  <data name="MenuRemoveTracks" xml:space="preserve"><value>Remove from list</value></data>
+  <data name="PromptApplyTitle" xml:space="preserve"><value>Apply to selection</value></data>
+  <data name="PromptApplyLabel" xml:space="preserve"><value>Value of “{0}” for {1} tracks (empty = inherit):</value></data>
+  <data name="PromptOk" xml:space="preserve"><value>OK</value></data>
+  <data name="PromptCancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="ImportPickTitle" xml:space="preserve"><value>Add audio files</value></data>
+  <data name="ImportFilterAudio" xml:space="preserve"><value>Audio files</value></data>
+  <data name="ImportRejectedTitle" xml:space="preserve"><value>Some files were not added</value></data>
+  <data name="ImportRejectedIntro" xml:space="preserve"><value>These files could not be added:</value></data>
+  <data name="ImportFileNotFound" xml:space="preserve"><value>File not found.</value></data>
+  <data name="CellMissingFile" xml:space="preserve"><value>File not found: {0}</value></data>
+  <data name="CellIsrcInvalid" xml:space="preserve"><value>Invalid ISRC: expected CC-XXX-YY-NNNNN (12 characters)</value></data>
+  <data name="CellUpcInvalid" xml:space="preserve"><value>Invalid UPC/EAN: expected 12 or 13 digits</value></data>
+  <data name="CellCharsetWarning" xml:space="preserve"><value>Not in the CD-Text character set; it will be written as: {0}</value></data>
+  <data name="TableEmptyHint" xml:space="preserve"><value>Drag audio files or folders here, or use + Add</value></data>
+  <data name="TableDragTip" xml:space="preserve"><value>Drag to reorder</value></data>
 </root>

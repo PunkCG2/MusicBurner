@@ -22,6 +22,7 @@ public sealed class MinuteRuler : Control
     private const double FinalHeight = 6;
     private const double FinalWidth = 2;
     private const double LabelSize = 9;
+    private const double LabelGap = 4;
 
     /// <summary>Disc capacity in minutes.</summary>
     public static readonly StyledProperty<double> CapacityMinutesProperty =
@@ -104,6 +105,12 @@ public sealed class MinuteRuler : Control
         if (w <= 0 || ticks.Count == 0) return;
 
         var typeface = new Typeface(FontFamily);
+        // Left edge of the right-aligned capacity label: a regular label that would reach it (narrow window,
+        // e.g. "70" next to "74 min" at the minimum width) is not drawn.
+        var finalText = new FormattedText(ticks[^1].Label!, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+                                          typeface, LabelSize, FinalBrush);
+        finalText.SetFontWeight(FontWeight.Bold);
+        var finalLeft = w - finalText.Width - LabelGap;
         for (var i = 0; i < ticks.Count; i++)
         {
             var t = ticks[i];
@@ -120,12 +127,17 @@ public sealed class MinuteRuler : Control
             }
 
             if (t.Label is null) continue;
+            if (final)
+            {
+                // Capacity label is bold in the mockup.
+                context.DrawText(finalText, new Point(w - finalText.Width, -1));
+                continue;
+            }
+
             var text = new FormattedText(t.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface,
-                                         LabelSize, final ? FinalBrush : LabelBrush);
-            if (final) text.SetFontWeight(FontWeight.Bold); // capacity label is bold in the mockup
-            var left = final
-                ? w - text.Width
-                : Math.Max(0, (t.Minute / cap * w) - (text.Width / 2));
+                                         LabelSize, LabelBrush);
+            var left = Math.Max(0, (t.Minute / cap * w) - (text.Width / 2));
+            if (left + text.Width > finalLeft) continue;
             context.DrawText(text, new Point(left, -1));
         }
     }

@@ -82,7 +82,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBox Grid.Column="2" Margin="6,0,0,0" Width="96" HorizontalAlignment="Left"
-                   Watermark="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
+                   PlaceholderText="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
                    Text="{Binding LcdColor}" />
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,Auto,*">
@@ -104,7 +104,7 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
           <TextBox Grid.Column="2" Margin="6,0,0,0" Width="96" HorizontalAlignment="Left"
-                   Watermark="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
+                   PlaceholderText="{loc:Loc OptionsCustomColor}" ToolTip.Tip="{loc:Loc OptionsCustomColor}"
                    Text="{Binding AccentColor}" />
         </Grid>
         <Grid Classes="row" ColumnDefinitions="170,*">

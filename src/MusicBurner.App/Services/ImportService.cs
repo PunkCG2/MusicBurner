@@ -1,0 +1,187 @@
+using MusicBurner.Core.Model;
+using MusicBurner.Tags;
+
+namespace MusicBurner.App.Services;
+
+/// <summary>Outcome of <see cref="ImportService.Import"/>.</summary>
+/// <param name="Added">New tracks, in import order (not yet part of any project).</param>
+/// <param name="Rejected">Files that could not be added, with the reason.</param>
+public sealed record ImportResult(IReadOnlyList<TrackItem> Added, IReadOnlyList<(string Path, string Reason)> Rejected)
+{
+    /// <summary>
+    /// Disc values suggested by the added tracks' tags (<see cref="DiscDefaults.FromTracks"/>): album title,
+    /// album artist, genre and UPC/EAN. Null values mean "no suggestion".
+    /// </summary>
+    public IReadOnlyDictionary<CdTextField, string?> DiscDefaults { get; init; } = new Dictionary<CdTextField, string?>();
+}
+
+/// <summary>
+/// Turns dropped or picked files and folders into <see cref="TrackItem"/>s (spec §6.3): each file is probed
+/// (length) and its tags read (spec §7.1). Folders are walked recursively in natural name order
+/// ("2.mp3" before "10.mp3") and only files with an audio extension are taken from them; files given
+/// explicitly are always probed.
+/// </summary>
+public sealed class ImportService
+{
+    /// <summary>Extensions picked up when walking a folder.</summary>
+    public static readonly IReadOnlySet<string> AudioExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        ".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".mp4", ".aac", ".wma",
+        ".aif", ".aiff", ".ape", ".wv", ".mpc",
+    };
+
+    private readonly IAudioProbe _probe;
+    private readonly Func<string, TrackTags> _readTags;
+
+    /// <summary>Creates the service.</summary>
+    /// <param name="probe">Audio probe.</param>
+    /// <param name="readTags">Tag reader; defaults to <see cref="TagReader.Read"/>.</param>
+    public ImportService(IAudioProbe probe, Func<string, TrackTags>? readTags = null)
+    {
+        _probe = probe;
+        _readTags = readTags ?? TagReader.Read;
+    }
+
+    /// <summary>Default pause before each new track, in sectors (from the burn defaults).</summary>
+    public int DefaultPauseSectors { get; set; }
+
+    /// <summary>Probes and reads every file in <paramref name="paths"/> (folders expanded in natural order).</summary>
+    public ImportResult Import(IEnumerable<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        var added = new List<TrackItem>();
+        var tags = new List<TrackTags>();
+        var rejected = new List<(string, string)>();
+
+        foreach (var file in Expand(paths, rejected))
+        {
+            AudioInfo info;
+            try
+            {
+                info = _probe.Probe(file);
+            }
+            catch (Exception ex)
+            {
+                rejected.Add((file, ex.Message));
+                continue;
+            }
+
+            TrackTags t;
+            try
+            {
+                t = _readTags(file);
+            }
+            catch (Exception)
+            {
+                // The audio is usable; it simply has no readable tags.
+                t = new TrackTags(new Dictionary<CdTextField, string>(), new Dictionary<string, string>(), null, null, null, null, null, null);
+            }
+
+            var item = new TrackItem
+            {
+                SourcePath = Path.GetFullPath(file),
+                SourceFrames = info.Frames44k,
+                PauseBeforeSectors = DefaultPauseSectors,
+            };
+            foreach (var (field, value) in t.CdText)
+            {
+                // Disc-only fields (genre) go to the disc suggestions, not to the track.
+                if (!InheritableValue.IsDiscOnly(field) && !string.IsNullOrWhiteSpace(value)) item.Own[field] = value;
+            }
+
+            foreach (var (key, value) in t.Extra)
+            {
+                if (!string.IsNullOrWhiteSpace(value)) item.Extra[key] = value;
+            }
+
+            added.Add(item);
+            tags.Add(t);
+        }
+
+        return new ImportResult(added, rejected) { DiscDefaults = new Dictionary<CdTextField, string?>(Tags.DiscDefaults.FromTracks(tags)) };
+    }
+
+    private static IEnumerable<string> Expand(IEnumerable<string> paths, List<(string, string)> rejected)
+    {
+        foreach (var p in paths)
+        {
+            if (Directory.Exists(p))
+            {
+                foreach (var f in WalkFolder(p)) yield return f;
+            }
+            else if (File.Exists(p))
+            {
+                yield return p;
+            }
+            else
+            {
+                rejected.Add((p, Localization.Localizer.Instance["ImportFileNotFound"]));
+            }
+        }
+    }
+
+    private static IEnumerable<string> WalkFolder(string dir)
+    {
+        IEnumerable<string> entries;
+        try
+        {
+            entries = Directory.EnumerateFileSystemEntries(dir).ToList();
+        }
+        catch (Exception)
+        {
+            yield break;
+        }
+
+        foreach (var e in entries.OrderBy(Path.GetFileName, NaturalComparer.Instance))
+        {
+            if (Directory.Exists(e))
+            {
+                foreach (var f in WalkFolder(e)) yield return f;
+            }
+            else if (AudioExtensions.Contains(Path.GetExtension(e)))
+            {
+                yield return e;
+            }
+        }
+    }
+}
+
+/// <summary>Natural string order: digit runs compare by value ("2" &lt; "10"), the rest case-insensitively.</summary>
+public sealed class NaturalComparer : IComparer<string?>
+{
+    /// <summary>Shared instance.</summary>
+    public static NaturalComparer Instance { get; } = new();
+
+    /// <inheritdoc />
+    public int Compare(string? x, string? y)
+    {
+        if (ReferenceEquals(x, y)) return 0;
+        if (x is null) return -1;
+        if (y is null) return 1;
+
+        int i = 0, j = 0;
+        while (i < x.Length && j < y.Length)
+        {
+            if (char.IsAsciiDigit(x[i]) && char.IsAsciiDigit(y[j]))
+            {
+                int si = i, sj = j;
+                while (i < x.Length && char.IsAsciiDigit(x[i])) i++;
+                while (j < y.Length && char.IsAsciiDigit(y[j])) j++;
+                var a = x.AsSpan(si, i - si).TrimStart('0');
+                var b = y.AsSpan(sj, j - sj).TrimStart('0');
+                if (a.Length != b.Length) return a.Length.CompareTo(b.Length);
+                var c = a.SequenceCompareTo(b);
+                if (c != 0) return c;
+                continue;
+            }
+
+            var cc = string.Compare(x, i, y, j, 1, StringComparison.OrdinalIgnoreCase);
+            if (cc != 0) return cc;
+            i++;
+            j++;
+        }
+
+        var rest = (x.Length - i).CompareTo(y.Length - j);
+        return rest != 0 ? rest : string.CompareOrdinal(x, y);
+    }
+}
