@@ -89,10 +89,10 @@ public class SaoBurnerTests
             }
         }
 
-        // Deviations from the brief's list (see task-5 report): SEND OPC INFORMATION (54h) is attempted after
-        // SET CD SPEED (spec §9.3, tolerated if unsupported), and MODE SENSE (5Ah) precedes MODE SELECT because
-        // SPC-4 requires the page length sent in MODE SELECT to equal the one the drive reports.
-        seq.Should().Equal(0x00, 0x51, 0x43, 0xBB, 0x54, 0x5A, 0x55, 0x5D, 0x1E, 0x2A, 0x35, 0x1E);
+        // Deviations from the brief's list (see task-5 report): MODE SENSE (5Ah) precedes MODE SELECT because
+        // SPC-4 requires the page length sent in MODE SELECT to equal the one the drive reports, and SEND OPC
+        // INFORMATION (54h) follows MODE SELECT (spec §9.3; tolerated if unsupported, skipped in simulation).
+        seq.Should().Equal(0x00, 0x51, 0x43, 0xBB, 0x5A, 0x55, 0x54, 0x5D, 0x1E, 0x2A, 0x35, 0x1E);
 
         var prevents = t.CallsOf(0x1E);
         prevents[0].Cdb[4].Should().Be(1);
@@ -239,6 +239,8 @@ public class SaoBurnerTests
         t.Events[^1].Should().Be("release");
         t.CallsOf(0x1E).Last().Cdb[4].Should().Be(0, "the tray is unlocked again");
         t.CallsOf(0x2A).Should().HaveCount(3);
+        var sync = t.Calls.IndexOf(t.CallsOf(0x35).Single());
+        sync.Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x1E).Last()), "the abort flush precedes ALLOW");
     }
 
     [Fact]
@@ -274,7 +276,8 @@ public class SaoBurnerTests
 
         act.Should().Throw<OperationCanceledException>();
         t.CallsOf(0x2A).Should().HaveCount(5);
-        t.CallsOf(0x35).Should().BeEmpty();
+        var sync = t.CallsOf(0x35).Should().ContainSingle("writes had started, so the drive is flushed").Subject;
+        t.Calls.IndexOf(sync).Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x1E).Last()));
         t.ExclusiveHeld.Should().BeFalse();
         t.CallsOf(0x1E).Last().Cdb[4].Should().Be(0);
     }
@@ -311,6 +314,7 @@ public class SaoBurnerTests
 
         act.Should().Throw<BurnException>().Which.Code.Should().Be("DiscNotBlank");
         t.CallsOf(0x2A).Should().BeEmpty();
+        t.CallsOf(0x35).Should().BeEmpty("nothing was written");
         t.ExclusiveHeld.Should().BeFalse();
     }
 
@@ -387,6 +391,154 @@ public class SaoBurnerTests
         p.Items.Should().OnlyContain(i => i.Fraction >= 0 && i.Fraction <= 1);
         p.Items.Where(i => i.Phase == BurnPhase.Program).Select(i => i.Fraction).Should().BeInAscendingOrder();
         p.Items.Last(i => i.Phase == BurnPhase.Program).Fraction.Should().Be(1);
+    }
+
+    [Fact]
+    public void Burn_CdTextWithoutAtip_ThrowsNoAtipBeforeCueSheet()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(c => c[0] == 0x43, _ => FakeResponse.Check(5, 0x24, 0));
+
+        var act = () => Burn(t, text: Text);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("NoAtip");
+        t.CallsOf(0x5D).Should().BeEmpty();
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_CdTextWithAtipLeadInNotBeforePregap_ThrowsNoAtip()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(c => c[0] == 0x43, _ => FakeResponse.Data(new byte[28])); // lead-in 00:00:00 = LBA −150
+
+        var act = () => Burn(t, text: Text);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("NoAtip");
+        t.CallsOf(0x5D).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Burn_NoCdText_AtipFailureIsTolerated()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(c => c[0] == 0x43, _ => FakeResponse.Check(5, 0x24, 0));
+
+        Burn(t);
+
+        t.CallsOf(0x35).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Burn_LayoutBeyondLastPossibleLeadOut_ThrowsOverCapacity()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        var atip = SyntheticDrive.Atip();
+        atip[12] = 0;
+        atip[13] = 9;
+        atip[14] = 0; // last possible lead-out 00:09:00 = LBA 525 < layout lead-out 700
+        t.On(c => c[0] == 0x43, _ => FakeResponse.Data(atip));
+
+        var act = () => Burn(t);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("OverCapacity");
+        t.CallsOf(0x5D).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Burn_TestWrite_SkipsOpc()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr(), new BurnOptions(24, true, true));
+
+        t.CallsOf(0x54).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Burn_Opc_SentAfterModeSelectAndBeforeCueSheet()
+    {
+        var t = Burn(SyntheticDrive.BlankCdr());
+
+        var opc = t.Calls.IndexOf(t.CallsOf(0x54).Single());
+        opc.Should().BeGreaterThan(t.Calls.IndexOf(t.CallsOf(0x55).Single()));
+        opc.Should().BeLessThan(t.Calls.IndexOf(t.CallsOf(0x5D).Single()));
+    }
+
+    [Fact]
+    public void Burn_ExclusiveAccessDenied_ThrowsBurnExceptionWithoutRelease()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.AcquireFailure = new IOException("drive in use");
+
+        var act = () => Burn(t);
+
+        var ex = act.Should().Throw<BurnException>().Which;
+        ex.Code.Should().Be("ExclusiveAccessDenied");
+        ex.Cause.Should().BeOfType<IOException>();
+        t.Calls.Should().BeEmpty();
+        t.Events.Should().NotContain("release");
+    }
+
+    [Fact]
+    public void Burn_UnitAttentionThenReady_Proceeds()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(6, 0x28, 0));
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(2, 0x04, 0x01));
+
+        Burn(t);
+
+        t.CallsOf(0x00).Should().HaveCount(3);
+        t.CallsOf(0x35).Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Burn_NoDisc_ThrowsNoDisc()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x00, FakeResponse.Check(2, 0x3A, 0));
+
+        var act = () => Burn(t);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("NoDisc");
+        t.ExclusiveHeld.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Burn_AllowFailsAtEnd_RetriedInCleanup()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(c => c[0] == 0x1E && c[4] == 0, _ => FakeResponse.Check(4, 0x44, 0));
+
+        var act = () => Burn(t);
+
+        act.Should().Throw<BurnException>().Which.Code.Should().Be("DriveError");
+        t.CallsOf(0x1E).Count(c => c.Cdb[4] == 0).Should().Be(2, "the tray stays marked locked until ALLOW succeeds");
+        t.CallsOf(0x35).Should().ContainSingle("the lead-out flush is not repeated");
+    }
+
+    [Fact]
+    public void Erase_UnitAttentionThenReady_Blanks()
+    {
+        var t = new FakeTransport();
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(6, 0x28, 0));
+        var delays = new List<TimeSpan>();
+
+        new QuickEraser { Delay = delays.Add }.QuickErase(t, CancellationToken.None);
+
+        t.Opcodes.Should().Equal(0x00, 0x00, 0xA1);
+        delays.Should().Equal(TimeSpan.FromMilliseconds(250));
+    }
+
+    [Fact]
+    public void Erase_NoDisc_ThrowsMediumNotPresent()
+    {
+        var t = new FakeTransport().On(0x00, FakeResponse.Check(2, 0x3A, 0));
+
+        var act = () => new QuickEraser().QuickErase(t, CancellationToken.None);
+
+        act.Should().Throw<OpticalException>().Which.Sense.Should().Be(new MmcSense(2, 0x3A, 0));
+        t.CallsOf(0xA1).Should().BeEmpty();
+        t.ExclusiveHeld.Should().BeFalse();
     }
 
     [Fact]

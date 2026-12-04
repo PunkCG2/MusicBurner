@@ -215,11 +215,18 @@ public sealed class MmcDevice(IMmcTransport t)
     private int Run(byte[] cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
     {
         var r = Transport.Execute(cdb, dataIn, dataOut, timeout);
-        if (!r.Ok)
+        if (r.Ok || r.Sense.Key == 1)
         {
-            throw new OpticalException(SenseText.Describe(r.Sense), r.Sense);
+            // RECOVERED ERROR (SK 1h): the command completed; the drive only reports that it had to retry.
+            return r.BytesTransferred;
         }
 
-        return r.BytesTransferred;
+        if (r.Sense == default)
+        {
+            // CHECK CONDITION without usable sense data (or a transport-level failure): no sense to report.
+            throw new OpticalException(SenseText.Describe(default), null);
+        }
+
+        throw new OpticalException(SenseText.Describe(r.Sense), r.Sense);
     }
 }

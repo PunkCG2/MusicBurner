@@ -63,39 +63,82 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
         var dev = new MmcDevice(t);
         var session = new Session(dev, Delay, ct);
         var locked = false;
-        t.AcquireExclusive("MusicBurner");
+        var finished = false;
         try
         {
-            // 1. Ready and blank.
-            dev.TestUnitReady();
-            if (DiscStatus(dev) != 0)
+            t.AcquireExclusive("MusicBurner");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new BurnException("ExclusiveAccessDenied", ex.Message, (ex as OpticalException)?.Sense, ex);
+        }
+
+        try
+        {
+            // 1. Ready (bounded wait for "becoming ready" / unit attention) and blank.
+            if (ReadyWaiter.Wait(dev, Delay, ct) == ReadyState.NoMedium)
+            {
+                throw new BurnException("NoDisc");
+            }
+
+            var di = dev.ReadDiscInformation();
+            if (di.Length <= 2 || (di[2] & 0x03) != 0)
             {
                 throw new BurnException("DiscNotBlank");
             }
 
-            // 2. ATIP: lead-in start (MSF, bytes 8–10).
-            var atip = dev.ReadAtip();
-            if (atip.Length < 11)
-            {
-                throw new BurnException("NoAtip");
-            }
-
-            var leadInStart = (int)Msf.ToLba(atip[8], atip[9], atip[10]);
-
-            // 3. Speed and optional OPC.
-            var writeKBs = o.SpeedX <= 0 ? 0xFFFF : (int)Math.Round(o.SpeedX * MediaInfoProvider.KBpsPerX);
-            dev.SetCdSpeed(0xFFFF, writeKBs);
+            // 2. ATIP: lead-in start (bytes 8–10) and last possible lead-out start (12–14), MSF. Mandatory only for
+            //    CD-Text, whose lead-in the host writes from the ATIP lead-in start.
+            byte[]? atip = null;
             try
             {
-                dev.SendOpc();
+                atip = dev.ReadAtip();
             }
-            catch (OpticalException ex) when (ex.Sense is { Key: 5 })
+            catch (OpticalException) when (leadIn is null)
             {
-                // ILLEGAL REQUEST: the drive does not support host-requested OPC; it calibrates on its own.
+                // Without CD-Text the drive writes the lead-in itself.
             }
+            catch (OpticalException ex)
+            {
+                throw new BurnException("NoAtip", ex.Message, ex.Sense, ex);
+            }
+
+            var leadInStart = atip is { Length: >= 11 } ? (int)Msf.ToLba(atip[8], atip[9], atip[10]) : 0;
+            if (leadIn is not null && leadInStart >= -150)
+            {
+                throw new BurnException("NoAtip", $"lead-in start {leadInStart}");
+            }
+
+            // A zero or FFh address means "unknown"; then the guard is skipped.
+            long lastLeadOut = atip is { Length: >= 15 } && (atip[12] | atip[13] | atip[14]) != 0
+                ? Msf.ToLba(atip[12], atip[13], atip[14], leadInWrap: false)
+                : di.Length >= 24 && di[21] != 0xFF && (di[21] | di[22] | di[23]) != 0
+                    ? Msf.ToLba(di[21], di[22], di[23], leadInWrap: false)
+                    : 0;
+            if (lastLeadOut > 0 && layout.LeadOutLba > lastLeadOut)
+            {
+                throw new BurnException("OverCapacity", $"lead-out {layout.LeadOutLba} > {lastLeadOut}");
+            }
+
+            // 3. Speed.
+            var writeKBs = o.SpeedX <= 0 ? 0xFFFF : (int)Math.Round(o.SpeedX * MediaInfoProvider.KBpsPerX);
+            dev.SetCdSpeed(0xFFFF, writeKBs);
 
             // 4. Write parameters page 05h: SAO, Test Write, BUFE.
             dev.ModeSelect(WriteParametersPage(dev.ModeSense(0x05), o));
+
+            // OPC once the write parameters are set; skipped in simulation so the PCA is not consumed.
+            if (!o.TestWrite)
+            {
+                try
+                {
+                    dev.SendOpc();
+                }
+                catch (OpticalException ex) when (ex.Sense is { Key: 5 })
+                {
+                    // ILLEGAL REQUEST: the drive does not support host-requested OPC; it calibrates on its own.
+                }
+            }
 
             // 5. Cue sheet.
             dev.SendCueSheet(cue);
@@ -115,17 +158,22 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
             // 9. Lead-out.
             ct.ThrowIfCancellationRequested();
             p.Report(new BurnProgress(BurnPhase.Finalizing, 0));
+            finished = true;
             dev.SynchronizeCache(SyncTimeout);
 
             // 10. Release the tray (exclusive access is released in finally).
-            locked = false;
             dev.PreventRemoval(false);
+            locked = false;
             p.Report(new BurnProgress(BurnPhase.Finalizing, 1));
 
             // §9.3: a simulation must leave the disc blank; never trust the return codes alone.
-            if (o.TestWrite && DiscStatus(dev) != 0)
+            if (o.TestWrite)
             {
-                throw new BurnException("TestWriteNotHonored");
+                var after = dev.ReadDiscInformation();
+                if (after.Length <= 2 || (after[2] & 0x03) != 0)
+                {
+                    throw new BurnException("TestWriteNotHonored");
+                }
             }
 
             p.Report(new BurnProgress(BurnPhase.Done, 1));
@@ -148,19 +196,31 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
         }
         finally
         {
+            // Aborted after writing started: flush so the drive leaves write mode (it closes what it can).
+            if (session.Started && !finished)
+            {
+                BestEffort(() => dev.SynchronizeCache(SyncTimeout));
+            }
+
             if (locked)
             {
-                try
-                {
-                    dev.PreventRemoval(false);
-                }
-                catch (Exception)
-                {
-                    // Best effort: the drive may be gone; the original error matters more.
-                }
+                BestEffort(() => dev.PreventRemoval(false));
             }
 
             t.ReleaseExclusive();
+        }
+    }
+
+    // Cleanup after a failure: the drive may be gone, and the original error matters more.
+    private static void BestEffort(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception)
+        {
+            // Swallowed on purpose.
         }
     }
 
@@ -184,12 +244,6 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
         page[4] = 0x00;
         page[8] = 0x00;
         return page;
-    }
-
-    private static int DiscStatus(MmcDevice dev)
-    {
-        var di = dev.ReadDiscInformation();
-        return di.Length > 2 ? di[2] & 0x03 : -1;
     }
 
     private static void WriteLeadIn(Session s, byte[] leadIn, int start, IProgress<BurnProgress> p)
@@ -260,9 +314,13 @@ public sealed class SaoBurner(Func<CdTextBlock, byte[]> leadInEncoder) : IDiscBu
 
         public MmcDevice Device { get; } = device;
 
+        /// <summary>True once the first WRITE has been issued.</summary>
+        public bool Started { get; private set; }
+
         public void Write(int lba, int sectors, ReadOnlySpan<byte> data)
         {
             ct.ThrowIfCancellationRequested();
+            Started = true;
             if (_writes > 0 && _writes % BufferPollEveryWrites == 0)
             {
                 Pace();

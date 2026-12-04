@@ -4,8 +4,8 @@ namespace MusicBurner.Optical.Mmc;
 
 /// <summary>
 /// Reads medium kind, state, capacity, write speeds and SAO/CD-Text capabilities (spec §9.1, §6.4):
-/// TEST UNIT READY → GET CONFIGURATION (current profile, feature 002Eh) → READ DISC INFORMATION → READ ATIP →
-/// GET PERFORMANCE (fallback: page 2Ah).
+/// TEST UNIT READY (bounded wait) → GET CONFIGURATION (current profile, feature 002Eh) → READ DISC INFORMATION →
+/// READ ATIP → GET PERFORMANCE (fallback: page 2Ah) → MODE SELECT probe of page 05h (SAO) on blank CD-R/RW.
 /// </summary>
 public sealed class MediaInfoProvider : IMediaInfoProvider
 {
@@ -14,11 +14,14 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
 
     private static readonly MediaInfo NoMedia = new(MediaKind.None, MediaState.None, 0, 0, [], false, false, false);
 
+    /// <summary>Wait primitive used by the ready-wait; replaceable in tests.</summary>
+    public Action<TimeSpan> Delay { get; init; } = Thread.Sleep;
+
     /// <inheritdoc />
     public MediaInfo Query(IMmcTransport t)
     {
         var dev = new MmcDevice(t);
-        if (!WaitReady(dev))
+        if (ReadyWaiter.Wait(dev, Delay) == ReadyState.NoMedium)
         {
             return NoMedia;
         }
@@ -42,6 +45,8 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
         var flags = mastering.Length > 4 ? mastering[4] : (byte)0;
         var sao = (flags & 0x20) != 0;
         var rw = (flags & 0x01) != 0;
+        var testWrite = (flags & 0x04) != 0;
+        var bufe = (flags & 0x40) != 0;
 
         var di = dev.ReadDiscInformation();
         var state = di.Length > 2
@@ -53,11 +58,16 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
             }
             : MediaState.None;
 
+        if (kind == MediaKind.Other)
+        {
+            // Not a CD: MSF addresses, ATIP and ×-speeds (176.4 kB/s) do not apply, and the app cannot burn it.
+            return new MediaInfo(kind, state, 0, 0, [], false, testWrite, bufe);
+        }
+
         // Disc information bytes 16–19 / 20–23: last session lead-in start and last possible lead-out start
-        // (MSF in bytes 17–19 and 21–23 for CD).
-        // FFh fields mean "not applicable" (complete discs).
+        // (MSF in bytes 17–19 and 21–23 for CD). FFh fields mean "not applicable" (complete discs).
         long leadIn = di.Length >= 20 && di[17] != 0xFF ? Msf.ToLba(di[17], di[18], di[19]) : 0;
-        long leadOut = di.Length >= 24 && di[21] != 0xFF ? Msf.ToLba(di[21], di[22], di[23]) : 0;
+        long leadOut = di.Length >= 24 && di[21] != 0xFF ? Msf.ToLba(di[21], di[22], di[23], leadInWrap: false) : 0;
 
         // ATIP (bytes 8–10 = lead-in start, 12–14 = last possible lead-out start) is authoritative for blank media.
         try
@@ -68,7 +78,7 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
                 leadIn = Msf.ToLba(atip[8], atip[9], atip[10]);
                 if (leadOut <= 0)
                 {
-                    leadOut = Msf.ToLba(atip[12], atip[13], atip[14]);
+                    leadOut = Msf.ToLba(atip[12], atip[13], atip[14], leadInWrap: false);
                 }
             }
         }
@@ -84,10 +94,56 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
             .OrderDescending()
             .ToList();
 
-        return new MediaInfo(kind, state, leadIn, leadOut, speeds,
-                             CdTextCapable: sao && rw,
-                             TestWriteCapable: (flags & 0x04) != 0,
-                             BufeCapable: (flags & 0x40) != 0);
+        // §9.1: CD-Text needs SAO and R-W in 002Eh AND a write parameters page that accepts SAO. Probing changes the
+        // drive's page 05h, so only do it on blank media, which is what a burn needs anyway.
+        var cdText = sao && rw && state == MediaState.Blank && ProbeSao(dev);
+
+        return new MediaInfo(kind, state, leadIn, leadOut, speeds, cdText, testWrite, bufe);
+    }
+
+    /// <summary>
+    /// MODE SELECT probe: reads page 05h, selects it with Write Type = SAO, then restores the original page.
+    /// Returns false when the drive rejects SAO (e.g. 05/26/00 INVALID FIELD IN PARAMETER LIST) or lacks page 05h.
+    /// </summary>
+    public static bool ProbeSao(MmcDevice dev)
+    {
+        ArgumentNullException.ThrowIfNull(dev);
+        byte[] original;
+        try
+        {
+            original = dev.ModeSense(0x05);
+        }
+        catch (OpticalException)
+        {
+            return false;
+        }
+
+        if (original.Length < 3)
+        {
+            return false;
+        }
+
+        var probe = (byte[])original.Clone();
+        probe[2] = (byte)((probe[2] & 0xF0) | 0x02);
+        try
+        {
+            dev.ModeSelect(probe);
+        }
+        catch (OpticalException)
+        {
+            return false;
+        }
+
+        try
+        {
+            dev.ModeSelect(original);
+        }
+        catch (OpticalException)
+        {
+            // Best effort: the burner selects the page it needs before writing anyway.
+        }
+
+        return true;
     }
 
     /// <summary>Returns the feature descriptor (header included) of <paramref name="code"/>, or empty.</summary>
@@ -111,26 +167,5 @@ public sealed class MediaInfoProvider : IMediaInfoProvider
         }
 
         return [];
-    }
-
-    // TEST UNIT READY: medium absent (ASC 3Ah) → false; UNIT ATTENTION (e.g. 28h medium changed) is retried.
-    private static bool WaitReady(MmcDevice dev)
-    {
-        for (var attempt = 0; ; attempt++)
-        {
-            try
-            {
-                dev.TestUnitReady();
-                return true;
-            }
-            catch (OpticalException ex) when (ex.Sense is { Asc: 0x3A })
-            {
-                return false;
-            }
-            catch (OpticalException ex) when (ex.Sense is { Key: 6 } && attempt < 3)
-            {
-                // Retry after unit attention.
-            }
-        }
     }
 }

@@ -26,6 +26,10 @@ public sealed record FakeResponse(byte[]? DataIn = null, MmcSense? Sense = null)
 
     /// <summary>CHECK CONDITION with the given sense.</summary>
     public static FakeResponse Check(byte key, byte asc, byte ascq) => new(null, new MmcSense(key, asc, ascq));
+
+    /// <summary>CHECK CONDITION with RECOVERED ERROR (SK 1h): the command completed and <paramref name="data"/> is
+    /// transferred, but the transport reports Ok=false with the sense.</summary>
+    public static FakeResponse Recovered(byte asc, byte ascq, byte[]? data = null) => new(data, new MmcSense(1, asc, ascq));
 }
 
 /// <summary>
@@ -121,7 +125,8 @@ public sealed class FakeTransport : IMmcTransport
             var cdb = Hex(e.GetProperty("cdb").GetString());
             var data = e.TryGetProperty("dataIn", out var d) ? Hex(d.GetString()) : [];
             var senseBytes = e.TryGetProperty("sense", out var s) ? Hex(s.GetString()) : [];
-            var response = new FakeResponse(data, ParseSense(senseBytes));
+            var sense = ParseSense(senseBytes);
+            var response = new FakeResponse(data, sense == default(MmcSense) ? null : sense);
             var selector = Selector(cdb);
             var opcode = cdb[0];
 
@@ -133,9 +138,18 @@ public sealed class FakeTransport : IMmcTransport
         return this;
     }
 
+    /// <summary>When set, <see cref="AcquireExclusive"/> throws it (e.g. another app holds the drive).</summary>
+    public Exception? AcquireFailure { get; set; }
+
     /// <inheritdoc />
     public void AcquireExclusive(string appName)
     {
+        if (AcquireFailure is { } failure)
+        {
+            Events.Add("acquire-failed");
+            throw failure;
+        }
+
         ExclusiveHeld = true;
         Events.Add("acquire");
     }
@@ -188,7 +202,7 @@ public sealed class FakeTransport : IMmcTransport
             }
         }
 
-        if (response.Sense is { } sense)
+        if (response.Sense is { Key: not 1 } sense)
         {
             return new MmcResult(false, sense, 0);
         }
@@ -204,7 +218,7 @@ public sealed class FakeTransport : IMmcTransport
             n = dataOut.Length;
         }
 
-        return new MmcResult(true, default, n);
+        return response.Sense is { } recovered ? new MmcResult(false, recovered, n) : new MmcResult(true, default, n);
     }
 
     /// <inheritdoc />
@@ -231,7 +245,8 @@ public sealed class FakeTransport : IMmcTransport
     // Sense in fixtures is either SK/ASC/ASCQ (3 bytes) or full fixed/descriptor sense data (SPC-4 §4.5).
     private static MmcSense? ParseSense(byte[] s)
     {
-        if (s.Length == 0)
+        // Empty or all-zero sense (e.g. a zero-filled buffer) means the command succeeded.
+        if (s.All(b => b == 0))
         {
             return null;
         }

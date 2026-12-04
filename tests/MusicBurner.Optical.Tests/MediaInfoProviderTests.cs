@@ -5,7 +5,7 @@ namespace MusicBurner.Optical.Tests;
 // Fixture "blank-cdr" is synthetic (SyntheticDrive) until the gu90n captures land.
 public class MediaInfoProviderTests
 {
-    private static MediaInfo Query(FakeTransport t) => new MediaInfoProvider().Query(t);
+    private static MediaInfo Query(FakeTransport t) => new MediaInfoProvider { Delay = _ => { } }.Query(t);
 
     [Fact]
     public void MediaInfo_BlankCdr_ReportsBlankCdRCdTextCapable()
@@ -106,7 +106,64 @@ public class MediaInfoProviderTests
         var t = SyntheticDrive.BlankCdr();
         t.On(0x46, SyntheticDrive.Configuration(0x0011)); // DVD-R
 
-        Query(t).Kind.Should().Be(MediaKind.Other);
+        var info = Query(t);
+
+        info.Kind.Should().Be(MediaKind.Other);
+        info.LeadInStartLba.Should().Be(0, "CD MSF fields are not parsed for non-CD media");
+        info.LastLeadOutLba.Should().Be(0);
+        info.WriteSpeedsX.Should().BeEmpty();
+        info.CdTextCapable.Should().BeFalse();
+        t.CallsOf(0x43).Should().BeEmpty();
+        t.CallsOf(0x55).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void MediaInfo_BecomingReady_WaitsThenQueries()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.Once(c => c[0] == 0x00, FakeResponse.Check(2, 0x04, 0x01));
+
+        Query(t).Kind.Should().Be(MediaKind.CdR);
+        t.CallsOf(0x00).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_AcceptedSaoThenRestoresPage()
+    {
+        // Spec §9.1: CD-Text also requires MODE SELECT of page 05h with Write Type = SAO to be accepted.
+        var t = SyntheticDrive.BlankCdr();
+
+        Query(t).CdTextCapable.Should().BeTrue();
+
+        var selects = t.CallsOf(0x55);
+        selects.Should().HaveCount(2);
+        (selects[0].DataOut[8 + 2] & 0x0F).Should().Be(0x02, "the probe selects SAO");
+        var original = SyntheticDrive.ModeSenseWriteParameters().AsSpan(8).ToArray();
+        original[0] &= 0x3F;
+        selects[1].DataOut.AsSpan(8).ToArray().Should().Equal(original, "the original page is restored");
+    }
+
+    [Fact]
+    public void MediaInfo_CdTextProbe_RejectedSao_NotCdTextCapable()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x55, FakeResponse.Check(5, 0x26, 0x00));
+
+        var info = Query(t);
+
+        info.CdTextCapable.Should().BeFalse();
+        info.Kind.Should().Be(MediaKind.CdR);
+        t.CallsOf(0x55).Should().ContainSingle("nothing to restore after a rejected probe");
+    }
+
+    [Fact]
+    public void MediaInfo_NonBlankDisc_NoProbe()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x51, SyntheticDrive.DiscInformation(status: 2));
+
+        Query(t).CdTextCapable.Should().BeFalse();
+        t.CallsOf(0x55).Should().BeEmpty();
     }
 
     [Fact]

@@ -224,6 +224,43 @@ public class CdbTests
     }
 
     [Fact]
+    public void MmcDevice_RecoveredError_IsSuccessAndReturnsData()
+    {
+        // SPC-4: sense key 1h RECOVERED ERROR — the command completed after drive-internal recovery.
+        var t = new FakeTransport().On(0x51, FakeResponse.Recovered(0x17, 0x01, SyntheticDrive.DiscInformation()));
+
+        var di = new MmcDevice(t).ReadDiscInformation();
+
+        di.Should().HaveCount(34);
+        di[21].Should().Be(SyntheticDrive.LeadOutMsf.M);
+    }
+
+    [Fact]
+    public void MmcDevice_FailureWithZeroSense_HasNoSense()
+    {
+        var t = new FakeTransport().On(0x00, new FakeResponse(null, default(MmcSense)));
+
+        var act = () => new MmcDevice(t).TestUnitReady();
+
+        act.Should().Throw<OpticalException>().Which.Sense.Should().BeNull();
+    }
+
+    [Fact]
+    public void FakeTransport_ZeroFilledFixtureSense_IsSuccess()
+    {
+        var t = FakeTransport.FromJson("""{ "cdb": "000000000000", "dataIn": "", "sense": "700000000000000A00000000000000000000" }""");
+
+        new MmcDevice(t).TestUnitReady();
+    }
+
+    [Fact]
+    public void Msf_LeadOutAddresses_DoNotWrapIntoLeadIn()
+    {
+        Msf.ToLba(90, 0, 0, leadInWrap: false).Should().Be(404_850);
+        Msf.ToLba(90, 0, 0).Should().Be(404_850 - 450_000);
+    }
+
+    [Fact]
     public void FakeTransport_LoadsJsonFixtureFormat()
     {
         const string json = """
