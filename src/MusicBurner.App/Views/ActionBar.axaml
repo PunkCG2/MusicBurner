@@ -1,0 +1,70 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             x:Class="MusicBurner.App.Views.ActionBar"
+             x:DataType="vm:ActionBarViewModel">
+  <!-- Spec §6.1 point 4: left "+ Add", eject, Extra toggle; right speed dropdown (variant C, no times) and REC. -->
+  <UserControl.Styles>
+    <!-- Compact "16x ▾" dropdown with the embossed button face. -->
+    <Style Selector="ComboBox.speed">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="4" />
+      <Setter Property="Padding" Value="10,4,4,4" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="ComboBox.speed:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+    </Style>
+    <Style Selector="ComboBox.speed:pointerover /template/ ContentControl#ContentPresenter">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+    </Style>
+    <Style Selector="ComboBox.speed /template/ PathIcon#DropDownGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+      <Setter Property="Width" Value="8" />
+      <Setter Property="Height" Value="8" />
+    </Style>
+    <Style Selector="ComboBox.speed:pointerover /template/ PathIcon#DropDownGlyph">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+    </Style>
+
+    <!-- "☐ Extra" toggle drawn as a label-like checkbox. -->
+    <Style Selector="CheckBox.extra">
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto" Margin="10,8">
+    <Button Grid.Column="0" Classes="hifi" Content="{loc:Loc ActionAdd}" Command="{Binding AddCommand}" />
+    <Button Grid.Column="1" Classes="hifi" Margin="8,0,0,0" Content="{loc:Loc ActionEject}"
+            ToolTip.Tip="{loc:Loc ActionEjectTip}" Command="{Binding EjectCommand}" />
+    <CheckBox Grid.Column="2" Classes="extra" Margin="12,0,0,0" Content="{loc:Loc ActionExtra}"
+              IsChecked="{Binding ExtraVisible}" IsEnabled="{Binding !IsBurning}" />
+
+    <ComboBox Grid.Column="4" Classes="speed" Margin="0,0,8,0"
+              ItemsSource="{Binding Speeds}" SelectedItem="{Binding SelectedSpeed}"
+              IsEnabled="{Binding !IsBurning}" ToolTip.Tip="{loc:Loc ActionSpeedTip}">
+      <ComboBox.SelectionBoxItemTemplate>
+        <DataTemplate x:CompileBindings="False">
+          <TextBlock Text="{Binding Value.Short}" />
+        </DataTemplate>
+      </ComboBox.SelectionBoxItemTemplate>
+      <ComboBox.ItemTemplate>
+        <DataTemplate x:CompileBindings="False">
+          <TextBlock Text="{Binding Label}" />
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+    <Button Grid.Column="5" Classes="rec" Content="{loc:Loc ActionRec}" Command="{Binding RecCommand}" />
+  </Grid>
+</UserControl>

@@ -1,4 +1,6 @@
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using MusicBurner.App.Localization;
 using MusicBurner.App.Settings;
 using MusicBurner.Optical;
 
@@ -11,15 +13,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>Creates the view model and reads the current drive and medium.</summary>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
-                               ProjectSummary project, IMediaInfoProvider? mediaInfo = null)
+                               ActionBarViewModel actionBar, ProjectSummary project,
+                               IMediaInfoProvider? mediaInfo = null)
     {
         Settings = settings;
         Store = store;
         Drives = drives;
         Lcd = lcd;
+        ActionBar = actionBar;
         Project = project;
         MediaInfo = mediaInfo;
         Drives.DrivesChanged += (_, _) => OnUi(RefreshMedia);
+        ActionBar.PropertyChanged += OnActionBarChanged;
+        Localizer.Instance.LanguageChanged += (_, _) => OnPropertyChanged(nameof(DriveStatus));
         RefreshMedia();
     }
 
@@ -38,19 +44,53 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>LCD panel.</summary>
     public LcdViewModel Lcd { get; }
 
+    /// <summary>Action bar.</summary>
+    public ActionBarViewModel ActionBar { get; }
+
     /// <summary>Project figures shown by the LCD.</summary>
     [ObservableProperty]
     private ProjectSummary project = ProjectSummary.Empty;
 
     /// <summary>Selected recorder, or null without drives.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DriveStatus))]
     private DriveId? currentDrive;
 
     /// <summary>Loaded medium, or null (no disc or unreadable).</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(DriveStatus))]
     private MediaInfo? media;
 
+    /// <summary>Bottom bar drive status, e.g. <c>F: GU90N · ready</c>.</summary>
+    public string DriveStatus
+    {
+        get
+        {
+            var loc = Localizer.Instance;
+            if (CurrentDrive is null) return loc["DriveStatusNoDrive"];
+            var state = Media is null || Media.Kind == MediaKind.None ? loc["DriveStatusNoDisc"] : loc["DriveStatusReady"];
+            return $"{CurrentDrive.DisplayName} · {state}";
+        }
+    }
+
     partial void OnProjectChanged(ProjectSummary value) => RefreshLcd();
+
+    /// <summary>Creates the Options model over the shared settings; changes apply to this window as they happen.</summary>
+    public OptionsViewModel CreateOptions()
+    {
+        var options = new OptionsViewModel(Settings, Store, Drives);
+        options.SettingsChanged += (_, _) => ApplySettings();
+        return options;
+    }
+
+    /// <summary>Re-reads settings that affect the window (drive choice, speed default, estimate inputs).</summary>
+    public void ApplySettings()
+    {
+        if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
+            RefreshMedia();
+        else
+            RefreshLcd();
+    }
 
     /// <summary>Re-selects the drive (settings choice or first) and re-reads the medium.</summary>
     public void RefreshMedia()
@@ -71,18 +111,27 @@ public sealed partial class MainWindowViewModel : ObservableObject
             }
         }
 
+        ActionBar.HasDrive = CurrentDrive is not null;
+        ActionBar.SetDriveSpeeds(Media?.WriteSpeedsX ?? []);
         RefreshLcd();
     }
 
-    /// <summary>Pushes drive, medium, project and estimate into the LCD.</summary>
+    /// <summary>Pushes drive, medium, project and estimate into the LCD and REC availability into the bar.</summary>
     public void RefreshLcd()
     {
         Lcd.DriveName = CurrentDrive?.DisplayName;
         Lcd.Album = Project.Album;
         Lcd.Artist = Project.Artist;
+        Lcd.SpeedX = ActionBar.SelectedSpeedX;
         var silence = Settings.InitialSilenceSectors / LcdViewModel.SectorsPerSecond;
         var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify);
         Lcd.Update(Media, Project.UsedSectors, Project.CdTextPercent, Project.Tracks, silence, estimate);
+        ActionBar.CanRecord = Lcd.CanRecord && Project.Tracks > 0;
+    }
+
+    private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
     }
 
     private void OnUi(Action a)

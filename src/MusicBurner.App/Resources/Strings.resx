@@ -38,4 +38,60 @@
   <data name="LcdCloseTray" xml:space="preserve"><value>CLOSE THE TRAY</value></data>
   <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} TRACKS · INITIAL PAUSE {2}s · FREE {3}</value></data>
   <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
+  <!-- Action bar and bottom bar (spec §6.1, §6.4) -->
+  <data name="ActionAdd" xml:space="preserve"><value>+ Add</value></data>
+  <data name="ActionEject" xml:space="preserve"><value>⏏</value></data>
+  <data name="ActionEjectTip" xml:space="preserve"><value>Eject</value></data>
+  <data name="ActionExtra" xml:space="preserve"><value>Extra</value></data>
+  <data name="ActionRec" xml:space="preserve"><value>● REC</value></data>
+  <data name="ActionSpeedTip" xml:space="preserve"><value>Write speed</value></data>
+  <data name="SpeedSafest" xml:space="preserve"><value>safest</value></data>
+  <data name="SpeedRecommended" xml:space="preserve"><value>recommended</value></data>
+  <data name="SpeedMax" xml:space="preserve"><value>maximum</value></data>
+  <data name="FooterOptions" xml:space="preserve"><value>⚙ Options</value></data>
+  <data name="FooterDriveTip" xml:space="preserve"><value>Choose the recorder in Options</value></data>
+  <data name="DriveStatusNoDrive" xml:space="preserve"><value>no recorder</value></data>
+  <data name="DriveStatusNoDisc" xml:space="preserve"><value>no disc</value></data>
+  <data name="DriveStatusReady" xml:space="preserve"><value>ready</value></data>
+  <!-- Options (spec §6.6) -->
+  <data name="OptionsTitle" xml:space="preserve"><value>Options</value></data>
+  <data name="OptionsClose" xml:space="preserve"><value>Close</value></data>
+  <data name="OptionsAppearance" xml:space="preserve"><value>Appearance</value></data>
+  <data name="OptionsTheme" xml:space="preserve"><value>Theme</value></data>
+  <data name="OptionsLcdColor" xml:space="preserve"><value>LCD color</value></data>
+  <data name="OptionsAccentColor" xml:space="preserve"><value>Accent color</value></data>
+  <data name="OptionsCustomColor" xml:space="preserve"><value>Custom #RRGGBB</value></data>
+  <data name="OptionsResetColors" xml:space="preserve"><value>Reset default colors</value></data>
+  <data name="OptionsLanguage" xml:space="preserve"><value>Interface language</value></data>
+  <data name="OptionsDrive" xml:space="preserve"><value>Recorder</value></data>
+  <data name="OptionsDriveSelect" xml:space="preserve"><value>Drive</value></data>
+  <data name="OptionsBurn" xml:space="preserve"><value>Burning (defaults)</value></data>
+  <data name="OptionsSpeed" xml:space="preserve"><value>Speed</value></data>
+  <data name="OptionsPause" xml:space="preserve"><value>Pause between tracks</value></data>
+  <data name="OptionsInitialSilence" xml:space="preserve"><value>Initial silence</value></data>
+  <data name="OptionsReplayGain" xml:space="preserve"><value>ReplayGain</value></data>
+  <data name="ReplayGainOff" xml:space="preserve"><value>Off</value></data>
+  <data name="ReplayGainAlbum" xml:space="preserve"><value>Album</value></data>
+  <data name="ReplayGainTrack" xml:space="preserve"><value>Track</value></data>
+  <data name="OptionsCopies" xml:space="preserve"><value>Copies</value></data>
+  <data name="OptionsTestWrite" xml:space="preserve"><value>Simulation (test write, the disc stays blank)</value></data>
+  <data name="OptionsVerify" xml:space="preserve"><value>Verify after burning</value></data>
+  <data name="OptionsCdText" xml:space="preserve"><value>CD-Text</value></data>
+  <data name="OptionsCdTextLanguage" xml:space="preserve"><value>Block language</value></data>
+  <data name="OptionsCharset" xml:space="preserve"><value>Character set</value></data>
+  <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
+  <data name="OptionsCharsetAscii" xml:space="preserve"><value>ASCII only</value></data>
+  <data name="OptionsMetadata" xml:space="preserve"><value>Metadata</value></data>
+  <data name="OptionsExtraDefault" xml:space="preserve"><value>Show the Extra columns by default</value></data>
+  <data name="OptionsFallbackNotice" xml:space="preserve"><value>The program folder is not writable, so settings are saved here instead:</value></data>
+  <data name="CdTextLangSpanish" xml:space="preserve"><value>Spanish</value></data>
+  <data name="CdTextLangEnglish" xml:space="preserve"><value>English</value></data>
+  <data name="CdTextLangPortuguese" xml:space="preserve"><value>Portuguese</value></data>
+  <data name="CdTextLangFrench" xml:space="preserve"><value>French</value></data>
+  <data name="CdTextLangGerman" xml:space="preserve"><value>German</value></data>
+  <data name="CdTextLangItalian" xml:space="preserve"><value>Italian</value></data>
+  <data name="CdTextLangCatalan" xml:space="preserve"><value>Catalan</value></data>
+  <data name="CdTextLangDutch" xml:space="preserve"><value>Dutch</value></data>
+  <data name="CdTextLangJapanese" xml:space="preserve"><value>Japanese</value></data>
+  <data name="CdTextLangUnknown" xml:space="preserve"><value>Not specified</value></data>
 </root>
