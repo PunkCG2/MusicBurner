@@ -13,11 +13,15 @@ namespace MusicBurner.Optical.Verify;
 /// <list type="number">
 /// <item>TOC: READ TOC format 0; every track start (index 1), the track range and the lead-out must match the layout,
 /// and every track must be audio.</item>
-/// <item>CD-Text: READ TOC format 5; the decoded packs must equal the decoded burned block. ILLEGAL REQUEST 24/00 or
-/// 20/00 means the drive cannot read CD-Text: <see cref="CdTextVerify.NotVerifiable"/>, not an error.</item>
+/// <item>CD-Text: READ TOC format 5; the text decoded from the read packs must equal the text decoded from the burned
+/// block (<see cref="CdTextEncoder.Decode"/>, which ignores SIZE_INFO 0x8F packs, so those are not compared). Any
+/// ILLEGAL REQUEST (sense key 5) or other drive error means the drive cannot read CD-Text:
+/// <see cref="CdTextVerify.NotVerifiable"/>, not an error. An empty reply is a <see cref="CdTextVerify.Mismatch"/> only
+/// when feature 001Eh claims CD-Text read support.</item>
 /// <item>Audio: READ CD (BEh) in chunks of at most <see cref="IMmcTransport.MaxTransferBytes"/>, with C2 pointers when
-/// feature 001Eh reports them. The read offset is found once (<see cref="OffsetFinder"/>) and applied to the whole
-/// disc; |offset| samples at each disc extreme are excluded. Each sample is compared with the PCM image.</item>
+/// feature 001Eh reports them. The read offset is found once (<see cref="OffsetFinder"/>, re-anchored on later tracks if
+/// the first anchor does not match) and applied to the whole disc; |offset| samples at each disc extreme are excluded.
+/// Each sample is compared with the PCM image.</item>
 /// </list>
 /// Does not take or release exclusive access: the caller refreshes the medium first (<see cref="MediaRefresher"/>).
 /// </summary>
@@ -33,10 +37,16 @@ public sealed class DiscVerifier : IDiscVerifier
 
     /// <inheritdoc />
     /// <remarks>
-    /// A track is OK when none of its sectors differs. Unreadable sectors (MEDIUM ERROR after a per-sector retry)
-    /// count as differing. C2 errors are reported per track (sectors with at least one C2 flag) without failing the
-    /// track on their own: the sample comparison is authoritative. CRC32 is over the offset-corrected read samples
-    /// of the track.
+    /// <para><see cref="VerifyReport.ReadOffsetSamples"/> is the combined write + read offset of this burn and drive, in
+    /// stereo samples, with the <see cref="OffsetFinder"/> sign convention: read sample k equals image sample k + offset
+    /// (positive = the drive returns audio later than requested). 0 when the disc is silent or no anchor matched.</para>
+    /// <para>A track is OK when none of its sectors differs. Unreadable sectors (NOT READY, MEDIUM ERROR, HARDWARE
+    /// ERROR or ABORTED COMMAND after a per-sector retry, or a short transfer) count as differing. C2 errors are
+    /// reported per track (read sectors with at least one C2 flag) without failing the track on their own: the sample
+    /// comparison is authoritative. If the drive rejects READ CD with C2 (sense key 5), C2 is disabled and the chunk is
+    /// re-read without it.</para>
+    /// <para>CRC32 covers only the compared range of each track: the offset-corrected read samples, excluding |offset|
+    /// samples at each disc extreme.</para>
     /// </remarks>
     public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image,
                                CdTextBlock? cdText, IProgress<BurnProgress> p, CancellationToken ct)
@@ -44,6 +54,10 @@ public sealed class DiscVerifier : IDiscVerifier
         ArgumentNullException.ThrowIfNull(t);
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(image);
+        if (t.MaxTransferBytes < AudioBytes)
+        {
+            throw new OpticalException($"Transfer limit {t.MaxTransferBytes} is smaller than one CD-DA sector");
+        }
 
         var dev = new MmcDevice(t);
         p?.Report(new BurnProgress(BurnPhase.Verifying, 0));
@@ -52,17 +66,15 @@ public sealed class DiscVerifier : IDiscVerifier
         var tocOk = VerifyToc(dev, layout);
 
         ct.ThrowIfCancellationRequested();
-        var text = VerifyCdText(dev, cdText);
+        var cdRead = CdReadFeature(dev);
+        var text = VerifyCdText(dev, cdText, cdRead);
 
         ct.ThrowIfCancellationRequested();
-        var c2 = SupportsC2(dev) && t.MaxTransferBytes >= AudioBytes + C2Bytes;
-        if (t.MaxTransferBytes < AudioBytes)
-        {
-            throw new OpticalException($"Transfer limit {t.MaxTransferBytes} is smaller than one CD-DA sector");
-        }
+        var c2 = cdRead is { } f && (f & 0x02) != 0 && t.MaxTransferBytes >= AudioBytes + C2Bytes;
+        var reader = new AudioReader(dev, c2);
 
-        var offset = FindOffset(dev, layout, image, ct) ?? 0;
-        var tracks = CompareAudio(dev, layout, image, offset, c2, p, ct);
+        var offset = FindOffset(reader, layout, image, ct) ?? 0;
+        var tracks = CompareAudio(reader, layout, image, offset, p, ct);
 
         p?.Report(new BurnProgress(BurnPhase.Verifying, 1));
         return new VerifyReport(tocOk, text, tracks, offset);
@@ -114,7 +126,7 @@ public sealed class DiscVerifier : IDiscVerifier
             && leadOut == layout.LeadOutLba;
     }
 
-    private static CdTextVerify VerifyCdText(MmcDevice dev, CdTextBlock? burned)
+    private static CdTextVerify VerifyCdText(MmcDevice dev, CdTextBlock? burned, byte? cdReadFeature)
     {
         if (burned is null || burned.Packs.IsEmpty)
         {
@@ -126,13 +138,11 @@ public sealed class DiscVerifier : IDiscVerifier
         {
             r = dev.ReadToc(5, 0);
         }
-        catch (OpticalException ex) when (ex.Sense is { Key: 5, Asc: 0x24 or 0x20, Ascq: 0 })
+        catch (OpticalException)
         {
+            // ILLEGAL REQUEST (e.g. 24/00, 20/00) or any other drive error: the drive cannot read CD-Text. Not an
+            // error of the burn, and the audio verification still runs.
             return CdTextVerify.NotVerifiable;
-        }
-        catch (OpticalException ex) when (ex.Sense is { Key: 3 })
-        {
-            return CdTextVerify.Mismatch; // MEDIUM ERROR reading the lead-in
         }
 
         // Format 5 response: 4-byte header (data length, reserved), then the raw 18-byte packs.
@@ -143,6 +153,12 @@ public sealed class DiscVerifier : IDiscVerifier
             packs = r.AsSpan(4, Math.Max(0, end - 4));
         }
 
+        if (packs.Length < CdTextEncoder.PackSize)
+        {
+            // Empty or header-only reply: only meaningful if the drive claims it reads CD-Text (001Eh byte 4 bit 0).
+            return cdReadFeature is { } f && (f & 0x01) != 0 ? CdTextVerify.Mismatch : CdTextVerify.NotVerifiable;
+        }
+
         var expected = CdTextEncoder.Decode(burned.Packs.Span);
         var actual = CdTextEncoder.Decode(packs);
         return expected.Count == actual.Count
@@ -151,58 +167,102 @@ public sealed class DiscVerifier : IDiscVerifier
             : CdTextVerify.Mismatch;
     }
 
-    // GET CONFIGURATION, only feature 001Eh (CD Read): descriptor byte 4 bit 1 = C2 Flags (MMC-6 §5.3.20).
-    private static bool SupportsC2(MmcDevice dev)
+    // GET CONFIGURATION, only feature 001Eh (CD Read): returns descriptor byte 4 (bit 0 CD-Text, bit 1 C2 Flags;
+    // MMC-6 §5.3.20), or null if the drive does not report the feature.
+    private static byte? CdReadFeature(MmcDevice dev)
     {
         try
         {
             var r = dev.GetConfiguration(0x001E, requestType: 2, allocation: 64);
-            return r.Length >= 8 + 5
-                && BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(8)) == 0x001E
-                && (r[12] & 0x02) != 0;
+            return r.Length >= 8 + 5 && BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(8)) == 0x001E ? r[12] : null;
         }
         catch (OpticalException)
         {
-            return false;
+            return null;
         }
     }
 
-    private int? FindOffset(MmcDevice dev, DiscLayout layout, IPcmImage image, CancellationToken ct)
+    // Tries the first non-silent sample of the program area, then the first non-silent sample of each later track.
+    private int? FindOffset(AudioReader reader, DiscLayout layout, IPcmImage image, CancellationToken ct)
     {
         var total = layout.LeadOutLba * SamplesPerSector;
-        var anchor = FirstNonSilentSample(image, total, ct);
+        var anchor = FirstNonSilentSample(image, 0, total, ct);
         if (anchor < 0)
         {
             return null; // all silent: compared as silence, no offset
         }
 
-        var w = OffsetWindowSamples;
-        var firstSector = Math.Max(0, anchor - w) / SamplesPerSector;
-        var endSector = Math.Min(layout.LeadOutLba, (anchor + SamplesPerSector + w + SamplesPerSector - 1) / SamplesPerSector);
-        var sectors = (int)(endSector - firstSector);
+        var tried = new HashSet<long>();
+        var candidates = new List<long> { anchor };
+        foreach (var tr in layout.Tracks)
+        {
+            var from = Math.Max(0, tr.Index0Lba) * SamplesPerSector;
+            if (from > anchor)
+            {
+                var a = FirstNonSilentSample(image, from, Math.Min(total, tr.EndLba * SamplesPerSector), ct);
+                if (a >= 0)
+                {
+                    candidates.Add(a);
+                }
+            }
+        }
 
-        var read = new byte[sectors * AudioBytes];
-        var expected = new byte[read.Length];
-        ReadImage(image, (firstSector + ImageLbaBase) * SamplesPerSector, expected);
-        var unreadable = new bool[sectors];
-        ReadAudio(dev, firstSector, sectors, c2: false, read, null, unreadable, ct);
-        if (unreadable.Any(u => u))
+        foreach (var a in candidates)
+        {
+            if (tried.Add(a) && TryAnchor(reader, layout, image, a, ct) is { } o)
+            {
+                return o;
+            }
+        }
+
+        return null;
+    }
+
+    private int? TryAnchor(AudioReader reader, DiscLayout layout, IPcmImage image, long anchor, CancellationToken ct)
+    {
+        var w = OffsetWindowSamples;
+
+        // Window: the anchor's sector ± w samples, plus one sector of context before (preceding samples are part of
+        // the match) and one sector of block after.
+        var firstSector = Math.Max(0, anchor - w - SamplesPerSector) / SamplesPerSector;
+        var endSector = Math.Min(layout.LeadOutLba,
+                                 (anchor + w + 2 * SamplesPerSector + SamplesPerSector - 1) / SamplesPerSector);
+        var sectors = (int)(endSector - firstSector);
+        if (sectors <= 0)
         {
             return null;
         }
 
-        return OffsetFinder.Find(MemoryMarshal.Cast<byte, short>(expected.AsSpan()), MemoryMarshal.Cast<byte, short>(read.AsSpan()), w);
+        var read = new byte[sectors * AudioBytes];
+        var expected = new byte[read.Length];
+        ReadImage(image, (firstSector + ImageLbaBase) * SamplesPerSector, expected);
+        var unreadable = new bool[reader.ChunkSectors];
+        for (var s = 0; s < sectors; s += reader.ChunkSectors)
+        {
+            var n = Math.Min(reader.ChunkSectors, sectors - s);
+            reader.Read(firstSector + s, n, wantC2: false, read.AsSpan(s * AudioBytes, n * AudioBytes), default,
+                        unreadable, ct);
+            if (unreadable.AsSpan(0, n).Contains(true))
+            {
+                return null;
+            }
+        }
+
+        var e = MemoryMarshal.Cast<byte, short>(expected.AsSpan());
+        var rd = MemoryMarshal.Cast<byte, short>(read.AsSpan());
+        var local = (int)(anchor - firstSector * SamplesPerSector);
+        return OffsetFinder.Find(e, rd, w, local);
     }
 
-    // Disc sample index (0 = LBA 0) of the first non-zero image sample in the program area, or −1.
-    private static long FirstNonSilentSample(IPcmImage image, long total, CancellationToken ct)
+    // Disc sample index (0 = LBA 0) of the first non-zero image sample in [from, to), or −1.
+    private static long FirstNonSilentSample(IPcmImage image, long from, long to, CancellationToken ct)
     {
         var buf = new byte[64 * AudioBytes];
-        for (long pos = 0; pos < total; pos += buf.Length / 4)
+        for (var pos = from; pos < to; pos += buf.Length / 4)
         {
             ct.ThrowIfCancellationRequested();
             var n = image.Read(pos + ImageLbaBase * SamplesPerSector, buf);
-            n = (int)Math.Min(n, (total - pos) * 4);
+            n = (int)Math.Min(n, (to - pos) * 4);
             var i = buf.AsSpan(0, n).IndexOfAnyExcept((byte)0);
             if (i >= 0)
             {
@@ -218,8 +278,8 @@ public sealed class DiscVerifier : IDiscVerifier
         return -1;
     }
 
-    private static List<TrackVerify> CompareAudio(MmcDevice dev, DiscLayout layout, IPcmImage image, int offset,
-                                                  bool c2, IProgress<BurnProgress>? p, CancellationToken ct)
+    private static List<TrackVerify> CompareAudio(AudioReader reader, DiscLayout layout, IPcmImage image, int offset,
+                                                  IProgress<BurnProgress>? p, CancellationToken ct)
     {
         var tracks = layout.Tracks;
         var acc = tracks.Select(_ => new TrackAcc()).ToArray();
@@ -228,10 +288,9 @@ public sealed class DiscVerifier : IDiscVerifier
         var abs = Math.Abs(offset);
         long compareFrom = abs, compareTo = total - abs; // disc sample range compared (expected positions)
 
-        var sectorBytes = AudioBytes + (c2 ? C2Bytes : 0);
-        var chunk = Math.Max(1, dev.Transport.MaxTransferBytes / sectorBytes);
+        var chunk = reader.ChunkSectors;
         var read = new byte[chunk * AudioBytes];
-        var flags = c2 ? new byte[chunk * C2Bytes] : null;
+        var flags = new byte[chunk * C2Bytes];
         var expected = new byte[chunk * AudioBytes];
         var unreadable = new bool[chunk];
 
@@ -240,20 +299,16 @@ public sealed class DiscVerifier : IDiscVerifier
             ct.ThrowIfCancellationRequested();
             var n = (int)Math.Min(chunk, totalSectors - lba);
             var bytes = n * AudioBytes;
-            Array.Clear(unreadable);
-            ReadAudio(dev, lba, n, c2, read.AsSpan(0, bytes), flags, unreadable, ct);
+            reader.Read(lba, n, wantC2: true, read.AsSpan(0, bytes), flags.AsSpan(0, n * C2Bytes), unreadable, ct);
 
-            if (flags is not null)
+            for (var s = 0; s < n; s++)
             {
-                for (var s = 0; s < n; s++)
+                if (flags.AsSpan(s * C2Bytes, C2Bytes).IndexOfAnyExcept((byte)0) >= 0)
                 {
-                    if (flags.AsSpan(s * C2Bytes, C2Bytes).IndexOfAnyExcept((byte)0) >= 0)
+                    var ti = TrackAt(tracks, lba + s);
+                    if (ti >= 0)
                     {
-                        var ti = TrackAt(tracks, lba + s);
-                        if (ti >= 0)
-                        {
-                            acc[ti].C2++;
-                        }
+                        acc[ti].C2++;
                     }
                 }
             }
@@ -297,51 +352,6 @@ public sealed class DiscVerifier : IDiscVerifier
                                                          acc[i].Crc.GetCurrentHashAsUInt32())).ToList();
     }
 
-    // Reads n sectors from lba; audio into `audio` (n·2352), C2 pointers into `c2Flags` (n·294) when c2.
-    // A chunk failing with MEDIUM ERROR is retried sector by sector; sectors still failing are flagged unreadable.
-    private static void ReadAudio(MmcDevice dev, long lba, int n, bool c2, Span<byte> audio, byte[]? c2Flags,
-                                  bool[] unreadable, CancellationToken ct)
-    {
-        var sectorBytes = AudioBytes + (c2 ? C2Bytes : 0);
-        var buf = new byte[n * sectorBytes];
-        try
-        {
-            var got = dev.ReadCd((int)lba, n, c2, buf);
-            for (var s = got / sectorBytes; s < n; s++)
-            {
-                unreadable[s] = true; // short transfer
-            }
-        }
-        catch (OpticalException ex) when (ex.Sense is { Key: 3 } && n > 1)
-        {
-            for (var s = 0; s < n; s++)
-            {
-                ct.ThrowIfCancellationRequested();
-                try
-                {
-                    dev.ReadCd((int)(lba + s), 1, c2, buf.AsSpan(s * sectorBytes, sectorBytes));
-                }
-                catch (OpticalException e) when (e.Sense is { Key: 3 })
-                {
-                    unreadable[s] = true;
-                }
-            }
-        }
-        catch (OpticalException ex) when (ex.Sense is { Key: 3 })
-        {
-            unreadable[0] = true;
-        }
-
-        for (var s = 0; s < n; s++)
-        {
-            buf.AsSpan(s * sectorBytes, AudioBytes).CopyTo(audio[(s * AudioBytes)..]);
-            if (c2 && c2Flags is not null)
-            {
-                buf.AsSpan(s * sectorBytes + AudioBytes, C2Bytes).CopyTo(c2Flags.AsSpan(s * C2Bytes));
-            }
-        }
-    }
-
     private static void ReadImage(IPcmImage image, long frame, Span<byte> dest)
     {
         var n = image.Read(frame, dest);
@@ -360,6 +370,96 @@ public sealed class DiscVerifier : IDiscVerifier
         }
 
         return -1;
+    }
+
+    /// <summary>READ CD in chunks bounded by the transfer limit, with one reusable buffer and per-sector retries.</summary>
+    private sealed class AudioReader
+    {
+        private readonly MmcDevice _dev;
+        private readonly byte[] _buf;
+
+        public AudioReader(MmcDevice dev, bool c2)
+        {
+            _dev = dev;
+            C2 = c2;
+            ChunkSectors = Math.Max(1, dev.Transport.MaxTransferBytes / (AudioBytes + (c2 ? C2Bytes : 0)));
+            _buf = new byte[ChunkSectors * (AudioBytes + C2Bytes)];
+        }
+
+        /// <summary>Sectors per READ CD; fits the transfer limit with C2 if C2 was enabled at construction.</summary>
+        public int ChunkSectors { get; }
+
+        /// <summary>True while READ CD is issued with C2 error pointers.</summary>
+        public bool C2 { get; private set; }
+
+        /// <summary>
+        /// Reads <paramref name="n"/> (≤ <see cref="ChunkSectors"/>) sectors from <paramref name="lba"/>: audio into
+        /// <paramref name="audio"/> (n·2352), C2 pointers into <paramref name="c2Flags"/> (n·294, zero without C2; may
+        /// be empty). A chunk that fails with sense key 2/3/4/0Bh or transfers short is re-read sector by sector;
+        /// sectors that still fail or come back short are flagged in <paramref name="unreadable"/> and zeroed. Sense key
+        /// 5 with C2 disables C2 and re-reads without it. Other errors propagate.
+        /// </summary>
+        public void Read(long lba, int n, bool wantC2, Span<byte> audio, Span<byte> c2Flags, Span<bool> unreadable,
+                         CancellationToken ct)
+        {
+            unreadable[..n].Clear();
+            if (!c2Flags.IsEmpty)
+            {
+                c2Flags.Clear();
+            }
+
+            var useC2 = wantC2 && C2;
+            var size = AudioBytes + (useC2 ? C2Bytes : 0);
+            int got;
+            try
+            {
+                got = _dev.ReadCd((int)lba, n, useC2, _buf);
+            }
+            catch (OpticalException ex) when (useC2 && ex.Sense is { Key: 5 })
+            {
+                C2 = false;
+                Read(lba, n, wantC2, audio, c2Flags, unreadable, ct);
+                return;
+            }
+            catch (OpticalException ex) when (IsReadFailure(ex.Sense))
+            {
+                got = 0;
+            }
+
+            for (var s = Math.Min(got / size, n); s < n; s++)
+            {
+                ct.ThrowIfCancellationRequested();
+                var sector = _buf.AsSpan(s * size, size);
+                try
+                {
+                    if (_dev.ReadCd((int)(lba + s), 1, useC2, sector) < size)
+                    {
+                        unreadable[s] = true;
+                    }
+                }
+                catch (OpticalException ex) when (IsReadFailure(ex.Sense))
+                {
+                    unreadable[s] = true;
+                }
+
+                if (unreadable[s])
+                {
+                    sector.Clear();
+                }
+            }
+
+            for (var s = 0; s < n; s++)
+            {
+                _buf.AsSpan(s * size, AudioBytes).CopyTo(audio[(s * AudioBytes)..]);
+                if (useC2 && !c2Flags.IsEmpty)
+                {
+                    _buf.AsSpan(s * size + AudioBytes, C2Bytes).CopyTo(c2Flags[(s * C2Bytes)..]);
+                }
+            }
+        }
+
+        // NOT READY, MEDIUM ERROR, HARDWARE ERROR, ABORTED COMMAND.
+        private static bool IsReadFailure(MmcSense? s) => s is { Key: 2 or 3 or 4 or 0x0B };
     }
 
     private sealed class TrackAcc

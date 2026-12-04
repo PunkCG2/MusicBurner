@@ -315,4 +315,117 @@ public class DiscVerifierTests
 
         act.Should().Throw<OperationCanceledException>();
     }
+
+    [Fact]
+    public void Verify_SmallTransferLimit_OffsetWindowAlsoChunked()
+    {
+        var d = Drive(c2: true);
+        var t = d.Transport();
+        t.MaxTransferBytes = 4704;
+
+        var r = Run(d, t);
+
+        r.Ok.Should().BeTrue();
+        r.ReadOffsetSamples.Should().Be(667);
+        t.CallsOf(0xBE).Should().OnlyContain(c => c.DataInLength <= 4704);
+    }
+
+    [Theory]
+    [InlineData(0x24)]
+    [InlineData(0x20)]
+    [InlineData(0x26)]
+    public void Verify_CdTextAnySenseKey5_NotVerifiable(byte asc)
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Check(5, asc, 0));
+
+        var r = Run(d, t, Text());
+
+        r.CdText.Should().Be(CdTextVerify.NotVerifiable);
+        r.Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Verify_CdTextOtherDriveError_NotVerifiableAndAudioStillVerified()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Check(3, 0x11, 0));
+
+        var r = Run(d, t, Text());
+
+        r.CdText.Should().Be(CdTextVerify.NotVerifiable);
+        r.Tracks.Should().HaveCount(3).And.OnlyContain(x => x.Ok);
+    }
+
+    [Theory]
+    [InlineData(true, CdTextVerify.Mismatch)]
+    [InlineData(false, CdTextVerify.NotVerifiable)]
+    public void Verify_CdTextHeaderOnlyReply_DependsOnCdTextReadFeature(bool feature, CdTextVerify expected)
+    {
+        var l = VerifyDrive.ThreeTracks();
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { ReadOffset = 667, CdTextReadFeature = feature };
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Data([0, 2, 0, 0]));
+
+        Run(d, t, Text()).CdText.Should().Be(expected);
+    }
+
+    [Fact]
+    public void Verify_AlteredAnchorSector_ReanchorsOnLaterTrack()
+    {
+        // The anchor (sample 1176) appears at read sample 509 with offset 667; read sector 1 holds the anchor block.
+        var d = Drive();
+        d.AlteredSectors.Add(1);
+
+        var r = Run(d);
+
+        r.ReadOffsetSamples.Should().Be(667);
+        r.Tracks.Sum(x => x.DifferingSectors).Should().Be(1);
+        r.Tracks[0].DifferingSectors.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData((byte)2)]
+    [InlineData((byte)4)]
+    [InlineData((byte)0x0B)]
+    public void Verify_ReadFailureSenseKeys_SectorUnreadableNotFatal(byte key)
+    {
+        var l = VerifyDrive.ThreeTracks();
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { ReadOffset = 667, UnreadableKey = key };
+        d.UnreadableSectors.Add(250);
+
+        var r = Run(d);
+
+        r.Tracks[2].DifferingSectors.Should().BeInRange(1, 2);
+        r.Tracks[0].Ok.Should().BeTrue();
+        r.Tracks[1].Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Verify_ShortTransfer_RetriesPerSectorAndFlagsShortSector()
+    {
+        var d = Drive();
+        d.ShortSectors.Add(150);
+
+        var r = Run(d);
+
+        r.Tracks[1].DifferingSectors.Should().BeInRange(1, 2);
+        r.Tracks[0].Ok.Should().BeTrue();
+        r.Tracks[2].Ok.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Verify_C2Rejected_RetriedWithoutC2AndDisabled()
+    {
+        var l = VerifyDrive.ThreeTracks();
+        var d = new VerifyDrive(l, VerifyDrive.Image(l)) { ReadOffset = 667, C2Feature = true, RejectC2 = true };
+        var t = d.Transport();
+
+        var r = Run(d, t);
+
+        r.Ok.Should().BeTrue();
+        t.CallsOf(0xBE).Count(c => c.Cdb[9] == 0x12).Should().Be(1, "C2 is disabled after the first rejection");
+    }
 }

@@ -82,4 +82,20 @@ public class OffsetFinderTests
 
         OffsetFinder.Find(expected, expected, 2940).Should().BeNull();
     }
+
+    [Fact]
+    public void OffsetFinder_PureTone_NotAliasedToPeriodMultiple()
+    {
+        // 1 s silence, then a 441 Hz square-ish tone with a period of exactly 100 samples. Without the preceding
+        // silence in the match, offset 667 would alias to 67 (667 − 6 periods).
+        var expected = new short[2 * Rate * 2];
+        for (var i = Rate; i < 2 * Rate; i++)
+        {
+            var v = (short)((i % 100) < 50 ? 8000 : -8000);
+            expected[2 * i] = v;
+            expected[2 * i + 1] = v;
+        }
+
+        OffsetFinder.Find(expected, Shift(expected, 667), 2940).Should().Be(667);
+    }
 }

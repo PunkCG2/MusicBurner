@@ -18,32 +18,37 @@ public static class OffsetFinder
     public const int DefaultWindowSamples = 5 * SamplesPerSector;
 
     /// <summary>
-    /// Anchors on the first non-silent sample of <paramref name="expected"/> and compares the block of up to one sector
-    /// that starts there with <paramref name="read"/> at every offset within ±<paramref name="windowSamples"/>. When a
-    /// positive offset would place the anchor before the start of <paramref name="read"/>, the block starts at the
-    /// first expected sample the read can contain instead (it must still hold audio).
-    /// Returns the exact-match offset with the smallest magnitude (positive first on ties), or null when
+    /// Anchors on the first non-silent sample of <paramref name="expected"/>; see
+    /// <see cref="Find(ReadOnlySpan{short}, ReadOnlySpan{short}, int, int)"/>. Returns null when
     /// <paramref name="expected"/> is silent or no offset matches.
     /// </summary>
     public static int? Find(ReadOnlySpan<short> expected, ReadOnlySpan<short> read, int windowSamples)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(windowSamples);
-
         var nonZero = expected.IndexOfAnyExcept((short)0);
-        if (nonZero < 0)
-        {
-            return null;
-        }
+        return nonZero < 0 ? null : Find(expected, read, windowSamples, nonZero / 2);
+    }
 
-        var anchor = nonZero / 2;
+    /// <summary>
+    /// Compares the block of up to one sector that starts at <paramref name="anchorSample"/> of
+    /// <paramref name="expected"/>, together with up to one sector of the samples preceding it (typically silence; this
+    /// rejects shifts by a multiple of a periodic signal's period), with <paramref name="read"/> at every offset within
+    /// ±<paramref name="windowSamples"/>. When a positive offset would place the anchor before the start of
+    /// <paramref name="read"/>, the block starts at the first expected sample the read can contain instead (it must
+    /// still hold audio). Returns the exact-match offset with the smallest magnitude (positive first on ties), or null.
+    /// </summary>
+    public static int? Find(ReadOnlySpan<short> expected, ReadOnlySpan<short> read, int windowSamples, int anchorSample)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(windowSamples);
+        ArgumentOutOfRangeException.ThrowIfNegative(anchorSample);
+
         for (var magnitude = 0; magnitude <= windowSamples; magnitude++)
         {
-            if (Matches(expected, read, anchor, magnitude))
+            if (Matches(expected, read, anchorSample, magnitude))
             {
                 return magnitude;
             }
 
-            if (magnitude > 0 && Matches(expected, read, anchor, -magnitude))
+            if (magnitude > 0 && Matches(expected, read, anchorSample, -magnitude))
             {
                 return -magnitude;
             }
@@ -54,7 +59,8 @@ public static class OffsetFinder
 
     // read[k] == expected[k + o]: expected sample e appears in the read at k = e − o. The block starts at the anchor,
     // or at sample o when the anchor would fall before the start of the read (positive offset with audio from sample
-    // 0); a block that is entirely silent proves nothing and never matches.
+    // 0), and is extended backwards by up to one sector of context; a block whose own part is entirely silent proves
+    // nothing and never matches.
     private static bool Matches(ReadOnlySpan<short> expected, ReadOnlySpan<short> read, int anchor, int offset)
     {
         var start = Math.Max(anchor, offset);
@@ -64,7 +70,13 @@ public static class OffsetFinder
             return false;
         }
 
-        var block = expected.Slice(start * 2, samples * 2);
-        return block.IndexOfAnyExcept((short)0) >= 0 && read.Slice((start - offset) * 2, samples * 2).SequenceEqual(block);
+        if (expected.Slice(start * 2, samples * 2).IndexOfAnyExcept((short)0) < 0)
+        {
+            return false;
+        }
+
+        var pre = Math.Min(SamplesPerSector, Math.Min(start, start - offset));
+        var from = start - pre;
+        return read.Slice((from - offset) * 2, (pre + samples) * 2).SequenceEqual(expected.Slice(from * 2, (pre + samples) * 2));
     }
 }

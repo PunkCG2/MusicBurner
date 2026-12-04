@@ -47,6 +47,18 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
 
     public HashSet<long> UnreadableSectors { get; } = [];
 
+    /// <summary>Sense key returned for <see cref="UnreadableSectors"/> (3 = MEDIUM ERROR).</summary>
+    public byte UnreadableKey { get; init; } = 3;
+
+    /// <summary>A READ CD covering one of these sectors transfers only the sectors before it.</summary>
+    public HashSet<long> ShortSectors { get; } = [];
+
+    /// <summary>Feature 001Eh claims CD-Text read support (byte 4 bit 0).</summary>
+    public bool CdTextReadFeature { get; init; } = true;
+
+    /// <summary>READ CD with C2 pointers fails with ILLEGAL REQUEST 24/00 although 001Eh claims C2.</summary>
+    public bool RejectC2 { get; init; }
+
     /// <summary>Layout: track 1 [−150, 100), track 2 [100, 200), track 3 [200, 300); lead-out 300.</summary>
     public static DiscLayout ThreeTracks() => new(
     [
@@ -81,7 +93,7 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
     {
         var t = new FakeTransport();
         t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 0, _ => FakeResponse.Data(Toc(Layout)));
-        t.On(c => c[0] == 0x46, _ => FakeResponse.Data(Feature1E(C2Feature)));
+        t.On(c => c[0] == 0x46, _ => FakeResponse.Data(Feature1E(C2Feature, CdTextReadFeature)));
         t.On(c => c[0] == 0xBE, ReadCd);
         return t;
     }
@@ -107,9 +119,10 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
     }
 
     /// <summary>GET CONFIGURATION reply carrying the CD Read feature 001Eh.</summary>
-    public static byte[] Feature1E(bool c2)
+    public static byte[] Feature1E(bool c2, bool cdText = true)
     {
-        byte[] r = [0, 0, 0, 12, 0, 0, 0, 0x09, 0x00, 0x1E, 0x0B, 0x04, (byte)(c2 ? 0x03 : 0x01), 0, 0, 0];
+        var flags = (byte)((c2 ? 0x02 : 0) | (cdText ? 0x01 : 0));
+        byte[] r = [0, 0, 0, 12, 0, 0, 0, 0x09, 0x00, 0x1E, 0x0B, 0x04, flags, 0, 0, 0];
         return r;
     }
 
@@ -118,6 +131,11 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
         var lba = BinaryPrimitives.ReadInt32BigEndian(call.Cdb.AsSpan(2));
         var count = (call.Cdb[6] << 16) | (call.Cdb[7] << 8) | call.Cdb[8];
         var c2 = (call.Cdb[9] & 0x02) != 0;
+        if (c2 && RejectC2)
+        {
+            return FakeResponse.Check(5, 0x24, 0x00);
+        }
+
         var size = 2352 + (c2 ? 294 : 0);
         var data = new byte[count * size];
         for (var s = 0; s < count; s++)
@@ -125,7 +143,12 @@ internal sealed class VerifyDrive(DiscLayout layout, byte[] pcm)
             long sector = lba + s;
             if (UnreadableSectors.Contains(sector))
             {
-                return FakeResponse.Check(3, 0x11, 0x00);
+                return FakeResponse.Check(UnreadableKey, UnreadableKey == 3 ? (byte)0x11 : (byte)0x00, 0x00);
+            }
+
+            if (ShortSectors.Contains(sector))
+            {
+                return FakeResponse.Data(data[..(s * size)]);
             }
 
             var dest = data.AsSpan(s * size, 2352);
