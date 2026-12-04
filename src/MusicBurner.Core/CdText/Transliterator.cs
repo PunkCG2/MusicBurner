@@ -72,7 +72,7 @@ public static class Transliterator
             return;
         }
 
-        // Canonical decomposition: keep the base characters that fit, drop combining marks.
+        // Compatibility decomposition (NFKD): keep the base characters that fit, drop combining marks.
         string decomposed = rune.ToString().Normalize(NormalizationForm.FormKD);
         var kept = new StringBuilder();
         bool ok = decomposed.Length > 0;

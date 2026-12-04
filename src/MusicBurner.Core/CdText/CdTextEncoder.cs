@@ -98,7 +98,9 @@ public static class CdTextEncoder
                 $"CD-Text needs {writer.PackCount} text packs; the limit is {MaxTextPacks}.");
         }
 
-        writer.WriteSizeInfo(o.AsciiOnly ? (byte)0x01 : (byte)0x00, p.Tracks.Count, o.LanguageCode);
+        // Character code 0x00 (ISO-8859-1) even when AsciiOnly: ASCII is a subset of ISO-8859-1
+        // and 0x00 is the code players handle best.
+        writer.WriteSizeInfo(0x00, p.Tracks.Count, o.LanguageCode);
         return new CdTextBlock(o.LanguageCode, writer.ToArray());
     }
 
@@ -144,11 +146,16 @@ public static class CdTextEncoder
     }
 
     /// <summary>
-    /// Decodes block-0 single-byte text packs (e.g. from READ TOC/PMA/ATIP format 5).
+    /// Decodes block-0 single-byte text packs. <paramref name="packs"/> must be raw 18-byte packs
+    /// only: strip the 4-byte response header of READ TOC/PMA/ATIP format 5 before calling.
     /// Packs with a bad CRC, of another block or double-byte are skipped; duplicate sequence
-    /// numbers keep the first valid pack. TAB is resolved to the previous track's text.
-    /// Empty strings are omitted. Keys: 0x80..0x85 → Title..Message, 0x87 → Genre (text part,
-    /// or the code's name if no text), 0x8E → UpcEan (track 0) / Isrc (tracks).
+    /// numbers keep the first valid pack. Packs of one type carry consecutive sequence numbers:
+    /// at the first gap (a lost pack) decoding of that type stops, keeping only the strings
+    /// completed before it, so text from both sides of the gap is never merged. If the first
+    /// pack of a type starts in the middle of a string (character position &gt; 0), that partial
+    /// string is dropped. TAB is resolved to the previous track's text. Empty strings are
+    /// omitted. Keys: 0x80..0x85 → Title..Message, 0x87 → Genre (text part, or the code's name
+    /// if no text), 0x8E → UpcEan (track 0) / Isrc (tracks).
     /// </summary>
     public static IReadOnlyDictionary<(CdTextField, int track), string> Decode(ReadOnlySpan<byte> packs)
     {
@@ -168,7 +175,7 @@ public static class CdTextEncoder
         foreach (var group in bySeq.Values.GroupBy(x => x[0]))
         {
             byte type = group.Key;
-            var list = group.ToList();
+            var list = ContiguousRun(group.ToList());
             var stream = list.SelectMany(x => x.Skip(4).Take(PayloadSize)).ToArray();
             int track = list[0][1];
 
@@ -185,7 +192,21 @@ public static class CdTextEncoder
 
             string? previous = null;
             int start = 0;
-            for (int i = 0; i < stream.Length; i++)
+            if ((list[0][3] & 0x0F) != 0)
+            {
+                // The type's first pack was lost: its payload continues a string whose start is
+                // missing. Skip to the next string.
+                int nul = Array.IndexOf(stream, (byte)0);
+                if (nul < 0)
+                {
+                    continue;
+                }
+
+                start = nul + 1;
+                track++;
+            }
+
+            for (int i = start; i < stream.Length; i++)
             {
                 if (stream[i] != 0)
                 {
@@ -210,6 +231,18 @@ public static class CdTextEncoder
         }
 
         return result;
+    }
+
+    /// <summary>Packs of one type sorted by sequence number, cut at the first sequence gap.</summary>
+    private static List<byte[]> ContiguousRun(List<byte[]> sorted)
+    {
+        int n = 1;
+        while (n < sorted.Count && sorted[n][2] == sorted[n - 1][2] + 1)
+        {
+            n++;
+        }
+
+        return n == sorted.Count ? sorted : sorted.GetRange(0, n);
     }
 
     private static void DecodeGenre(byte[] stream, Dictionary<(CdTextField, int), string> result)
