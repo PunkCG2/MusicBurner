@@ -36,6 +36,7 @@
   <data name="LcdVerifyErr" xml:space="preserve"><value>VERIFY ERR {0}</value></data>
   <data name="LcdInsertDisc" xml:space="preserve"><value>INSERTA DISCO {0}/{1}</value></data>
   <data name="LcdCloseTray" xml:space="preserve"><value>CIERRA LA BANDEJA</value></data>
+  <data name="LcdReloadSimulation" xml:space="preserve"><value>SACA Y VUELVE A METER EL DISCO PARA COMPROBAR LA SIMULACIÓN</value></data>
   <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} · PAUSA INICIAL {2}s · LIBRE {3}</value></data>
   <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
   <!-- Barra de acciones y barra inferior (spec §6.1, §6.4) -->
@@ -231,6 +232,7 @@
   <data name="Burn_Unexpected" xml:space="preserve"><value>Error inesperado: {0}</value></data>
   <data name="Burn_UnlockFailed" xml:space="preserve"><value>El disco se grabó, pero el programa no pudo desbloquear la bandeja. Usa el botón de la unidad si no se abre.</value></data>
   <data name="Burn_VerifyNoToc" xml:space="preserve"><value>La unidad sigue sin mostrar el contenido del disco tras recargarlo: se omitió la verificación.</value></data>
+  <data name="Burn_SimulationUnchecked" xml:space="preserve"><value>No se pudo leer el estado del disco tras recargarlo: el resultado de la simulación no está comprobado. Comprueba que el disco sigue en blanco antes de grabar.</value></data>
   <data name="Burn_VerifyFailed" xml:space="preserve"><value>La verificación no pudo terminar: {0}</value></data>
   <data name="Burn_Unknown" xml:space="preserve"><value>Error {0}. {1}</value></data>
   <data name="BurnRealDespiteSimulationTitle" xml:space="preserve"><value>⚠ EL DISCO SE GRABÓ DE VERDAD</value></data>

@@ -33,6 +33,9 @@ public enum LcdUpdateKind
 
     /// <summary><c>CLOSE THE TRAY</c> (reload before verifying).</summary>
     CloseTray,
+
+    /// <summary><c>REMOVE AND REINSERT THE DISC TO CHECK THE SIMULATION</c>.</summary>
+    ReloadForSimulationCheck,
 }
 
 /// <summary>LCD state pushed by <see cref="BurnCoordinator"/> while it runs (spec §6.2).</summary>
@@ -52,6 +55,7 @@ public sealed record LcdUpdate(LcdUpdateKind Kind, double Fraction = 0, int Spee
             case LcdUpdateKind.VerifyResult: lcd.ShowVerifyResult(Errors, CdTextNotVerifiable); break;
             case LcdUpdateKind.InsertDisc: lcd.ShowInsertDisc(N, Total); break;
             case LcdUpdateKind.CloseTray: lcd.ShowCloseTray(); break;
+            case LcdUpdateKind.ReloadForSimulationCheck: lcd.ShowReloadForSimulationCheck(); break;
         }
     }
 }
@@ -84,7 +88,7 @@ public sealed record BurnOutcome(BurnResult Result, string? Code = null, string?
     /// <summary>Copies completely written.</summary>
     public int CopiesDone { get; init; }
 
-    /// <summary>The run was a simulation (Test Write) and the disc stayed blank.</summary>
+    /// <summary>The run was a simulation (Test Write) and the disc stayed blank (checked after reloading it).</summary>
     public bool Simulated { get; init; }
 
     /// <summary>
@@ -223,7 +227,22 @@ public sealed class BurnCoordinator
     {
         Written,
         Failed,
-        NotHonored,
+    }
+
+    /// <summary>State of the disc after a simulation, read once it has been reloaded.</summary>
+    private enum SimulationCheck
+    {
+        /// <summary>Not a simulation.</summary>
+        NotApplicable,
+
+        /// <summary>Blank after the reload: the drive honoured Test Write.</summary>
+        Blank,
+
+        /// <summary>Written after the reload: the drive ignored Test Write (<c>TestWriteNotHonored</c>).</summary>
+        Written,
+
+        /// <summary>The reloaded disc could not be read as a CD: no verdict.</summary>
+        Unchecked,
     }
 
     /// <summary>One REC run (keeps the state shared by its steps).</summary>
@@ -249,7 +268,7 @@ public sealed class BurnCoordinator
                 Reports = _reports.ToList(),
                 Warnings = _warnings.ToList(),
                 CopiesDone = CopiesDone,
-                Simulated = _testWrite && code != "TestWriteNotHonored",
+                Simulated = _testWrite && code is not ("TestWriteNotHonored" or "SimulationUnchecked"),
             };
 
         public async Task<BurnOutcome> ExecuteAsync()
@@ -357,7 +376,11 @@ public sealed class BurnCoordinator
                     // 5. Burn.
                     var step = await Task.Run(() => Burn(layout, image, media!), ct).ConfigureAwait(false);
                     if (step == BurnStep.Failed) return _failure!;
-                    if (step == BurnStep.NotHonored)
+
+                    // A simulation is judged only after a reload: right after it the drive may report a phantom
+                    // closed disc (GU90N) that is blank again once ejected and reinserted.
+                    var simulation = _testWrite ? await CheckSimulationAsync().ConfigureAwait(false) : SimulationCheck.NotApplicable;
+                    if (simulation == SimulationCheck.Written)
                     {
                         // The drive burned the disc for real: remember it for this drive, then verify it like a real burn.
                         await OnContext(() =>
@@ -380,9 +403,16 @@ public sealed class BurnCoordinator
                     }
 
                     CopiesDone++;
-                    if (_testWrite)
+                    if (simulation == SimulationCheck.Unchecked)
                     {
-                        // The disc stayed blank: this drive honours the simulation.
+                        // The reloaded disc could not be read: neither confirm nor flag the drive, and never claim
+                        // that the disc stayed blank.
+                        return Outcome(BurnResult.Failed, "SimulationUnchecked");
+                    }
+
+                    if (simulation == SimulationCheck.Blank)
+                    {
+                        // The reloaded disc is blank: this drive honours the simulation.
                         await OnContext(() =>
                         {
                             c._flags.MarkTestWriteConfirmed(drive);
@@ -465,17 +495,20 @@ public sealed class BurnCoordinator
             return null;
         }
 
-        private void Eject()
+        /// <summary>Opens the tray; false when the drive refused (the user can still take the disc out by hand).</summary>
+        private bool Eject()
         {
             try
             {
                 using var t = c._media.Drives.Open(drive);
                 c._handling.Eject(t);
+                return true;
             }
             catch (OpticalException ex)
             {
                 // The user can still swap the disc by hand.
                 System.Diagnostics.Trace.TraceWarning($"Eject failed: {ex.Message}");
+                return false;
             }
         }
 
@@ -530,17 +563,13 @@ public sealed class BurnCoordinator
                 ui.Report(new LcdUpdate(LcdUpdateKind.Rec, 0, speedX));
                 try
                 {
+                    // A simulation returns normally; whether the disc stayed blank is checked after a reload.
                     c._burner.Burn(t, layout, image, _cdText, options, progress, ct);
-                }
-                catch (BurnException ex) when (ex.Code == "TestWriteNotHonored")
-                {
-                    return BurnStep.NotHonored;
                 }
                 catch (BurnException ex) when (ex.Code == "DriveError" && t.OnlyUnlockFailedAfterClose)
                 {
                     // The disc was closed; only PREVENT ALLOW MEDIUM REMOVAL failed afterwards: a warning, not a failure.
                     _warnings.Add("UnlockFailed");
-                    if (_testWrite && !StillBlank()) return BurnStep.NotHonored;
                 }
                 catch (BurnException ex)
                 {
@@ -557,11 +586,32 @@ public sealed class BurnCoordinator
             }
         }
 
-        private bool StillBlank() => c._media.Query(drive) is { State: MediaState.Blank };
+        /// <summary>
+        /// After a simulation: eject, ask the user to take the disc out and put it back, wait for it, then read its
+        /// state (READ DISC INFORMATION through the medium query). Only then is the drive judged: the state right after
+        /// a simulation can be a phantom closed disc that is blank again after the reload (GU90N).
+        /// </summary>
+        private async Task<SimulationCheck> CheckSimulationAsync()
+        {
+            var ejected = await Task.Run(() => Eject(), ct).ConfigureAwait(false);
+            ui.Report(new LcdUpdate(LcdUpdateKind.ReloadForSimulationCheck));
+
+            // A successful eject unloaded the disc, which clears the phantom state. Otherwise the user ejects it by hand:
+            // wait until the drive has seen the disc go before trusting what it reports.
+            if (!ejected) await WaitForNoMediumAsync().ConfigureAwait(false);
+            var m = await WaitForMediumAsync().ConfigureAwait(false);
+            return m switch
+            {
+                { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Blank } => SimulationCheck.Blank,
+                { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Appendable or MediaState.Closed } => SimulationCheck.Written,
+                _ => SimulationCheck.Unchecked,
+            };
+        }
 
         /// <summary>
         /// Refresh and verify one written disc. Any failure here (drive, image file, decoder backend) is a
-        /// <c>VerifyFailed</c> warning: the burn itself succeeded and keeps its copies and earlier reports.
+        /// <c>VerifyFailed</c> warning: the burn itself succeeded and keeps its copies and earlier reports. A disc lost
+        /// during the verification (ejected right after the burn, or changed) is asked for again and verified once more.
         /// </summary>
         private async Task VerifyAsync(DiscLayout layout, IDisposablePcmImage image)
         {
@@ -569,45 +619,40 @@ public sealed class BurnCoordinator
             try
             {
                 using var t = await Task.Run(() => c._media.Drives.Open(drive), ct).ConfigureAwait(false);
-                var refresh = await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false);
-                if (refresh == RefreshResult.NeedsReload)
+                for (var attempt = 0; ; attempt++)
                 {
-                    // The drive still sees the disc as blank: eject, ask to close the tray, wait for it, retry.
-                    await Task.Run(() =>
-                    {
-                        try
-                        {
-                            c._handling.Eject(t);
-                        }
-                        catch (OpticalException)
-                        {
-                            // Slim/USB drives may need the user to open the tray too.
-                        }
-                    }, ct).ConfigureAwait(false);
-                    ui.Report(new LcdUpdate(LcdUpdateKind.CloseTray));
-                    await WaitForMediumAsync().ConfigureAwait(false);
-                    ui.Report(new LcdUpdate(LcdUpdateKind.Verify));
-                    refresh = await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false);
-                    if (refresh == RefreshResult.NeedsReload)
+                    if (!await RefreshAsync(t).ConfigureAwait(false))
                     {
                         _warnings.Add("VerifyNoToc");
                         return;
                     }
-                }
 
-                var last = -1;
-                var progress = new Forward<BurnProgress>(bp =>
-                {
-                    var pct = (int)Math.Floor(Math.Clamp(bp.Fraction, 0, 1) * 100);
-                    if (bp.Phase != BurnPhase.Verifying || pct == last) return;
-                    last = pct;
-                    ui.Report(new LcdUpdate(LcdUpdateKind.Verify, bp.Fraction));
-                });
-                var report = await Task.Run(() => c._verifier.Verify(t, layout, image, _cdText, progress, ct), ct)
-                                       .ConfigureAwait(false);
-                _reports.Add(report);
-                ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
-                                        CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable));
+                    var last = -1;
+                    var progress = new Forward<BurnProgress>(bp =>
+                    {
+                        var pct = (int)Math.Floor(Math.Clamp(bp.Fraction, 0, 1) * 100);
+                        if (bp.Phase != BurnPhase.Verifying || pct == last) return;
+                        last = pct;
+                        ui.Report(new LcdUpdate(LcdUpdateKind.Verify, bp.Fraction));
+                    });
+                    VerifyReport report;
+                    try
+                    {
+                        report = await Task.Run(() => c._verifier.Verify(t, layout, image, _cdText, progress, ct), ct)
+                                           .ConfigureAwait(false);
+                    }
+                    catch (MediumLostException) when (attempt == 0)
+                    {
+                        // NoMedium / MediumChanged: ask for the disc, then verify once more.
+                        await ReloadAsync(t).ConfigureAwait(false);
+                        continue;
+                    }
+
+                    _reports.Add(report);
+                    ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
+                                            CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable));
+                    return;
+                }
             }
             catch (Exception ex) when (ex is OpticalException or IOException or UnauthorizedAccessException
                                            or MusicBurner.Audio.Native.AudioBackendException)
@@ -629,14 +674,60 @@ public sealed class BurnCoordinator
             }
         }
 
-        /// <summary>Waits (polling) until a disc is loaded again.</summary>
-        private async Task WaitForMediumAsync()
+        /// <summary>
+        /// Waits for a TOC (<see cref="IDiscHandling.Refresh"/>); when the drive does not show one (still blank, or no
+        /// disc at all), ejects, asks to close the tray and tries once more. False when there is still no TOC.
+        /// </summary>
+        private async Task<bool> RefreshAsync(IMmcTransport t)
+        {
+            if (await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false) == RefreshResult.TocReady)
+            {
+                return true;
+            }
+
+            await ReloadAsync(t).ConfigureAwait(false);
+            return await Task.Run(() => c._handling.Refresh(t, ct), ct).ConfigureAwait(false) == RefreshResult.TocReady;
+        }
+
+        /// <summary>Ejects (best effort), shows <c>CLOSE THE TRAY</c> and waits until a disc is loaded again.</summary>
+        private async Task ReloadAsync(IMmcTransport t)
+        {
+            await Task.Run(() =>
+            {
+                try
+                {
+                    c._handling.Eject(t);
+                }
+                catch (OpticalException)
+                {
+                    // Slim/USB drives may need the user to open the tray too.
+                }
+            }, ct).ConfigureAwait(false);
+            ui.Report(new LcdUpdate(LcdUpdateKind.CloseTray));
+            await WaitForMediumAsync().ConfigureAwait(false);
+            ui.Report(new LcdUpdate(LcdUpdateKind.Verify));
+        }
+
+        /// <summary>Waits (polling) until a disc is loaded again; returns its medium.</summary>
+        private async Task<MediaInfo> WaitForMediumAsync()
         {
             while (true)
             {
                 await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
                 var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
-                if (m is not null && m.Kind != MediaKind.None) return;
+                if (m is not null && m.Kind != MediaKind.None) return m;
+            }
+        }
+
+        /// <summary>Waits (polling) until the drive reports no disc (taken out by hand).</summary>
+        private async Task WaitForNoMediumAsync()
+        {
+            while (true)
+            {
+                await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
+                var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
+                // Only an explicit "no medium" counts: a failed query (null) proves nothing.
+                if (m is { Kind: MediaKind.None }) return;
             }
         }
     }
