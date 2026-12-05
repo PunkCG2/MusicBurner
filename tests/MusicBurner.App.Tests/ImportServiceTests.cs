@@ -64,6 +64,67 @@ public sealed class ImportServiceTests : IDisposable
         r.Rejected.Should().OnlyContain(x => !string.IsNullOrWhiteSpace(x.Reason));
     }
 
+    /// <summary>Tag reader with track/disc numbers from a map of file names (absent entry: no numbers).</summary>
+    private static Func<string, TrackTags> Numbered(Dictionary<string, (string? Track, string? Disc)> numbers) => path =>
+    {
+        var extra = new Dictionary<string, string>();
+        if (numbers.TryGetValue(Path.GetFileName(path), out var n))
+        {
+            if (n.Track is not null) extra[ExtraKeys.TrackNumber] = n.Track;
+            if (n.Disc is not null) extra[ExtraKeys.DiscNumber] = n.Disc;
+        }
+
+        return new TrackTags(new Dictionary<CdTextField, string>(), extra, null, null, null, null, null, null);
+    };
+
+    [Fact]
+    public void Import_AllFilesNumbered_OrdersByDiscThenTrack()
+    {
+        foreach (var f in new[] { "b", "a", "c", "d" }) Touch($@"a\{f}.flac");
+        var service = new ImportService(new FakeProbe(), Numbered(new()
+        {
+            ["a.flac"] = ("2", "2"),
+            ["b.flac"] = ("1", "2"),
+            ["c.flac"] = ("10/12", "1/2"),
+            ["d.flac"] = ("3", "1"),
+        }));
+
+        var r = service.Import([Path.Combine(_root, "a")]);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("d.flac", "c.flac", "b.flac", "a.flac");
+    }
+
+    [Fact]
+    public void Import_TrackNumbersWithoutDisc_OrdersByTrack()
+    {
+        Touch(@"a\x.flac");
+        Touch(@"a\y.flac");
+        var service = new ImportService(new FakeProbe(), Numbered(new() { ["x.flac"] = ("2", null), ["y.flac"] = ("1", null) }));
+
+        service.Import([Path.Combine(_root, "a")]).Added.Select(t => Path.GetFileName(t.SourcePath))
+               .Should().Equal("y.flac", "x.flac");
+    }
+
+    [Theory]
+    [InlineData(false)] // one file has no track number
+    [InlineData(true)]  // two files share disc 1 / track 1 (two albums dropped together)
+    public void Import_NumbersIncompleteOrAmbiguous_KeepsNaturalNameOrder(bool duplicate)
+    {
+        Touch(@"a\1.flac");
+        Touch(@"a\2.flac");
+        Touch(@"a\10.flac");
+        var numbers = new Dictionary<string, (string?, string?)>
+        {
+            ["1.flac"] = ("3", null),
+            ["2.flac"] = ("1", null),
+        };
+        if (duplicate) numbers["10.flac"] = ("1", null);
+        var service = new ImportService(new FakeProbe(), Numbered(numbers));
+
+        service.Import([Path.Combine(_root, "a")]).Added.Select(t => Path.GetFileName(t.SourcePath))
+               .Should().Equal("1.flac", "2.flac", "10.flac");
+    }
+
     [Fact]
     public void Import_Folder_NaturalOrder()
     {
