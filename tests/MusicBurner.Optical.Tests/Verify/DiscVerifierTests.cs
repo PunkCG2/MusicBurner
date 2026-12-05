@@ -852,6 +852,82 @@ public class DiscVerifierTests
         t.Calls.Count(c => IsCdTextRead(c.Cdb)).Should().Be(1, "the CD-Text read is not retried");
     }
 
+    [Fact]
+    public void Verify_SetsMaxReadSpeed_BeforeFirstReadCd()
+    {
+        var d = Drive(c2: true);
+        var t = d.Transport();
+
+        Run(d, t).Ok.Should().BeTrue();
+
+        var speed = t.CallsOf(0xBB);
+        speed.Should().ContainSingle();
+        speed[0].Cdb.Length.Should().Be(12);
+        BinaryPrimitives.ReadUInt16BigEndian(speed[0].Cdb.AsSpan(2)).Should().Be(0xFFFF, "read speed = maximum");
+        BinaryPrimitives.ReadUInt16BigEndian(speed[0].Cdb.AsSpan(4)).Should().Be(0xFFFF, "write speed = maximum");
+        speed[0].Index.Should().BeLessThan(t.CallsOf(0xBE)[0].Index, "the speed is set before the first READ CD");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Verify_SetCdSpeedFails_StillVerifies(bool withoutSense)
+    {
+        var d = Drive(c2: true);
+        var t = d.Transport();
+        if (withoutSense)
+        {
+            t.ThrowWhen(c => c.Opcode == 0xBB, () => new OpticalException("MMC command BBh failed without sense data (timeout)."));
+        }
+        else
+        {
+            t.On(0xBB, FakeResponse.Check(5, 0x24, 0x00));
+        }
+
+        var lines = new List<string>();
+        var r = new DiscVerifier { Diagnostics = lines.Add }
+            .Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None);
+
+        r.Ok.Should().BeTrue();
+        r.ReadOffsetSamples.Should().Be(667);
+        t.CallsOf(0xBE).Should().NotBeEmpty();
+        lines.Should().Contain(l => l.Contains("SET CD SPEED", StringComparison.Ordinal) && l.Contains("failed", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Verify_Diagnostics_ReportsReadSpeedFromPage2A()
+    {
+        var d = Drive();
+        var t = d.Transport();
+        var page = new byte[8 + 32];
+        BinaryPrimitives.WriteUInt16BigEndian(page, (ushort)(page.Length - 2));
+        page[8] = 0x2A;
+        page[9] = 30;
+        BinaryPrimitives.WriteUInt16BigEndian(page.AsSpan(8 + 8), 7056);  // max 40x
+        BinaryPrimitives.WriteUInt16BigEndian(page.AsSpan(8 + 14), 4234); // current 24x
+        t.On(0x5A, page);
+
+        var lines = new List<string>();
+        new DiscVerifier { Diagnostics = lines.Add }
+            .Verify(t, d.Layout, new ArrayPcmImage(d.Pcm), null, new ListProgress(), CancellationToken.None)
+            .Ok.Should().BeTrue();
+
+        lines.Should().Contain(l => l.Contains("accepted", StringComparison.Ordinal));
+        lines.Should().Contain(l => l.Contains("current 4234 kB/s (24x)", StringComparison.Ordinal)
+                                    && l.Contains("max 7056 kB/s (40x)", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Verify_NoDiagnostics_DoesNotQueryPage2A()
+    {
+        var d = Drive();
+        var t = d.Transport();
+
+        Run(d, t).Ok.Should().BeTrue();
+
+        t.CallsOf(0x5A).Should().BeEmpty();
+    }
+
     private sealed class SlowImage(ArrayPcmImage inner, ManualTime time) : MusicBurner.Core.Audio.IPcmImage
     {
         public long TotalFrames => inner.TotalFrames;

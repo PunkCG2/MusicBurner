@@ -19,7 +19,8 @@ namespace MusicBurner.Optical.Verify;
 /// ILLEGAL REQUEST (sense key 5) or other drive error means the drive cannot read CD-Text:
 /// <see cref="CdTextVerify.NotVerifiable"/>, not an error. An empty reply is a <see cref="CdTextVerify.Mismatch"/> only
 /// when feature 001Eh claims CD-Text read support.</item>
-/// <item>Audio: READ CD (BEh) in chunks of at most <see cref="IMmcTransport.MaxTransferBytes"/>, with C2 pointers when
+/// <item>Audio: SET CD SPEED read = maximum first (best effort, failures ignored), then READ CD (BEh) in chunks of at
+/// most <see cref="IMmcTransport.MaxTransferBytes"/>, with C2 pointers when
 /// feature 001Eh reports them. The read offset is found once (<see cref="OffsetFinder"/>, re-anchored on later tracks if
 /// the first anchor does not match, at most <see cref="MaxOffsetAnchors"/> anchors) and applied to the whole disc;
 /// |offset| samples at each disc extreme are excluded. Each sample is compared with the PCM image. Progress is reported
@@ -59,6 +60,12 @@ public sealed class DiscVerifier : IDiscVerifier
     /// fails with a drive error. Isolated ones only make their chunk unreadable.
     /// </summary>
     public int MaxConsecutiveNoSenseFailures { get; init; } = 3;
+
+    /// <summary>
+    /// Optional diagnostic sink (one line per message): outcome of the SET CD SPEED issued before the audio comparison
+    /// and the read speed the drive then reports (page 2Ah).
+    /// </summary>
+    public Action<string>? Diagnostics { get; init; }
 
     /// <summary>Clock of the stall guard.</summary>
     public TimeProvider Time { get; init; } = TimeProvider.System;
@@ -113,6 +120,9 @@ public sealed class DiscVerifier : IDiscVerifier
         var text = VerifyCdText(dev, cdText, cdRead);
 
         ct.ThrowIfCancellationRequested();
+        SetMaxReadSpeed(dev);
+
+        ct.ThrowIfCancellationRequested();
         var c2 = cdRead is { } f && (f & 0x02) != 0 && t.MaxTransferBytes >= AudioBytes + C2Bytes;
         var reader = new AudioReader(dev, c2, Time, StallTimeout, MaxConsecutiveNoSenseFailures, Delay);
 
@@ -121,6 +131,49 @@ public sealed class DiscVerifier : IDiscVerifier
 
         p?.Report(new BurnProgress(BurnPhase.Verifying, 1));
         return new VerifyReport(tocOk, text, tracks, offset);
+    }
+
+    // SET CD SPEED read = write = FFFFh (maximum) before the audio reads. Nothing else sets the read speed after the
+    // burn and the reload; many drives otherwise extract CD-DA at a reduced default speed. Best effort: a drive that
+    // rejects the command (or any other drive error) is only reported; the READ CDs that follow detect a lost disc.
+    private void SetMaxReadSpeed(MmcDevice dev)
+    {
+        try
+        {
+            dev.SetCdSpeed(0xFFFF, 0xFFFF);
+            Diagnostics?.Invoke("Verify: SET CD SPEED read=max (FFFFh) accepted");
+        }
+        catch (OpticalException ex)
+        {
+            Diagnostics?.Invoke($"Verify: SET CD SPEED read=max failed, verifying at the drive's current speed: {ex.Message}");
+            return;
+        }
+
+        if (Diagnostics is null)
+        {
+            return;
+        }
+
+        try
+        {
+            // CD capabilities page 2Ah: bytes 8–9 maximum read speed, 14–15 current read speed (kB/s; obsolete since
+            // MMC-5 but still filled by many drives).
+            var p = dev.ModeSense(0x2A);
+            if (p.Length < 16)
+            {
+                Diagnostics($"Verify: read speed unknown (page 2Ah too short, {p.Length} bytes)");
+                return;
+            }
+
+            var max = BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(8));
+            var cur = BinaryPrimitives.ReadUInt16BigEndian(p.AsSpan(14));
+            Diagnostics(string.Create(CultureInfo.InvariantCulture,
+                $"Verify: read speed (page 2Ah) current {cur} kB/s ({cur / MediaInfoProvider.KBpsPerX:0.#}x), max {max} kB/s ({max / MediaInfoProvider.KBpsPerX:0.#}x)"));
+        }
+        catch (OpticalException ex)
+        {
+            Diagnostics($"Verify: read speed unknown (MODE SENSE 2Ah failed: {ex.Message})");
+        }
     }
 
     private static bool VerifyToc(MmcDevice dev, DiscLayout layout)

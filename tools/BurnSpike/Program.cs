@@ -718,7 +718,7 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
         Log.Line("TOC present.");
         try
         {
-            report = new DiscVerifier().Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
+            report = new DiscVerifier { Diagnostics = line => Log.Line($"  {line}") }.Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
             break;
         }
         catch (MediumLostException ex) when (attempt == 0)
