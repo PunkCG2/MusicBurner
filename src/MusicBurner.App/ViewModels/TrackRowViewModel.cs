@@ -53,7 +53,10 @@ public sealed class FieldCell(TrackRowViewModel row, CdTextField field) : CellVi
     public override string? Tip => row.WarningFor(Field);
 }
 
-/// <summary>An "Extra" cell (year, comment, label, cover path): stored in <see cref="TrackItem.Extra"/>, no inheritance.</summary>
+/// <summary>
+/// An "Extra" cell (year, comment, label, cover path): stored in <see cref="TrackItem.Extra"/>, no inheritance (the
+/// cover inherits the album cover through <see cref="TrackRowViewModel.EffectiveCover"/>).
+/// </summary>
 public sealed class ExtraCell(TrackRowViewModel row, string key) : CellViewModel
 {
     /// <summary><see cref="ExtraKeys"/> key.</summary>
@@ -135,8 +138,34 @@ public sealed partial class TrackRowViewModel : ObservableObject
     /// <summary>Label (Extra).</summary>
     public ExtraCell Label => _extra[ExtraKeys.Label];
 
-    /// <summary>Cover image path (Extra).</summary>
+    /// <summary>Cover image path (Extra): the track's own cover; empty inherits the album cover.</summary>
     public ExtraCell Cover => _extra[ExtraKeys.Cover];
+
+    /// <summary>The cover written to this track: own image, else the album cover (null: none; "": removed).</summary>
+    public string? EffectiveCover => CoverImage.Effective(_disc, Item);
+
+    /// <summary>The shown cover comes from the album header (drawn grey italic).</summary>
+    public bool CoverIsInherited => CoverImage.Own(Item) is null && _disc.Cover is not null;
+
+    /// <summary>File name of the effective cover, a "removed" note, or "".</summary>
+    public string CoverName => EffectiveCover switch
+    {
+        null => "",
+        "" => Localizer.Instance["CoverRemovedShort"],
+        var path => Path.GetFileName(path),
+    };
+
+    /// <summary>Tooltip of the cover cell: full path and where it comes from.</summary>
+    public string CoverTip => EffectiveCover switch
+    {
+        null => Localizer.Instance["CoverNoneTip"],
+        "" => Localizer.Instance["CoverRemovedTip"],
+        var path when CoverIsInherited => Localizer.Instance.Format("CoverInheritedTip", path),
+        var path => path,
+    };
+
+    /// <summary>The track has its own cover (the cell's clear button applies).</summary>
+    public bool HasOwnCover => CoverImage.Own(Item) is not null;
 
     /// <summary>Length as m:ss.</summary>
     public string Duration
@@ -225,7 +254,18 @@ public sealed partial class TrackRowViewModel : ObservableObject
         if (value is null) Item.Extra.Remove(key);
         else Item.Extra[key] = value;
         _extra[key].Refresh();
+        if (key == ExtraKeys.Cover) RefreshCover();
         _changed(this);
+    }
+
+    /// <summary>Re-reads the cover cell (own cover or album cover changed).</summary>
+    public void RefreshCover()
+    {
+        OnPropertyChanged(nameof(EffectiveCover));
+        OnPropertyChanged(nameof(CoverIsInherited));
+        OnPropertyChanged(nameof(CoverName));
+        OnPropertyChanged(nameof(CoverTip));
+        OnPropertyChanged(nameof(HasOwnCover));
     }
 
     /// <summary>Re-reads the source file, length and missing state (after "Locate…").</summary>
@@ -241,6 +281,7 @@ public sealed partial class TrackRowViewModel : ObservableObject
     {
         foreach (var c in _cells.Values) c.Refresh();
         foreach (var c in _extra.Values) c.Refresh();
+        RefreshCover();
         OnPropertyChanged(nameof(OriginTip));
     }
 

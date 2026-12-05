@@ -38,7 +38,7 @@ public sealed class HeaderField(AlbumHeaderViewModel owner, CdTextField field) :
 /// Album header (spec §6.1 point 2): album title, performer, composer, songwriter, arranger, message, genre
 /// and UPC/EAN. Its values are the defaults the tracks inherit (§6.3).
 /// </summary>
-public sealed class AlbumHeaderViewModel
+public sealed class AlbumHeaderViewModel : ObservableObject
 {
     /// <summary>Fields shown in the header, in display order.</summary>
     public static readonly IReadOnlyList<CdTextField> Fields =
@@ -50,17 +50,124 @@ public sealed class AlbumHeaderViewModel
     private readonly DiscMetadata _disc;
     private readonly Func<bool> _asciiOnly;
     private readonly Dictionary<CdTextField, HeaderField> _fields = [];
+    private readonly Func<string?> _firstTrackPath;
+    private readonly Func<string, byte[]?> _readEmbedded;
+    private (string? Cover, string? Track)? _previewKey;
+    private byte[]? _preview;
+    private bool _previewEmbedded;
 
     /// <summary>Creates the header over <paramref name="disc"/>.</summary>
-    public AlbumHeaderViewModel(DiscMetadata disc, Func<bool> asciiOnly)
+    /// <param name="disc">Disc values (edited in place).</param>
+    /// <param name="asciiOnly">Current CD-Text charset choice.</param>
+    /// <param name="firstTrackPath">Source file of the first present track (its embedded cover is shown when no album
+    /// cover is set); null: none.</param>
+    /// <param name="readEmbedded">Reads a file's embedded front cover; defaults to <see cref="CoverImage.ReadEmbedded"/>.</param>
+    public AlbumHeaderViewModel(DiscMetadata disc, Func<bool> asciiOnly, Func<string?>? firstTrackPath = null,
+                                Func<string, byte[]?>? readEmbedded = null)
     {
         _disc = disc;
         _asciiOnly = asciiOnly;
+        _firstTrackPath = firstTrackPath ?? (() => null);
+        _readEmbedded = readEmbedded ?? CoverImage.ReadEmbedded;
         foreach (var f in Fields) _fields[f] = new HeaderField(this, f);
     }
 
     /// <summary>Raised after a disc value changed.</summary>
     public event EventHandler<CdTextField>? FieldChanged;
+
+    /// <summary>Raised after the album cover changed.</summary>
+    public event EventHandler? CoverChanged;
+
+    /// <summary>
+    /// Album cover (<see cref="DiscMetadata.Cover"/>): an image path the tracks inherit as front cover, "" to remove
+    /// the front cover from the files, null when not set (the files keep their pictures).
+    /// </summary>
+    public string? Cover => _disc.Cover;
+
+    /// <summary>Sets the album cover (see <see cref="Cover"/>).</summary>
+    public void SetCover(string? value)
+    {
+        if (_disc.Cover == value) return;
+        _disc.Cover = value;
+        RefreshCover();
+        CoverChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// "Remove": the album cover becomes "" (the front cover is removed from the files when tags are saved), or null
+    /// when only a chosen image was shown (the files have no cover of their own to remove).
+    /// </summary>
+    public void RemoveCover()
+    {
+        if (Cover is { Length: > 0 } && EmbeddedCover() is null) SetCover(null);
+        else SetCover("");
+    }
+
+    /// <summary>Undoes "Remove": no album cover set, the files keep their pictures.</summary>
+    public void RestoreCover() => SetCover(null);
+
+    /// <summary>
+    /// Image bytes shown in the header thumbnail: the album cover file, else (none set) the first track's embedded
+    /// cover; null when there is none or the cover is removed.
+    /// </summary>
+    public byte[]? CoverPreview
+    {
+        get
+        {
+            var key = (Cover, Cover is null ? _firstTrackPath() : null);
+            if (_previewKey != key)
+            {
+                _previewKey = key;
+                _previewEmbedded = Cover is null;
+                _preview = Cover switch
+                {
+                    null => key.Item2 is { } track ? _readEmbedded(track) : null,
+                    "" => null,
+                    var path => CoverImage.ReadFile(path),
+                };
+            }
+
+            return _preview;
+        }
+    }
+
+    /// <summary>The thumbnail shows an image.</summary>
+    public bool HasCoverPreview => CoverPreview is not null;
+
+    /// <summary>"Remove" applies (something is shown or set, and not already removed).</summary>
+    public bool CanRemoveCover => Cover is { Length: > 0 } || (Cover is null && HasCoverPreview);
+
+    /// <summary>The cover was removed ("Restore" applies).</summary>
+    public bool IsCoverRemoved => Cover is "";
+
+    /// <summary>Thumbnail tooltip: the chosen file, the embedded cover of the first track, removed, or none.</summary>
+    public string CoverTip
+    {
+        get
+        {
+            var loc = Localizer.Instance;
+            return Cover switch
+            {
+                "" => loc["CoverRemovedTip"],
+                { } path => HasCoverPreview ? path : loc.Format("CoverUnreadable", Path.GetFileName(path), loc["ImportFileNotFound"]),
+                null when HasCoverPreview && _previewEmbedded => loc["CoverEmbeddedTip"],
+                _ => loc["CoverNoneTip"],
+            };
+        }
+    }
+
+    /// <summary>Re-reads the cover thumbnail (album cover or first track changed).</summary>
+    public void RefreshCover()
+    {
+        OnPropertyChanged(nameof(Cover));
+        OnPropertyChanged(nameof(CoverPreview));
+        OnPropertyChanged(nameof(HasCoverPreview));
+        OnPropertyChanged(nameof(CanRemoveCover));
+        OnPropertyChanged(nameof(IsCoverRemoved));
+        OnPropertyChanged(nameof(CoverTip));
+    }
+
+    private byte[]? EmbeddedCover() => _firstTrackPath() is { } track ? _readEmbedded(track) : null;
 
     /// <summary>Album title.</summary>
     public HeaderField Title => _fields[CdTextField.Title];
@@ -114,5 +221,6 @@ public sealed class AlbumHeaderViewModel
     public void Refresh()
     {
         foreach (var f in _fields.Values) f.Refresh();
+        RefreshCover();
     }
 }

@@ -127,6 +127,36 @@ public sealed class CoverArtTests : IDisposable
         System.IO.File.ReadAllBytes(path).Should().Equal(before);
     }
 
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("flac")]
+    [InlineData("wma")]
+    public void Write_CoverEmpty_NoPictures_NoErrorAndNoneAdded(string format)
+    {
+        // "Remove" of the album art is written to every inheriting track, also those without a picture.
+        var path = Create(format);
+
+        TagWriter.Write(path, NoCdText, Cover(""));
+
+        Pictures(path).Should().BeEmpty();
+        TagReader.Read(path).Cover.Should().BeNull();
+    }
+
+    [Fact]
+    public void Write_SameCoverToSeveralFiles_EachGetsItsOwnCopy()
+    {
+        // Album art: one image written as front cover of every track.
+        var image = Image("album.jpg", JpegBytes);
+        var a = AudioFixtures.CreateMp3(_dir.Path, "a.mp3");
+        var b = AudioFixtures.CreateMp3(_dir.Path, "b.mp3");
+
+        TagWriter.Write(a, NoCdText, Cover(image));
+        TagWriter.Write(b, NoCdText, Cover(image));
+
+        TagReader.Read(a).Cover!.Data.Should().Equal(JpegBytes);
+        TagReader.Read(b).Cover!.MimeType.Should().Be("image/jpeg");
+    }
+
     [Fact]
     public void Read_NoPictures_CoverNull()
     {

@@ -2,10 +2,12 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:loc="using:MusicBurner.App.Localization"
              xmlns:vm="using:MusicBurner.App.ViewModels"
+             xmlns:v="using:MusicBurner.App.Views"
              x:Class="MusicBurner.App.Views.AlbumHeader"
              x:DataType="vm:TrackListViewModel">
   <!-- Spec §6.1 point 2: disc fields that the tracks inherit (§6.3). Album, performer, composer, lyricist, arranger,
-       message and genre are always shown; UPC/EAN appears with the Extra toggle. -->
+       message and genre are always shown; UPC/EAN and the album art appear with the Extra toggle. The art is a tag only
+       (written by "Save tags to files"), never burned. -->
   <UserControl.Styles>
     <Style Selector="TextBox.field">
       <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
@@ -37,11 +39,33 @@
     </Style>
   </UserControl.Styles>
 
+  <Grid Margin="0,0,0,8" ColumnDefinitions="Auto,*" IsEnabled="{Binding !IsLocked}">
+  <!-- Album art (Extra): thumbnail of the album cover, or of the first track's embedded cover when none is set. -->
+  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" Margin="0,0,12,0" VerticalAlignment="Center"
+              IsVisible="{Binding ExtraVisible}">
+    <Border Width="54" Height="54" CornerRadius="3" ClipToBounds="True"
+            Background="{DynamicResource ButtonFaceBrush}" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1"
+            ToolTip.Tip="{Binding Header.CoverTip}">
+      <Panel>
+        <TextBlock Text="{loc:Loc HeaderCover}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !Header.HasCoverPreview}" />
+        <Image Stretch="UniformToFill"
+               Source="{Binding Header.CoverPreview, Converter={x:Static v:ImageBytesConverter.Instance}}" />
+      </Panel>
+    </Border>
+    <StackPanel Orientation="Vertical" Spacing="2" VerticalAlignment="Center">
+      <Button Classes="flat" Content="{loc:Loc CoverAddArt}" Click="OnAddArt" />
+      <Button Classes="flat" Content="{loc:Loc CoverRemove}" Click="OnRemoveArt" ToolTip.Tip="{loc:Loc CoverRemoveTip}"
+              IsVisible="{Binding !Header.IsCoverRemoved}" IsEnabled="{Binding Header.CanRemoveCover}" />
+      <Button Classes="flat" Content="{loc:Loc CoverRestore}" Click="OnRestoreArt" ToolTip.Tip="{loc:Loc CoverRestoreTip}"
+              IsVisible="{Binding Header.IsCoverRemoved}" />
+    </StackPanel>
+  </StackPanel>
+
   <!-- Two rows of four label/field pairs. UPC/EAN appears only with Extra; otherwise the message field takes its room.
        Disabled while a burn runs (IsLocked). -->
-  <Grid Margin="0,0,0,8" RowDefinitions="Auto,Auto" RowSpacing="6"
-        ColumnDefinitions="Auto,1.6*,Auto,1.3*,Auto,1.2*,Auto,1*"
-        IsEnabled="{Binding !IsLocked}">
+  <Grid Grid.Column="1" RowDefinitions="Auto,Auto" RowSpacing="6" VerticalAlignment="Center"
+        ColumnDefinitions="Auto,1.6*,Auto,1.3*,Auto,1.2*,Auto,1*">
     <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderAlbum}" ToolTip.Tip="{loc:Loc HeaderInheritTip}" />
     <TextBox Grid.Row="0" Grid.Column="1" Classes="field" Classes.warn="{Binding Header.Title.HasWarning}"
              Text="{Binding Header.Title.Value}" ToolTip.Tip="{Binding Header.Title.Tip}" />
@@ -70,5 +94,6 @@
     <TextBox Grid.Row="1" Grid.Column="7" Classes="field" Classes.warn="{Binding Header.UpcEan.HasWarning}"
              Text="{Binding Header.UpcEan.Value, UpdateSourceTrigger=LostFocus}" ToolTip.Tip="{Binding Header.UpcEan.Tip}"
              IsVisible="{Binding ExtraVisible}" />
+  </Grid>
   </Grid>
 </UserControl>

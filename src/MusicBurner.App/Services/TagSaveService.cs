@@ -92,6 +92,20 @@ public sealed class TagSaveService
         return new TagSnapshot(cdText, extra, disc);
     }
 
+    /// <summary>
+    /// The snapshot after writing <paramref name="t"/>: <see cref="Snapshot"/> plus the cover the file now holds (the one
+    /// just written, album cover included, "" when it was removed; otherwise the one recorded before), so saving again
+    /// writes nothing.
+    /// </summary>
+    private static TagSnapshot Written(BurnProject p, TrackItem t, IReadOnlyDictionary<string, string?> written)
+    {
+        var snap = Snapshot(p, t);
+        var cover = written.TryGetValue(ExtraKeys.Cover, out var w) ? w ?? "" : t.Imported?.ExtraValue(ExtraKeys.Cover);
+        if (cover is null) return snap;
+        var extra = new Dictionary<string, string?>(snap.Extra, StringComparer.Ordinal) { [ExtraKeys.Cover] = cover };
+        return snap with { Extra = extra };
+    }
+
     /// <summary>What <see cref="SaveAll"/> would write, per track.</summary>
     public static TagSavePlan Plan(BurnProject p)
     {
@@ -124,10 +138,18 @@ public sealed class TagSaveService
                 continue;
             }
 
+            if (changes.Extra.TryGetValue(ExtraKeys.Cover, out var cover) && !string.IsNullOrEmpty(cover)
+                && CoverImage.Check(cover).Error is { } coverError)
+            {
+                // Checked before touching the file: a cover that cannot be read fails the file, nothing is written.
+                failed.Add((t.SourcePath, coverError));
+                continue;
+            }
+
             try
             {
                 _write(t.SourcePath, changes.CdText, changes.Extra, changes.Disc);
-                t.Imported = Snapshot(p, t);
+                t.Imported = Written(p, t, changes.Extra);
                 saved++;
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -200,11 +222,17 @@ public sealed class TagSaveService
             if (now != snap?.ExtraValue(k)) extra[k] = now;
         }
 
-        // Other Extra keys (cover path, track/disc number, ...) only when set and changed: an absent cover must not
-        // remove the embedded one.
+        // Other Extra keys (track/disc number, ...) only when set and changed.
         foreach (var (k, v) in t.Extra)
         {
-            if (!EditableExtra.Contains(k) && Empty(v) is { } now && now != snap?.ExtraValue(k)) extra[k] = now;
+            if (k != ExtraKeys.Cover && !EditableExtra.Contains(k) && Empty(v) is { } now && now != snap?.ExtraValue(k)) extra[k] = now;
+        }
+
+        // Cover: the track's own image, else the album cover. No cover set leaves the embedded pictures alone; the album
+        // cover removed ("") removes the front cover once (the snapshot then holds "").
+        if (CoverImage.Effective(p.Disc, t) is { } cover && cover != snap?.ExtraValue(ExtraKeys.Cover))
+        {
+            extra[ExtraKeys.Cover] = cover;
         }
 
         var disc = new Dictionary<DiscTagField, string?>();

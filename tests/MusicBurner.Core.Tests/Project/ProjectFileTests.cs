@@ -124,6 +124,49 @@ public sealed class ProjectFileTests : IDisposable
     }
 
     [Fact]
+    public void SaveLoad_DiscCover_RoundTripsRelative()
+    {
+        var (p, _, _) = Sample();
+        p.Disc.Cover = Touch("music", "cover á.jpg");
+        var file = Path.Combine(_root, "disc.mbproj");
+
+        ProjectFile.Save(p, Settings, file);
+        var (q, _) = ProjectFile.Load(file);
+
+        q.Disc.Cover.Should().Be(Path.GetFullPath(p.Disc.Cover));
+        JsonNode.Parse(File.ReadAllText(file))!["discCover"]!.GetValue<string>().Should().Be("music/cover á.jpg");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void SaveLoad_DiscCover_NullAndRemovedRoundTrip(string? cover)
+    {
+        var (p, _, _) = Sample();
+        p.Disc.Cover = cover;
+        var file = Path.Combine(_root, "disc.mbproj");
+
+        ProjectFile.Save(p, Settings, file);
+        var (q, _) = ProjectFile.Load(file);
+
+        q.Disc.Cover.Should().Be(cover);
+        File.ReadAllText(file).Contains("\"discCover\"", StringComparison.Ordinal).Should().Be(cover is not null, "null is not written");
+    }
+
+    [Fact]
+    public void Load_FileWithoutDiscCover_HasNoAlbumCover()
+    {
+        var (p, _, _) = Sample();
+        var file = Path.Combine(_root, "disc.mbproj");
+        ProjectFile.Save(p, Settings, file);
+        var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        json.Remove("discCover");
+        File.WriteAllText(file, json.ToJsonString());
+
+        ProjectFile.Load(file).Project.Disc.Cover.Should().BeNull();
+    }
+
+    [Fact]
     public void Save_PathsRelativeWithForwardSlash()
     {
         var (p, _, _) = Sample();

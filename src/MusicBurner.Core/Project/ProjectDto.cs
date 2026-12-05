@@ -17,6 +17,13 @@ internal sealed class ProjectDto
     /// <summary>Disc values keyed by <see cref="Model.CdTextField"/> name. "" is an explicit empty value; null values are not written.</summary>
     public Dictionary<string, string>? Disc { get; set; }
 
+    /// <summary>
+    /// <see cref="Model.DiscMetadata.Cover"/>: album cover image path (stored like track paths), "" to remove the covers.
+    /// Optional: absent in files written before it existed (no album cover).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? DiscCover { get; set; }
+
     public List<TrackDto?>? Tracks { get; set; }
 }
 

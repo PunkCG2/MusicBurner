@@ -243,7 +243,9 @@ public sealed class ProjectSessionTests : IDisposable
         var (p, t) = Imported();
         t.Own[CdTextField.Title] = "Luz de neón (remix)";
         t.Extra[ExtraKeys.Label] = "Sello";
-        t.Extra[ExtraKeys.Cover] = @"C:\cover.jpg";
+        var cover = Path.Combine(_root, "cover.jpg");
+        File.WriteAllBytes(cover, [0xFF, 0xD8, 0xFF, 0xE0, 1, 0xFF, 0xD9]);
+        t.Extra[ExtraKeys.Cover] = cover;
 
         var result = log.Service().SaveAll(p);
 
@@ -253,7 +255,7 @@ public sealed class ProjectSessionTests : IDisposable
         call.Extra.Should().Equal(new Dictionary<string, string?>
         {
             [ExtraKeys.Label] = "Sello",
-            [ExtraKeys.Cover] = @"C:\cover.jpg",
+            [ExtraKeys.Cover] = cover,
         });
         call.Disc.Should().BeEmpty("the album header was not changed");
     }

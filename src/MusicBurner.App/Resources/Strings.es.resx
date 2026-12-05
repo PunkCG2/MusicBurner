@@ -119,7 +119,7 @@
   <data name="ColYear" xml:space="preserve"><value>Año</value></data>
   <data name="ColComment" xml:space="preserve"><value>Comentario</value></data>
   <data name="ColLabel" xml:space="preserve"><value>Sello</value></data>
-  <data name="ColCover" xml:space="preserve"><value>Carátula (ruta)</value></data>
+  <data name="ColCover" xml:space="preserve"><value>Arte</value></data>
   <data name="ColDuration" xml:space="preserve"><value>Duración</value></data>
   <data name="ColOrigin" xml:space="preserve"><value>Origen</value></data>
   <data name="HeaderAlbum" xml:space="preserve"><value>Álbum</value></data>
@@ -275,4 +275,25 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="EraseConfirmTextSimulation" xml:space="preserve"><value>El CD-RW tiene datos. El borrado es REAL aunque estés en modo simulación: su contenido actual se pierde. ¿Borrarlo y simular?</value></data>
   <data name="Burn_SimulationDeclined" xml:space="preserve"><value>Simulación cancelada; no se escribió nada.</value></data>
   <data name="Burn_VerifyCancelled" xml:space="preserve"><value>Verificación cancelada.</value></data>
+  <data name="HeaderCover" xml:space="preserve"><value>Arte</value></data>
+  <data name="CoverAddArt" xml:space="preserve"><value>Agregar arte…</value></data>
+  <data name="CoverRemove" xml:space="preserve"><value>Quitar</value></data>
+  <data name="CoverRestore" xml:space="preserve"><value>Restaurar</value></data>
+  <data name="CoverRemoveTip" xml:space="preserve"><value>Quitar la carátula de todas las pistas sin carátula propia al guardar los tags.</value></data>
+  <data name="CoverRestoreTip" xml:space="preserve"><value>Deshacer: los archivos conservan sus imágenes.</value></data>
+  <data name="CoverPickAlbumTitle" xml:space="preserve"><value>Arte del álbum</value></data>
+  <data name="CoverPickTrackTitle" xml:space="preserve"><value>Arte de la pista {0}</value></data>
+  <data name="CoverFilter" xml:space="preserve"><value>Imágenes (JPEG, PNG)</value></data>
+  <data name="CoverPickButtonTip" xml:space="preserve"><value>Elegir una carátula propia para esta pista…</value></data>
+  <data name="CoverClearTip" xml:space="preserve"><value>Quitar la carátula propia de esta pista (hereda el arte del álbum)</value></data>
+  <data name="CoverNoneTip" xml:space="preserve"><value>Sin arte: los archivos conservan sus imágenes.</value></data>
+  <data name="CoverEmbeddedTip" xml:space="preserve"><value>Arte incluido en la primera pista. Elige una imagen para escribirla en todas las pistas.</value></data>
+  <data name="CoverRemovedTip" xml:space="preserve"><value>Arte quitado: al guardar los tags se quita la carátula de los archivos.</value></data>
+  <data name="CoverRemovedShort" xml:space="preserve"><value>(quitada)</value></data>
+  <data name="CoverInheritedTip" xml:space="preserve"><value>Arte del álbum: {0}</value></data>
+  <data name="CoverUnreadable" xml:space="preserve"><value>No se puede leer la imagen '{0}': {1}</value></data>
+  <data name="CoverEmptyFile" xml:space="preserve"><value>el archivo está vacío.</value></data>
+  <data name="CoverNotJpegPng" xml:space="preserve"><value>La imagen no es JPEG ni PNG: algunos reproductores no la mostrarán.</value></data>
+  <data name="CoverLarge" xml:space="preserve"><value>La imagen es grande ({0:0.0} MB): se copia en cada archivo de audio. Se recomienda una imagen de menos de 5 MB (p. ej. JPEG de 1000×1000 px).</value></data>
+  <data name="CoverWarningTitle" xml:space="preserve"><value>Carátula</value></data>
 </root>
