@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using MusicBurner.Core.Audio;
 using MusicBurner.Core.CdText;
 using MusicBurner.Core.Layout;
+using MusicBurner.Core.Model;
 using MusicBurner.Optical.Mmc;
 
 namespace MusicBurner.Optical.Verify;
@@ -23,7 +24,8 @@ namespace MusicBurner.Optical.Verify;
 /// most <see cref="IMmcTransport.MaxTransferBytes"/>, with C2 pointers when
 /// feature 001Eh reports them. The read offset is found once (<see cref="OffsetFinder"/>, re-anchored on later tracks if
 /// the first anchor does not match, at most <see cref="MaxOffsetAnchors"/> anchors) and applied to the whole disc;
-/// |offset| samples at each disc extreme are excluded. Each sample is compared with the PCM image. Progress is reported
+/// |offset| samples at each disc extreme are excluded. Each sample is compared with the PCM image (in
+/// <see cref="VerifyMode.Quick"/> only the sectors of the <see cref="Sampling"/> plan are read and compared). Progress is reported
 /// after every READ CD; a stall guard (<see cref="StallTimeout"/>) ends a verification whose reads all keep failing.</item>
 /// </list>
 /// Does not take or release exclusive access: the caller refreshes the medium first (<see cref="MediaRefresher"/>).
@@ -61,6 +63,9 @@ public sealed class DiscVerifier : IDiscVerifier
     /// </summary>
     public int MaxConsecutiveNoSenseFailures { get; init; } = 3;
 
+    /// <summary>Sampling plan of <see cref="VerifyMode.Quick"/>.</summary>
+    public VerifySampling Sampling { get; init; } = VerifySampling.Default;
+
     /// <summary>
     /// Optional diagnostic sink (one line per message): outcome of the SET CD SPEED issued before the audio comparison
     /// and the read speed the drive then reports (page 2Ah).
@@ -97,9 +102,14 @@ public sealed class DiscVerifier : IDiscVerifier
     /// reports a sector that was not read and compared as OK.</para>
     /// <para>CRC32 covers only the compared range of each track: the offset-corrected read samples, excluding |offset|
     /// samples at each disc extreme.</para>
+    /// <para>Quick mode (<see cref="VerifyMode.Quick"/>) compares only the sectors of <see cref="Sampling"/>'s plan:
+    /// only the READ CDs that cover them are issued (the offset search reads its own anchor windows first, wherever they
+    /// are), with the same C2, retry, stall, lost-disc and cancellation handling; progress runs over the planned reads.
+    /// A defect outside the planned sectors is not detected. CRC32 then covers only the compared sectors.
+    /// <see cref="VerifyReport.SampledSectors"/> / <see cref="VerifyReport.TotalSectors"/> give the coverage.</para>
     /// </remarks>
     public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image,
-                               CdTextBlock? cdText, IProgress<BurnProgress> p, CancellationToken ct)
+                               CdTextBlock? cdText, IProgress<BurnProgress> p, VerifyMode mode, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(t);
         ArgumentNullException.ThrowIfNull(layout);
@@ -127,11 +137,34 @@ public sealed class DiscVerifier : IDiscVerifier
         var reader = new AudioReader(dev, c2, Time, StallTimeout, MaxConsecutiveNoSenseFailures, Delay);
 
         var offset = FindOffset(reader, layout, image, p, ct) ?? 0;
-        var tracks = CompareAudio(reader, layout, image, offset, p, ct);
+        var total = VerifySampling.TrackSectors(layout);
+        var plan = mode == VerifyMode.Quick ? Sampling.Plan(layout) : null;
+        var sampled = plan?.Sum(r => r.Length) ?? total;
+        if (plan is not null)
+        {
+            Diagnostics?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"Verify: quick mode, comparing {sampled} of {total} track sectors ({100.0 * sampled / Math.Max(1, total):0.#} %) in {plan.Count} windows"));
+        }
+
+        var tracks = CompareAudio(reader, layout, image, offset, plan, p, ct);
 
         p?.Report(new BurnProgress(BurnPhase.Verifying, 1));
-        return new VerifyReport(tocOk, text, tracks, offset);
+        return new VerifyReport(tocOk, text, tracks, offset)
+        {
+            Mode = mode,
+            SampledSectors = sampled,
+            TotalSectors = total,
+        };
     }
+
+    /// <summary>
+    /// Full verification of every sector; same as
+    /// <see cref="Verify(IMmcTransport, DiscLayout, IPcmImage, CdTextBlock?, IProgress{BurnProgress}, VerifyMode, CancellationToken)"/>
+    /// with <see cref="VerifyMode.Full"/>.
+    /// </summary>
+    public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image,
+                               CdTextBlock? cdText, IProgress<BurnProgress> p, CancellationToken ct) =>
+        Verify(t, layout, image, cdText, p, VerifyMode.Full, ct);
 
     // SET CD SPEED read = write = FFFFh (maximum) before the audio reads. Nothing else sets the read speed after the
     // burn and the reload; many drives otherwise extract CD-DA at a reduced default speed. Best effort: a drive that
@@ -425,8 +458,47 @@ public sealed class DiscVerifier : IDiscVerifier
         return -1;
     }
 
+    // Read sector ranges that hold the expected sectors of `plan` once shifted by `offset` (read[k] == expected[k +
+    // offset]), clipped to the disc and merged.
+    internal static List<SectorRange> ReadRanges(IReadOnlyList<SectorRange> plan, int offset, long totalSectors) =>
+        VerifySampling.Merge(plan.Select(r => new SectorRange(
+            Math.Max(0, FloorDiv((r.Start * SamplesPerSector) - offset, SamplesPerSector)),
+            Math.Min(totalSectors, -FloorDiv(-((r.End * SamplesPerSector) - offset), SamplesPerSector)))));
+
+    private static long FloorDiv(long a, long b) => (a / b) - ((a % b) < 0 ? 1 : 0);
+
+    // READ CD chunks (start, sectors) of at most `chunk` sectors over `ranges`, in order.
+    private static IEnumerable<(long Lba, int N)> Chunks(List<SectorRange> ranges, int chunk)
+    {
+        foreach (var range in ranges)
+        {
+            for (var lba = range.Start; lba < range.End; lba += chunk)
+            {
+                yield return (lba, (int)Math.Min(chunk, range.End - lba));
+            }
+        }
+    }
+
+    // True when expected sector `sector` is in `plan` (sorted, merged); `hint` is the index found last (reads ascend).
+    private static bool InPlan(IReadOnlyList<SectorRange> plan, long sector, ref int hint)
+    {
+        if (hint >= plan.Count || sector < plan[hint].Start)
+        {
+            hint = 0;
+        }
+
+        while (hint < plan.Count && plan[hint].End <= sector)
+        {
+            hint++;
+        }
+
+        return hint < plan.Count && sector >= plan[hint].Start;
+    }
+
+    // `plan` (expected sectors) null: every sector is read and compared.
     private static List<TrackVerify> CompareAudio(AudioReader reader, DiscLayout layout, IPcmImage image, int offset,
-                                                  IProgress<BurnProgress>? p, CancellationToken ct)
+                                                  IReadOnlyList<SectorRange>? plan, IProgress<BurnProgress>? p,
+                                                  CancellationToken ct)
     {
         var tracks = layout.Tracks;
         var acc = tracks.Select(_ => new TrackAcc()).ToArray();
@@ -441,10 +513,13 @@ public sealed class DiscVerifier : IDiscVerifier
         var expected = new byte[chunk * AudioBytes];
         var unreadable = new bool[chunk];
 
-        for (long lba = 0; lba < totalSectors; lba += chunk)
+        List<SectorRange> ranges = plan is null ? [new SectorRange(0, totalSectors)] : ReadRanges(plan, offset, totalSectors);
+        var toRead = Math.Max(1, ranges.Sum(r => r.Length));
+        long done = 0;
+        var hint = 0;
+        foreach (var (lba, n) in Chunks(ranges, chunk))
         {
             ct.ThrowIfCancellationRequested();
-            var n = (int)Math.Min(chunk, totalSectors - lba);
             var bytes = n * AudioBytes;
             reader.Read(lba, n, wantC2: true, read.AsSpan(0, bytes), flags.AsSpan(0, n * C2Bytes), unreadable, ct);
 
@@ -476,7 +551,7 @@ public sealed class DiscVerifier : IDiscVerifier
                 var local = (int)(from - k0 - offset); // sample index within this chunk
                 var len = (int)(segEnd - from);
                 var r = read.AsSpan(local * 4, len * 4);
-                if (ti >= 0)
+                if (ti >= 0 && (plan is null || InPlan(plan, sector, ref hint)))
                 {
                     var a = acc[ti];
                     a.Crc.Append(r);
@@ -492,8 +567,8 @@ public sealed class DiscVerifier : IDiscVerifier
                 from = segEnd;
             }
 
-            p?.Report(new BurnProgress(BurnPhase.Verifying,
-                                       SearchShare + ((1 - SearchShare) * (lba + n) / totalSectors)));
+            done += n;
+            p?.Report(new BurnProgress(BurnPhase.Verifying, SearchShare + ((1 - SearchShare) * done / toRead)));
         }
 
         return tracks.Select((tr, i) => new TrackVerify(tr.Number, acc[i].Differing == 0, acc[i].Differing, acc[i].C2,

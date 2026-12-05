@@ -33,7 +33,8 @@ public sealed class ProjectFileTests : IDisposable
         Verify: true,
         Copies: 2,
         CdTextLanguage: 0x0A,
-        AsciiOnly: true);
+        AsciiOnly: true,
+        VerifyMode: VerifyMode.Quick);
 
     private string Touch(params string[] parts)
     {
@@ -99,6 +100,23 @@ public sealed class ProjectFileTests : IDisposable
 
         r1.Extra["Year"].Should().Be("1999");
         r1.Extra.Should().ContainKey("Comment").WhoseValue.Should().BeNull();
+    }
+
+    [Fact]
+    public void Load_OlderFileWithoutVerifyMode_DefaultsToFull()
+    {
+        var (p, _, _) = Sample();
+        var file = Path.Combine(_root, "old.mbproj");
+        ProjectFile.Save(p, Settings, file);
+        var node = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        node["settings"]!["verifyMode"]!.GetValue<string>().Should().Be("Quick");
+        node["settings"]!.AsObject().Remove("verifyMode").Should().BeTrue();
+        File.WriteAllText(file, node.ToJsonString());
+
+        var (_, s) = ProjectFile.Load(file);
+
+        s.VerifyMode.Should().Be(VerifyMode.Full);
+        s.Verify.Should().BeTrue();
     }
 
     [Fact]

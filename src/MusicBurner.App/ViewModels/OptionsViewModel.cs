@@ -62,6 +62,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         AccentSwatches = AccentPalette.Select(h => new ColorSwatch(h)).ToList();
         Languages = Track(Localizer.SupportedLanguages.Select(c => Choice<string>.Keyed(c, "LanguageName_" + c)));
         ReplayGainModes = Track(Enum.GetValues<ReplayGainMode>().Select(m => Choice<ReplayGainMode>.Keyed(m, "ReplayGain" + m)));
+        VerifyModes = Track(Enum.GetValues<VerifyMode>().Select(m => Choice<VerifyMode>.Keyed(m, "VerifyMode" + m)));
         CdTextLanguageChoices = Track(CdTextLanguages.Select(l => Choice<byte>.Keyed(l.Code, l.Key)));
         SpeedChoices = StandardSpeeds.Append(settings.SpeedX).Distinct().Order().ToList();
         Drives = drives.Drives;
@@ -77,6 +78,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         TestWrite = settings.TestWrite;
         Copies = settings.Copies;
         Verify = settings.Verify;
+        SelectedVerifyMode = VerifyModes.FirstOrDefault(c => c.Value == settings.VerifyMode) ?? VerifyModes[0];
         SelectedCdTextLanguage = CdTextLanguageChoices.FirstOrDefault(c => c.Value == settings.CdTextLanguage)
                                  ?? AddCdTextLanguage(settings.CdTextLanguage);
         AsciiOnly = settings.AsciiOnly;
@@ -170,6 +172,13 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     /// <summary>Verify after burning.</summary>
     [ObservableProperty]
     private bool verify;
+
+    /// <summary>Verification modes: full or quick (sampling).</summary>
+    public IReadOnlyList<Choice<VerifyMode>> VerifyModes { get; }
+
+    /// <summary>Selected verification mode (only meaningful while <see cref="Verify"/> is on).</summary>
+    [ObservableProperty]
+    private Choice<VerifyMode>? selectedVerifyMode;
 
     // --- CD-Text ---
 
@@ -322,6 +331,14 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     {
         if (_loading) return;
         _s.Verify = value;
+        Commit();
+    }
+
+    partial void OnSelectedVerifyModeChanged(Choice<VerifyMode>? value)
+    {
+        if (_loading) return;
+        if (value is null) return;
+        _s.VerifyMode = value.Value;
         Commit();
     }
 

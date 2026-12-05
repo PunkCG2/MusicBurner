@@ -233,6 +233,12 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="VerifyFailedLead" xml:space="preserve"><value>Verification failed: {0} tracks with errors.</value></data>
   <data name="VerifyFailedLeadOne" xml:space="preserve"><value>Verification failed: 1 track with errors.</value></data>
   <data name="VerifyFailedLeadOther" xml:space="preserve"><value>Verification failed: the TOC or the CD-Text does not match.</value></data>
+  <data name="OptionsVerifyMode" xml:space="preserve"><value>Verification</value></data>
+  <data name="VerifyModeFull" xml:space="preserve"><value>Full</value></data>
+  <data name="VerifyModeQuick" xml:space="preserve"><value>Quick (sampling)</value></data>
+  <data name="LcdVerifyOkQuick" xml:space="preserve"><value>VERIFY OK (QUICK)</value></data>
+  <data name="LcdVerifyOkQuickCdTextNv" xml:space="preserve"><value>VERIFY OK (QUICK) · CD-TEXT N/V</value></data>
+  <data name="VerifyQuickCoverage" xml:space="preserve"><value>Quick verification: {0} % of the audio checked.</value></data>
   <data name="Burn_Cancelled" xml:space="preserve"><value>Burn cancelled.</value></data>
   <data name="Burn_NoDrive" xml:space="preserve"><value>No recorder found.</value></data>
   <data name="Burn_NoDisc" xml:space="preserve"><value>There is no disc in the drive.</value></data>

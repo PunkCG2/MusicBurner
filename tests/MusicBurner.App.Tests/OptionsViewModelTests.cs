@@ -103,6 +103,7 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.SelectedReplayGain = vm.ReplayGainModes.Single(c => c.Value == ReplayGainMode.Album);
         vm.TestWrite = true;
         vm.Copies = 3;
+        vm.SelectedVerifyMode = vm.VerifyModes.Single(c => c.Value == VerifyMode.Quick);
         vm.Verify = false;
         vm.SelectedCdTextLanguage = vm.CdTextLanguageChoices.Single(c => c.Value == 0x09);
         vm.IsLatin1 = false;
@@ -117,6 +118,7 @@ public sealed class OptionsViewModelTests : IDisposable
         s.TestWrite.Should().BeTrue();
         s.Copies.Should().Be(3);
         s.Verify.Should().BeFalse();
+        s.VerifyMode.Should().Be(VerifyMode.Quick);
         s.CdTextLanguage.Should().Be(0x09);
         s.AsciiOnly.Should().BeTrue();
         s.ExtraDefault.Should().BeTrue();
@@ -136,6 +138,8 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.InitialSilenceSeconds.Should().Be(2);
         vm.SelectedCdTextLanguage!.Value.Should().Be(0x42);
         vm.SelectedCdTextLanguage.Label.Should().Be("0x42");
+        vm.SelectedVerifyMode!.Value.Should().Be(VerifyMode.Full, "full verification is the default");
+        vm.VerifyModes.Select(c => c.Label).Should().Equal("Full", "Quick (sampling)");
         File.Exists(_store.PortablePath).Should().BeFalse("opening Options must not write the file");
     }
 }

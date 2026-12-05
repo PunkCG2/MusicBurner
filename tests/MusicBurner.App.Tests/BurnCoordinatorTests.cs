@@ -4,6 +4,7 @@ using MusicBurner.App.Localization;
 using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
+using MusicBurner.App.Views;
 using MusicBurner.Core.Audio;
 using MusicBurner.Core.CdText;
 using MusicBurner.Core.Layout;
@@ -571,6 +572,40 @@ public sealed class BurnCoordinatorTests : IDisposable
         BurnMessages.OutcomeText(outcome, 2).Should().StartWith("Verificación con errores: 2 pistas.");
         BurnMessages.OutcomeText(outcome with { Reports = [outcome.Reports[0]] }, 2)
                     .Should().StartWith("Verificación con errores: 1 pista.");
+    }
+
+    [Fact]
+    public async Task Burn_QuickVerify_PassesModeAndMarksTheResultAsSampled()
+    {
+        _settings.Verify = true;
+        _settings.VerifyMode = VerifyMode.Quick;
+        var lcd = new LcdViewModel(_settings);
+
+        var outcome = await Create().RunAsync(Project(), _settings, new ListProgress(u => u.ApplyTo(lcd)), default, _prompts);
+
+        _verifier.LastMode.Should().Be(VerifyMode.Quick);
+        outcome.Reports.Should().ContainSingle().Which.Sampled.Should().BeTrue();
+        lcd.StateText.Should().Be("VERIFY OK (QUICK)");
+        BurnMessages.OutcomeText(outcome, 1).Should().Be(
+            "Burn completed: 1 of 1 copies." + Environment.NewLine + "Quick verification: 19 % of the audio checked.");
+        Dialogs.VerifyReportText(outcome).Should().Contain("Quick verification: 19 % of the audio checked.");
+        Localizer.Instance.Language = "es";
+        BurnMessages.OutcomeText(outcome, 1).Should().EndWith("Verificación rápida: 19 % del audio comprobado.");
+        lcd.ShowVerifyResult(0, sampled: true);
+        lcd.StateText.Should().Be("VERIFY OK (MUESTREO)");
+    }
+
+    [Fact]
+    public async Task Burn_FullVerify_ByDefault_NoSamplingNote()
+    {
+        _settings.Verify = true;
+
+        var outcome = await RunAsync(Project());
+
+        _settings.VerifyMode.Should().Be(VerifyMode.Full);
+        _verifier.LastMode.Should().Be(VerifyMode.Full);
+        BurnMessages.QuickCoverageText(outcome).Should().BeNull();
+        Dialogs.VerifyReportText(outcome).Should().NotContain("Quick");
     }
 
     [Fact]
@@ -1500,16 +1535,24 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public bool ThrowAlways { get; set; }
 
+        public VerifyMode? LastMode { get; private set; }
+
         public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
-                                   IProgress<BurnProgress> p, CancellationToken ct)
+                                   IProgress<BurnProgress> p, VerifyMode mode, CancellationToken ct)
         {
             Calls++;
+            LastMode = mode;
             if ((ThrowAlways || Calls == ThrowOnCall) && Error is not null) throw Error;
             OnVerify?.Invoke();
             p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
             var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
                 tr.Number == 1 ? FailingSectors : 0, 0, 0xDEADBEEF)).ToList();
-            return new VerifyReport(true, CdText, tracks, 6);
+            return new VerifyReport(true, CdText, tracks, 6)
+            {
+                Mode = mode,
+                TotalSectors = 1000,
+                SampledSectors = mode == VerifyMode.Quick ? 190 : 1000,
+            };
         }
     }
 

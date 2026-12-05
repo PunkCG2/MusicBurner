@@ -44,6 +44,7 @@ public sealed class SettingsStoreTests : IDisposable
             s.TestWrite.Should().BeFalse();
             s.Copies.Should().Be(1);
             s.Verify.Should().BeTrue();
+            s.VerifyMode.Should().Be(VerifyMode.Full);
             s.CdTextLanguage.Should().Be(0x0A);
             s.AsciiOnly.Should().BeFalse();
 
@@ -80,6 +81,7 @@ public sealed class SettingsStoreTests : IDisposable
         var settings = store.Load();
         settings.LcdColor = "#4DFF88";
         settings.Copies = 3;
+        settings.VerifyMode = VerifyMode.Quick;
         store.Save(settings);
 
         store.UsingFallback.Should().BeFalse();
@@ -88,6 +90,7 @@ public sealed class SettingsStoreTests : IDisposable
         var loaded = new SettingsStore(_exeDir, _appData).Load();
         loaded.LcdColor.Should().Be("#4DFF88");
         loaded.Copies.Should().Be(3);
+        loaded.VerifyMode.Should().Be(VerifyMode.Quick);
     }
 
     [Fact]
@@ -95,7 +98,7 @@ public sealed class SettingsStoreTests : IDisposable
     {
         var store = new SettingsStore(_exeDir, _appData);
         File.WriteAllText(store.PortablePath,
-            """{ "LcdColor": "red", "UiLanguage": "es-MX", "Copies": 0, "Theme": 7, "ReplayGain": 42 }""");
+            """{ "LcdColor": "red", "UiLanguage": "es-MX", "Copies": 0, "Theme": 7, "ReplayGain": 42, "VerifyMode": 9 }""");
 
         var s = store.Load();
 
@@ -104,6 +107,7 @@ public sealed class SettingsStoreTests : IDisposable
         s.Copies.Should().Be(1);
         s.Theme.Should().Be(AppTheme.Dark);
         s.ReplayGain.Should().Be(ReplayGainMode.Off);
+        s.VerifyMode.Should().Be(VerifyMode.Full);
     }
 
     [Fact]

@@ -154,6 +154,7 @@ public sealed class SettingsStore
         s.UiLanguage = Localizer.Normalize(s.UiLanguage);
         if (!Enum.IsDefined(s.Theme)) s.Theme = AppTheme.Dark;
         if (!Enum.IsDefined(s.ReplayGain)) s.ReplayGain = Core.Model.ReplayGainMode.Off;
+        if (!Enum.IsDefined(s.VerifyMode)) s.VerifyMode = Core.Model.VerifyMode.Full;
         if (!ColorHex.TryParse(s.LcdColor, out _)) s.LcdColor = AppSettings.DefaultLcdColor;
         if (!ColorHex.TryParse(s.AccentColor, out _)) s.AccentColor = AppSettings.DefaultAccentColor;
         if (s.SpeedX <= 0) s.SpeedX = AppSettings.DefaultSpeedX;

@@ -106,7 +106,8 @@ public sealed partial class ProjectSession : ObservableObject
     /// <summary>Burn options of the session, as saved with the project.</summary>
     public BurnSettingsSnapshot Snapshot() =>
         new(_settings.SpeedX, _settings.PauseSectors, _tracks.Project.InitialSilenceSectors, _settings.ReplayGain,
-            _settings.Verify, _settings.Copies, _settings.CdTextLanguage, _settings.AsciiOnly);
+            _settings.Verify, _settings.Copies, _settings.CdTextLanguage, _settings.AsciiOnly,
+            _settings.VerifyMode);
 
     /// <summary>Takes the current content as the saved state.</summary>
     public void MarkClean()
@@ -125,6 +126,7 @@ public sealed partial class ProjectSession : ObservableObject
         _settings.Copies = Math.Max(1, s.Copies);
         _settings.CdTextLanguage = s.CdTextLanguage;
         _settings.AsciiOnly = s.AsciiOnly;
+        _settings.VerifyMode = Enum.IsDefined(s.VerifyMode) ? s.VerifyMode : VerifyMode.Full;
     }
 
     /// <summary>Everything a project file stores (except the settings snapshot), as a comparable string.</summary>

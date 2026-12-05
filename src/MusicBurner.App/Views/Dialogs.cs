@@ -263,6 +263,7 @@ internal static class Dialogs
             sb.AppendLine(loc.Format("VerifyReportToc", r.TocOk ? loc["VerifyOkWord"] : loc["VerifyFailWord"]));
             sb.AppendLine(loc.Format("VerifyReportCdText", loc["VerifyCdText_" + r.CdText]));
             sb.AppendLine(loc.Format("VerifyReportOffset", r.ReadOffsetSamples));
+            if (r.Sampled) sb.AppendLine(BurnMessages.QuickCoverageText(r.Coverage, loc));
             sb.AppendLine(loc["VerifyReportColumns"]);
             foreach (var t in r.Tracks)
             {

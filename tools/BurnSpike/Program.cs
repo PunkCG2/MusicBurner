@@ -3,12 +3,13 @@
 //
 // Usage:
 //   BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]
-//             [--metadata <file.json>] [--simulate | --burn --i-understand-this-writes-the-disc] [--verify] [--plan-only] [--trace]
+//             [--metadata <file.json>] [--simulate | --burn --i-understand-this-writes-the-disc] [--verify | --verify-quick] [--plan-only] [--trace]
 //
 //   (no action)   plan only (same as --plan-only): no image is built and nothing is written.
 //   --simulate    builds the PCM image, runs SaoBurner with TestWrite=true, then checks that the disc is still blank.
 //   --burn        real burn (TestWrite=false). Needs --i-understand-this-writes-the-disc AND typing YES at the prompt.
 //   --verify      after --burn: MediaRefresher + DiscVerifier. Alone: verifies an already burned disc against the album.
+//   --verify-quick  same as --verify, but a quick (sampling) verification: per track 10 s head/tail + 3 × 5 s windows.
 //
 //   --trace       logs every MMC command (opcode, LBA, length, duration, status, sense).
 //
@@ -52,6 +53,7 @@ var simulate = false;
 var burn = false;
 var confirmed = false;
 var verify = false;
+var verifyQuick = false;
 var planOnly = false;
 var trace = false;
 string? metadataPath = null;
@@ -75,6 +77,7 @@ for (var i = 0; i < args.Length; i++)
         case "--burn": burn = true; break;
         case ConfirmFlag: confirmed = true; break;
         case "--verify": verify = true; break;
+        case "--verify-quick": verify = verifyQuick = true; break;
         case "--plan-only": planOnly = true; break;
         case "--trace": trace = true; break;
         case "--metadata" when hasValue: metadataPath = args[++i]; break;
@@ -718,7 +721,8 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
         Log.Line("TOC present.");
         try
         {
-            report = new DiscVerifier { Diagnostics = line => Log.Line($"  {line}") }.Verify(transport, layout, image, cdText, new PhaseProgress(), ct);
+            report = new DiscVerifier { Diagnostics = line => Log.Line($"  {line}") }.Verify(transport, layout, image, cdText, new PhaseProgress(),
+                verifyQuick ? MusicBurner.Core.Model.VerifyMode.Quick : MusicBurner.Core.Model.VerifyMode.Full, ct);
             break;
         }
         catch (MediumLostException ex) when (attempt == 0)
@@ -744,6 +748,7 @@ bool RunVerify(LoggingTransport transport, DiscLayout layout, MusicBurner.Core.A
     Log.Line($"TOC: {(report.TocOk ? "OK" : "MISMATCH")}");
     Log.Line($"CD-Text: {report.CdText}");
     Log.Line($"Read offset (write+read, samples): {report.ReadOffsetSamples}");
+    Log.Line(string.Create(inv, $"Mode: {report.Mode} ({report.SampledSectors} of {report.TotalSectors} track sectors compared, {report.Coverage:P1})"));
     Log.Line(" #   result  differing  C2-sectors  CRC32");
     foreach (var t in report.Tracks)
     {
@@ -967,6 +972,6 @@ static int Usage()
 {
     Console.Error.WriteLine(
         "Usage: BurnSpike --album <folder> [--drive F:] [--speed 16] [--pause-sec 0] [--initial-silence-sec 3] [--no-cdtext]\n" +
-        "                 [--metadata <file.json>] [--simulate | --burn " + ConfirmFlag + "] [--verify] [--plan-only] [--trace]");
+        "                 [--metadata <file.json>] [--simulate | --burn " + ConfirmFlag + "] [--verify | --verify-quick] [--plan-only] [--trace]");
     return 2;
 }

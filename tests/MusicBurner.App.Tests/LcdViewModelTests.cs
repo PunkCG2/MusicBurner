@@ -206,6 +206,13 @@ public sealed class LcdViewModelTests : IDisposable
         _lcd.State.Should().Be(LcdState.VerifyOk);
         _lcd.ShowVerifyResult(3);
         _lcd.StateText.Should().Be("VERIFY ERR 3");
+        _lcd.ShowVerifyResult(0, sampled: true);
+        _lcd.State.Should().Be(LcdState.VerifyOk);
+        _lcd.StateText.Should().Be("VERIFY OK (QUICK)");
+        _lcd.ShowVerifyResult(0, cdTextNotVerifiable: true, sampled: true);
+        _lcd.StateText.Should().Be("VERIFY OK (QUICK) · CD-TEXT N/V");
+        _lcd.ShowVerifyResult(2, sampled: true);
+        _lcd.StateText.Should().Be("VERIFY ERR 2");
         _lcd.ShowInsertDisc(2, 3);
         _lcd.StateText.Should().Be("INSERT DISC 2/3");
         _lcd.ShowCloseTray();

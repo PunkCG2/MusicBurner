@@ -1,3 +1,5 @@
+using MusicBurner.Core.Model;
+
 namespace MusicBurner.Optical;
 
 /// <summary>Per-track verification result.</summary>
@@ -17,4 +19,19 @@ public sealed record VerifyReport(bool TocOk, CdTextVerify CdText, IReadOnlyList
 {
     /// <summary>True when the TOC matches, CD-Text is not a mismatch and every track verified.</summary>
     public bool Ok => TocOk && CdText is not CdTextVerify.Mismatch && Tracks.All(t => t.Ok);
+
+    /// <summary>How the audio was verified: every sector, or a sampling (<see cref="VerifyMode.Quick"/>).</summary>
+    public VerifyMode Mode { get; init; } = VerifyMode.Full;
+
+    /// <summary>Track sectors planned for comparison (0 = not reported).</summary>
+    public long SampledSectors { get; init; }
+
+    /// <summary>Track sectors of the disc (0 = not reported).</summary>
+    public long TotalSectors { get; init; }
+
+    /// <summary>True when the verification was a sampling (<see cref="VerifyMode.Quick"/>).</summary>
+    public bool Sampled => Mode == VerifyMode.Quick;
+
+    /// <summary>Share of the audio compared, 0–1 (1 when not reported).</summary>
+    public double Coverage => TotalSectors <= 0 ? 1 : Math.Clamp((double)SampledSectors / TotalSectors, 0, 1);
 }

@@ -267,12 +267,13 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>
     /// Shows <c>VERIFY OK</c> or <c>VERIFY ERR n</c>; a clean result whose CD-Text could not be read back shows
-    /// <c>VERIFY OK · CD-TEXT N/V</c> (not verifiable is not an error, spec §9.5).
+    /// <c>VERIFY OK · CD-TEXT N/V</c> (not verifiable is not an error, spec §9.5). A clean quick verification
+    /// (<paramref name="sampled"/>) says so: <c>VERIFY OK (QUICK)</c>.
     /// </summary>
-    public void ShowVerifyResult(int errors, bool cdTextNotVerifiable = false) =>
+    public void ShowVerifyResult(int errors, bool cdTextNotVerifiable = false, bool sampled = false) =>
         ShowOperation(errors == 0 ? LcdState.VerifyOk : LcdState.VerifyErr,
                       () => errors != 0 ? _loc.Format("LcdVerifyErr", errors)
-                          : cdTextNotVerifiable ? _loc["LcdVerifyOkCdTextNv"] : _loc["LcdVerifyOk"], 1);
+                          : _loc["LcdVerifyOk" + (sampled ? "Quick" : "") + (cdTextNotVerifiable ? "CdTextNv" : "")], 1);
 
     /// <summary>Shows <c>PREPARING nn%</c> while the temporary disc image is built.</summary>
     public void ShowPreparing(double fraction) =>

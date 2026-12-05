@@ -178,6 +178,15 @@
         <Grid Classes="row" ColumnDefinitions="170,*">
           <CheckBox Grid.Column="1" Content="{loc:Loc OptionsVerify}" IsChecked="{Binding Verify}" />
         </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsVerifyMode}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding VerifyModes}" SelectedItem="{Binding SelectedVerifyMode}"
+                    IsEnabled="{Binding Verify}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
 
         <!-- CD-Text -->
         <TextBlock Classes="section" Text="{loc:Loc OptionsCdText}" />
