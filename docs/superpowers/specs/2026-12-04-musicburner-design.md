@@ -493,3 +493,10 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 - **Control exclusivo:** con un CD-R en blanco el Explorador retiene el volumen; se intenta primero sin forzar y, si nadie lo posee, se fuerza.
 - **Prueba en reproductor de auto** (radio de fábrica básico, Renault Sandero 2018): suena bien y muestra al instante el intérprete y los títulos de pista del CD-Text. El álbum aparece como "Sin nombre" y otro campo como "Root". El título del álbum sí está grabado (pack 0x80, pista 0, verificado por relectura). La radio usa la misma interfaz que para CDs MP3: "Root" es el nombre de la carpeta raíz, y el álbum parece venir solo de tags ID3. Se trata como limitación del reproductor, sin cambios en el codificador. Pendiente: confirmarlo con un CD comercial con CD-Text en esa radio.
 - **Lentitud de READ TOC formato 5 en la GU90N** (~8 s): en el auto el CD-Text aparece sin demora, lo que apunta al firmware de la unidad y no al disco.
+
+## 15. Futuro (fuera de v1)
+
+- **MusicBrainz (petición del usuario, 2026-12-05):** recuperar una integración opcional con MusicBrainz, solo para álbumes de un mismo artista. Quedan fuera las recopilaciones y los CDs de música variada. Hacerlo responsable del envío es decisión del usuario: la app avisa, pero no impide subir un CD que no corresponda. Por definir antes de diseñarlo:
+  - Qué incluye: buscar metadatos por Disc ID, enviar Disc IDs o ambos.
+  - Cómo autenticarse.
+  - Cómo afecta la TOC de un CD quemado (ver §2).
