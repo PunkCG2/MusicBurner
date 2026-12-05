@@ -133,6 +133,7 @@ public sealed partial class ProjectSession : ObservableObject
         var sb = new StringBuilder();
         sb.Append(p.DitherSeed).Append('|').Append(p.InitialSilenceSectors).Append('|');
         Append(sb, p.Disc.Values);
+        sb.Append(p.Disc.Cover is null ? "-" : "=" + p.Disc.Cover).Append('|');
         foreach (var t in p.Tracks)
         {
             sb.Append("\u001e").Append(t.SourcePath).Append('|').Append(t.PauseBeforeSectors).Append('|');

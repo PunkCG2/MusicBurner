@@ -235,17 +235,23 @@
           </DataGridTemplateColumn.CellEditingTemplate>
         </DataGridTemplateColumn>
 
-        <DataGridTemplateColumn Header="{loc:Loc ColCover}" Tag="x:Cover" Width="1.2*" MinWidth="110" IsVisible="False">
+        <!-- Cover: the track's own image, else the album art (grey italic). Chosen with "…", cleared with "×";
+             not edited as text. -->
+        <DataGridTemplateColumn Header="{loc:Loc ColCover}" Tag="x:Cover" Width="1.2*" MinWidth="110" IsVisible="False"
+                                IsReadOnly="True">
           <DataGridTemplateColumn.CellTemplate>
             <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <TextBlock Classes="cell" Text="{Binding Cover.Value}" ToolTip.Tip="{Binding Cover.Value}" />
+              <Grid ColumnDefinitions="*,Auto,Auto" ToolTip.Tip="{Binding CoverTip}">
+                <TextBlock Grid.Column="0" Classes="cell" Classes.inh="{Binding CoverIsInherited}" Text="{Binding CoverName}" />
+                <Button Grid.Column="1" Classes="flat" Padding="4,0" Content="…" Click="OnPickCover"
+                        ToolTip.Tip="{loc:Loc CoverPickButtonTip}"
+                        IsEnabled="{Binding !$parent[DataGrid].IsReadOnly}" />
+                <Button Grid.Column="2" Classes="flat" Padding="4,0" Margin="0,0,4,0" Content="×" Click="OnClearCover"
+                        ToolTip.Tip="{loc:Loc CoverClearTip}" IsVisible="{Binding HasOwnCover}"
+                        IsEnabled="{Binding !$parent[DataGrid].IsReadOnly}" />
+              </Grid>
             </DataTemplate>
           </DataGridTemplateColumn.CellTemplate>
-          <DataGridTemplateColumn.CellEditingTemplate>
-            <DataTemplate x:DataType="vm:TrackRowViewModel">
-              <TextBox Classes="cell" Text="{Binding Cover.Value, Mode=OneWay}" />
-            </DataTemplate>
-          </DataGridTemplateColumn.CellEditingTemplate>
         </DataGridTemplateColumn>
 
       </DataGrid.Columns>

@@ -290,6 +290,33 @@ public partial class TrackTable : UserControl
     }
     private void OnRemove(object? sender, RoutedEventArgs e) => _vm?.Remove(Selection);
 
+    // ---- Cover cell ---------------------------------------------------------------------------------------
+
+    private async void OnPickCover(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is null || _prompting || (sender as Control)?.DataContext is not TrackRowViewModel row
+            || TopLevel.GetTopLevel(this) is not Window owner) return;
+        _prompting = true;
+        try
+        {
+            var result = await _vm.PickTrackCoverAsync(row, Dialogs.ImagePicker(owner));
+            await Dialogs.ShowCoverResultAsync(owner, result);
+        }
+        catch (Exception ex)
+        {
+            await ShowFailureAsync("ProjectActionFailed", ex);
+        }
+        finally
+        {
+            _prompting = false;
+        }
+    }
+
+    private void OnClearCover(object? sender, RoutedEventArgs e)
+    {
+        if (_vm is not null && (sender as Control)?.DataContext is TrackRowViewModel row) _vm.ClearTrackCover(row);
+    }
+
     // ---- Row drag (reorder) -------------------------------------------------------------------------------
 
     private void OnGripPressed(object? sender, PointerPressedEventArgs e)

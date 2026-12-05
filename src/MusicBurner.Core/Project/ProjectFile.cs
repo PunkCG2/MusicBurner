@@ -27,7 +27,8 @@ public sealed class ProjectFileException : Exception
 /// Track <see cref="TrackItem.Own"/> entries that are null are not written (they inherit); "" is kept as an
 /// explicit empty value. <see cref="TrackItem.SourceFrames"/> is not stored: it is recomputed on decode.
 /// <see cref="BurnProject.InitialSilenceSectors"/> is authoritative: the snapshot's copy is overwritten with it
-/// on save and on load.
+/// on save and on load. The album cover (<see cref="DiscMetadata.Cover"/>, optional <c>"discCover"</c>) is stored like
+/// the source paths.
 /// </remarks>
 public static class ProjectFile
 {
@@ -60,6 +61,7 @@ public static class ProjectFile
             InitialSilenceSectors = p.InitialSilenceSectors,
             DitherSeed = p.DitherSeed,
             Disc = NonNull(p.Disc.Values),
+            DiscCover = string.IsNullOrEmpty(p.Disc.Cover) ? p.Disc.Cover : ToStoredPath(baseDir, p.Disc.Cover),
             Tracks = p.Tracks.Select(t => (TrackDto?)new TrackDto
             {
                 Path = ToStoredPath(baseDir, t.SourcePath),
@@ -134,6 +136,7 @@ public static class ProjectFile
         // The project value is authoritative over the snapshot copy.
         var settings = stored with { InitialSilenceSectors = project.InitialSilenceSectors };
         CopyFields(dto.Disc, project.Disc.Values, path);
+        project.Disc.Cover = string.IsNullOrEmpty(dto.DiscCover) ? dto.DiscCover : FromStoredPath(baseDir, dto.DiscCover);
 
         foreach (var t in dto.Tracks ?? [])
         {

@@ -96,6 +96,42 @@ internal static class Dialogs
         return files.Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault();
     }
 
+    /// <summary>Picks one cover image (JPEG/PNG); null when cancelled.</summary>
+    public static async Task<string?> PickImageFileAsync(TopLevel owner, string title)
+    {
+        var files = await owner.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = title,
+            AllowMultiple = false,
+            FileTypeFilter =
+            [
+                new FilePickerFileType(Localizer.Instance["CoverFilter"])
+                {
+                    Patterns = CoverImage.Extensions.Select(e => "*" + e).ToArray(),
+                    MimeTypes = ["image/jpeg", "image/png"],
+                },
+            ],
+        });
+        return files.Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault();
+    }
+
+    /// <summary><see cref="IImagePicker"/> over the platform file picker of <paramref name="owner"/>.</summary>
+    public static IImagePicker ImagePicker(TopLevel owner) => new TopLevelImagePicker(owner);
+
+    /// <summary>
+    /// Tells the user about a chosen cover image: why it was not set, or a warning (large, not JPEG/PNG). Nothing when
+    /// cancelled or fine.
+    /// </summary>
+    public static Task ShowCoverResultAsync(Window owner, CoverPickResult r) =>
+        (r.Error ?? r.Warning) is { } text
+            ? ShowMessageAsync(owner, Localizer.Instance["CoverWarningTitle"], text, critical: r.Error is not null)
+            : Task.CompletedTask;
+
+    private sealed class TopLevelImagePicker(TopLevel owner) : IImagePicker
+    {
+        public Task<string?> PickImageAsync(string title) => PickImageFileAsync(owner, title);
+    }
+
     private static FilePickerFileType ProjectType => new(Localizer.Instance["ProjectFilter"]) { Patterns = ["*" + ProjectSession.Extension] };
 
     /// <summary>Picks a project file to open; null when cancelled.</summary>

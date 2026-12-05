@@ -6,6 +6,7 @@ using MusicBurner.App.Settings;
 using MusicBurner.Core.CdText;
 using MusicBurner.Core.Layout;
 using MusicBurner.Core.Model;
+using MusicBurner.Tags;
 
 namespace MusicBurner.App.ViewModels;
 
@@ -22,17 +23,26 @@ public sealed partial class TrackListViewModel : ObservableObject
     /// <param name="project">Project edited in place.</param>
     /// <param name="settings">Shared settings (CD-Text charset and language, initial silence, default pause).</param>
     /// <param name="importer">File import; null disables <see cref="Import"/>.</param>
-    public TrackListViewModel(BurnProject project, AppSettings settings, ImportService? importer = null)
+    /// <param name="readEmbeddedCover">Reads a file's embedded front cover (album thumbnail); defaults to
+    /// <see cref="CoverImage.ReadEmbedded"/>.</param>
+    public TrackListViewModel(BurnProject project, AppSettings settings, ImportService? importer = null,
+                              Func<string, byte[]?>? readEmbeddedCover = null)
     {
         Project = project;
         _settings = settings;
         _importer = importer;
         ExtraVisible = settings.ExtraDefault;
         Project.InitialSilenceSectors = settings.InitialSilenceSectors;
-        Header = new AlbumHeaderViewModel(project.Disc, () => _settings.AsciiOnly);
+        Header = new AlbumHeaderViewModel(project.Disc, () => _settings.AsciiOnly,
+                                          () => Project.Tracks.FirstOrDefault(t => !t.IsMissing)?.SourcePath, readEmbeddedCover);
         Header.FieldChanged += (_, f) =>
         {
             foreach (var r in Rows) r.Refresh(f);
+            RaiseChanged();
+        };
+        Header.CoverChanged += (_, _) =>
+        {
+            foreach (var r in Rows) r.RefreshCover();
             RaiseChanged();
         };
         foreach (var t in project.Tracks) Rows.Add(CreateRow(t));
@@ -254,6 +264,7 @@ public sealed partial class TrackListViewModel : ObservableObject
         if (ReferenceEquals(source, Project)) return;
         Project.Disc.Values.Clear();
         foreach (var (k, v) in source.Disc.Values) Project.Disc.Values[k] = v;
+        Project.Disc.Cover = source.Disc.Cover;
         Project.Tracks.Clear();
         Rows.Clear();
         foreach (var t in source.Tracks)
@@ -294,6 +305,54 @@ public sealed partial class TrackListViewModel : ObservableObject
         row.Item.IsMissing = false;
         row.NotifySourceChanged();
         RaiseChanged();
+    }
+
+    /// <summary>
+    /// "Add art…" in the album header: asks <paramref name="picker"/> for an image and sets it as the album cover (the
+    /// tracks without their own cover inherit it). An unreadable file is not set (<see cref="CoverPickResult.Error"/>);
+    /// a large or non-JPEG/PNG file is set with a <see cref="CoverPickResult.Warning"/>.
+    /// </summary>
+    public Task<CoverPickResult> PickAlbumCoverAsync(IImagePicker picker) =>
+        PickCoverAsync(picker, Localizer.Instance["CoverPickAlbumTitle"], path => Header.SetCover(path));
+
+    /// <summary>"…" in a track's cover cell: like <see cref="PickAlbumCoverAsync"/>, for the track's own cover.</summary>
+    public Task<CoverPickResult> PickTrackCoverAsync(TrackRowViewModel row, IImagePicker picker)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        return PickCoverAsync(picker, Localizer.Instance.Format("CoverPickTrackTitle", row.Number),
+                              path => row.SetExtra(ExtraKeys.Cover, path));
+    }
+
+    /// <summary>Clears a track's own cover: it inherits the album cover again.</summary>
+    public void ClearTrackCover(TrackRowViewModel row)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!IsLocked) row.SetExtra(ExtraKeys.Cover, null);
+    }
+
+    /// <summary>"Remove" in the album header (see <see cref="AlbumHeaderViewModel.RemoveCover"/>).</summary>
+    public void RemoveAlbumCover()
+    {
+        if (!IsLocked) Header.RemoveCover();
+    }
+
+    /// <summary>"Restore" in the album header: undoes "Remove".</summary>
+    public void RestoreAlbumCover()
+    {
+        if (!IsLocked) Header.RestoreCover();
+    }
+
+    private async Task<CoverPickResult> PickCoverAsync(IImagePicker picker, string title, Action<string> apply)
+    {
+        ArgumentNullException.ThrowIfNull(picker);
+        if (IsLocked) return CoverPickResult.Cancelled;
+        var path = await picker.PickImageAsync(title).ConfigureAwait(true);
+        if (string.IsNullOrEmpty(path) || IsLocked) return CoverPickResult.Cancelled;
+        path = Path.GetFullPath(path);
+        var (error, warning) = CoverImage.Check(path);
+        if (error is not null) return new CoverPickResult(false, path, error, null);
+        apply(path);
+        return new CoverPickResult(true, path, null, warning);
     }
 
     /// <summary>A "Locate…" probe runs (REC and eject wait for it).</summary>
@@ -339,6 +398,8 @@ public sealed partial class TrackListViewModel : ObservableObject
         }
 
         _pendingChange = false;
+        // The first track may have changed (its embedded cover is the thumbnail when no album cover is set).
+        Header.RefreshCover();
         OnPropertyChanged(nameof(HasInvalidCodes));
         OnPropertyChanged(nameof(HasMissing));
         Changed?.Invoke(this, EventArgs.Empty);
