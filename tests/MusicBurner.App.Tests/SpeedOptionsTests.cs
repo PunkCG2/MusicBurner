@@ -77,6 +77,37 @@ public sealed class SpeedOptionsTests
     }
 
     [Fact]
+    public async Task Eject_Failure_RaisesActionFailedForTheUser()
+    {
+        var drive = new FakeDriveCommands { Failure = new MusicBurner.Optical.OpticalException("tray jammed") };
+        var bar = new ActionBarViewModel(new AppSettings(CultureInfo.InvariantCulture), drive) { HasDrive = true };
+        ActionFailedEventArgs? failed = null;
+        bar.ActionFailed += (_, e) => failed = e;
+
+        await bar.EjectCommand.ExecuteAsync(null);
+
+        failed.Should().NotBeNull();
+        failed!.MessageKey.Should().Be("EjectFailed");
+        failed.Detail.Should().Contain("tray jammed");
+        var loc = MusicBurner.App.Localization.Localizer.Instance;
+        var previous = loc.Language;
+        try
+        {
+            loc.Language = "es";
+            loc["EjectFailed"].Should().Contain("bandeja");
+            loc.Language = "en";
+            loc["EjectFailed"].Should().Contain("tray");
+            loc["ImportFailed"].Should().NotBe("ImportFailed");
+            loc["ProjectActionFailed"].Should().NotBe("ProjectActionFailed");
+            loc["RecFailed"].Should().NotBe("RecFailed");
+        }
+        finally
+        {
+            loc.Language = previous;
+        }
+    }
+
+    [Fact]
     public void Eject_NoDriveOrNoCommands_Disabled()
     {
         var settings = new AppSettings(CultureInfo.InvariantCulture);

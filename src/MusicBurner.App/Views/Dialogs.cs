@@ -206,15 +206,12 @@ internal static class Dialogs
         var loc = Localizer.Instance;
         // A user cancel without any copy done needs no dialog: the LCD already went back.
         if (o.Result == BurnResult.Cancelled && o.Code is null && o.CopiesDone == 0) return Task.CompletedTask;
-        var text = o.Result == BurnResult.Success
-            ? o.Simulated ? loc["BurnDoneSimulated"] : loc.Format("BurnDone", o.CopiesDone, Math.Max(1, copiesRequested))
-            : BurnMessages.Describe(o) ?? loc["Burn_Cancelled"];
-        var notes = BurnMessages.Warnings(o);
-        if (notes.Count > 0) text += Environment.NewLine + Environment.NewLine + loc["BurnNotes"] + Environment.NewLine + string.Join(Environment.NewLine, notes);
-        if (!o.VerifyOk) text += Environment.NewLine + Environment.NewLine + loc["VerifySuggest"];
+        var text = BurnMessages.OutcomeText(o, copiesRequested, loc);
         // The drive burned for real during a simulation: its own title, so it cannot be mistaken for a routine error.
         var title = o.BurnedDespiteSimulation ? loc["BurnRealDespiteSimulationTitle"] : loc["BurnResultTitle"];
-        return ShowMessageAsync(owner, title, text, o.Reports.Count == 0 ? null : VerifyReportText(o), o.BurnedDespiteSimulation);
+        // A failed verification is as important as a failed burn: shown in the warning style too.
+        var critical = o.BurnedDespiteSimulation || (o.Result == BurnResult.Success && !o.VerifyOk);
+        return ShowMessageAsync(owner, title, text, o.Reports.Count == 0 ? null : VerifyReportText(o), critical);
     }
 
     /// <summary>Per-track report: OK, differing sectors, C2 errors, CRC32, plus TOC, CD-Text and read offset.</summary>

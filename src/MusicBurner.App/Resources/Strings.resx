@@ -191,6 +191,11 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="TagsFieldDiscNumber" xml:space="preserve"><value>Disc number</value></data>
   <data name="TagsDone" xml:space="preserve"><value>Tags saved in {0} files.</value></data>
   <data name="TagsFailed" xml:space="preserve"><value>These files could not be written:</value></data>
+  <data name="ErrorTitle" xml:space="preserve"><value>Error</value></data>
+  <data name="EjectFailed" xml:space="preserve"><value>The tray could not be opened. Use the drive&apos;s button, or check that the recorder is still connected.</value></data>
+  <data name="ImportFailed" xml:space="preserve"><value>The files could not be added.</value></data>
+  <data name="RecFailed" xml:space="preserve"><value>The burn could not be started.</value></data>
+  <data name="ProjectActionFailed" xml:space="preserve"><value>The action could not be completed.</value></data>
   <data name="EraseConfirmTitle" xml:space="preserve"><value>Erase CD-RW</value></data>
   <data name="EraseConfirmText" xml:space="preserve"><value>The CD-RW contains data. Erase it (quick erase) and burn? Its current content is lost.</value></data>
   <data name="NoCdTextTitle" xml:space="preserve"><value>CD-Text not available</value></data>
@@ -215,6 +220,9 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="VerifyCdText_NotVerifiable" xml:space="preserve"><value>not verifiable (the drive cannot read it back)</value></data>
   <data name="VerifyCdText_Absent" xml:space="preserve"><value>none</value></data>
   <data name="VerifySuggest" xml:space="preserve"><value>Errors found: try a lower speed or another disc.</value></data>
+  <data name="VerifyFailedLead" xml:space="preserve"><value>Verification failed: {0} tracks with errors.</value></data>
+  <data name="VerifyFailedLeadOne" xml:space="preserve"><value>Verification failed: 1 track with errors.</value></data>
+  <data name="VerifyFailedLeadOther" xml:space="preserve"><value>Verification failed: the TOC or the CD-Text does not match.</value></data>
   <data name="Burn_Cancelled" xml:space="preserve"><value>Burn cancelled.</value></data>
   <data name="Burn_NoDrive" xml:space="preserve"><value>No recorder found.</value></data>
   <data name="Burn_NoDisc" xml:space="preserve"><value>There is no disc in the drive.</value></data>

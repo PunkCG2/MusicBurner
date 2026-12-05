@@ -32,6 +32,42 @@ public static class BurnMessages
         return text.Contains("{0}", StringComparison.Ordinal) ? loc.Format(key, detail ?? "") : text;
     }
 
+    /// <summary>
+    /// Text of the REC result dialog. A burn whose verification found errors leads with that failure
+    /// (<c>Verification failed: 2 tracks with errors</c>) before the burn summary; then warnings and the advice.
+    /// </summary>
+    public static string OutcomeText(BurnOutcome o, int copiesRequested, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        loc ??= Localizer.Instance;
+        var nl = Environment.NewLine;
+        string text;
+        if (o.Result == BurnResult.Success)
+        {
+            text = o.Simulated ? loc["BurnDoneSimulated"] : loc.Format("BurnDone", o.CopiesDone, Math.Max(1, copiesRequested));
+            if (!o.VerifyOk)
+            {
+                var tracks = o.Reports.Sum(r => r.Tracks.Count(t => !t.Ok));
+                var lead = tracks switch
+                {
+                    0 => loc["VerifyFailedLeadOther"],
+                    1 => loc["VerifyFailedLeadOne"],
+                    _ => loc.Format("VerifyFailedLead", tracks),
+                };
+                text = lead + nl + nl + text;
+            }
+        }
+        else
+        {
+            text = Describe(o, loc) ?? loc["Burn_Cancelled"];
+        }
+
+        var notes = Warnings(o, loc);
+        if (notes.Count > 0) text += nl + nl + loc["BurnNotes"] + nl + string.Join(nl, notes);
+        if (!o.VerifyOk) text += nl + nl + loc["VerifySuggest"];
+        return text;
+    }
+
     /// <summary>Texts of the warnings of <paramref name="o"/> (codes may carry a detail after ':').</summary>
     public static IReadOnlyList<string> Warnings(BurnOutcome o, Localizer? loc = null)
     {

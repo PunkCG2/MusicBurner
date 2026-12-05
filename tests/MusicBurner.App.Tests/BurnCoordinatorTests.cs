@@ -480,6 +480,37 @@ public sealed class BurnCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task OutcomeText_VerifyErrors_LeadsWithTheFailure()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 2;
+        _verifier.FailingSectors = 5;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.VerifyOk.Should().BeFalse();
+        var text = BurnMessages.OutcomeText(outcome, 2);
+        text.Should().StartWith("Verification failed: 2 tracks with errors.");
+        text.Should().Contain("Burn completed: 2 of 2 copies.").And.EndWith("Errors found: try a lower speed or another disc.");
+        Localizer.Instance.Language = "es";
+        BurnMessages.OutcomeText(outcome, 2).Should().StartWith("Verificación con errores: 2 pistas.");
+        BurnMessages.OutcomeText(outcome with { Reports = [outcome.Reports[0]] }, 2)
+                    .Should().StartWith("Verificación con errores: 1 pista.");
+    }
+
+    [Fact]
+    public async Task OutcomeText_CleanBurn_StartsWithSummary()
+    {
+        _settings.Verify = true;
+
+        var outcome = await RunAsync(Project());
+
+        BurnMessages.OutcomeText(outcome, 1).Should().Be("Burn completed: 1 of 1 copies.");
+    }
+
+    [Fact]
     public async Task Burn_TestWriteNotHonored_ShowsMessageAndHidesOptionForDrive()
     {
         _watcher.Transport = () => new InquiryTransport("HL-DT-ST", "DVD+-RW GU90N", "A1C2");
@@ -1016,6 +1047,93 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         await monitor.QueryAsync();
         _media.Queries.Should().Be(before + 1);
+    }
+
+    [Fact]
+    public async Task DriveMonitor_Poll_FullQueryOnlyOnFirstPollOrMediaChange()
+    {
+        var drive = new GesnTransport();
+        _watcher.Transport = () => drive;
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        var events = new List<MediaSnapshot>();
+        monitor.MediaChanged += (_, s) => events.Add(s);
+
+        var first = await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(1, "the first poll reads the medium in full");
+
+        (await monitor.PollOnceAsync()).Should().BeSameAs(first);
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(1, "no media event: TEST UNIT READY + GET EVENT STATUS only");
+        drive.Commands.Should().Contain(new byte[] { 0x00, 0x4A }).And.NotContain((byte)0x46);
+
+        // New media event: read in full, and announce the new disc.
+        drive.EventCode = 2;
+        _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(2);
+        monitor.Last!.Media!.Kind.Should().Be(MediaKind.CdRw);
+
+        // Tray emptied without an event (TEST UNIT READY says no medium): read again.
+        drive.EventCode = 0;
+        drive.NoMedium = true;
+        _media.Current = null;
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(3);
+        monitor.Last!.Media!.Kind.Should().Be(MediaKind.None);
+        events.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task DriveMonitor_Poll_UnitAttention_ReadsAgain()
+    {
+        var drive = new GesnTransport();
+        _watcher.Transport = () => drive;
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        await monitor.PollOnceAsync();
+
+        drive.UnitAttention = true;
+        await monitor.PollOnceAsync();
+
+        _media.Queries.Should().Be(2);
+    }
+
+    /// <summary>Answers TEST UNIT READY and GET EVENT STATUS NOTIFICATION (media class); records opcodes.</summary>
+    private sealed class GesnTransport : IMmcTransport
+    {
+        public List<byte> Commands { get; } = [];
+
+        public byte EventCode { get; set; }
+
+        public bool NoMedium { get; set; }
+
+        public bool UnitAttention { get; set; }
+
+        public int MaxTransferBytes => 65536;
+
+        public void AcquireExclusive(string appName) { }
+
+        public void ReleaseExclusive() { }
+
+        public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
+        {
+            Commands.Add(cdb[0]);
+            switch (cdb[0])
+            {
+                case 0x00 when UnitAttention:
+                    UnitAttention = false;
+                    return new MmcResult(false, new MmcSense(6, 0x28, 0), 0);
+                case 0x00 when NoMedium:
+                    return new MmcResult(false, new MmcSense(2, 0x3A, 0), 0);
+                case 0x4A:
+                    byte[] e = [0, 6, 0x04, 0x10, EventCode, (byte)(NoMedium ? 0 : 0x02), 0, 0];
+                    e.CopyTo(dataIn);
+                    return new MmcResult(true, default, e.Length);
+                default:
+                    return new MmcResult(true, default, 0);
+            }
+        }
+
+        public void Dispose() { }
     }
 
     [Fact]
