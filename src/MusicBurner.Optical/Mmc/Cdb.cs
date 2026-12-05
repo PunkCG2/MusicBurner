@@ -80,6 +80,31 @@ public static class Cdb
         return c;
     }
 
+    /// <summary>GET PERFORMANCE (ACh, 12 bytes), type 00h (performance data), nominal read performance: byte 1 =
+    /// Data Type (Tolerance 10b = 10 %, Write = 0, Except = 00b), bytes 2–5 = starting LBA, bytes 8–9 = maximum number
+    /// of descriptors, byte 10 = type.</summary>
+    public static byte[] GetPerformanceRead(int startLba, ushort maxDescriptors)
+    {
+        var c = new byte[12];
+        c[0] = 0xAC;
+        c[1] = 0x10;
+        BinaryPrimitives.WriteInt32BigEndian(c.AsSpan(2), startLba);
+        BinaryPrimitives.WriteUInt16BigEndian(c.AsSpan(8), maxDescriptors);
+        c[10] = 0x00;
+        return c;
+    }
+
+    /// <summary>SET STREAMING (B6h, 12 bytes): byte 8 = type (00h = performance descriptor), bytes 9–10 = parameter
+    /// list length.</summary>
+    public static byte[] SetStreaming(ushort parameterListLength)
+    {
+        var c = new byte[12];
+        c[0] = 0xB6;
+        c[8] = 0x00;
+        BinaryPrimitives.WriteUInt16BigEndian(c.AsSpan(9), parameterListLength);
+        return c;
+    }
+
     /// <summary>MODE SENSE(10) (5Ah, 10 bytes), current values, DBD=1: byte 2 = PC|page code,
     /// bytes 7–8 = allocation length.</summary>
     public static byte[] ModeSense10(byte page, ushort allocation)
@@ -159,6 +184,26 @@ public static class Cdb
         c[6] = (byte)(sectors >> 16);
         c[7] = (byte)(sectors >> 8);
         c[8] = (byte)sectors;
+        c[9] = (byte)(0x10 | (c2 ? 0x02 : 0x00));
+        return c;
+    }
+
+    /// <summary>READ CD MSF (B9h, 12 bytes): bytes 3–5 = starting MSF, 6–8 = ending MSF (exclusive), byte 9 as in
+    /// <see cref="ReadCd"/>. Reads <paramref name="sectors"/> sectors from program-area <paramref name="lba"/>.</summary>
+    public static byte[] ReadCdMsf(int lba, int sectors, bool c2)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(lba, -150);
+        ArgumentOutOfRangeException.ThrowIfNegative(sectors);
+        var c = new byte[12];
+        c[0] = 0xB9;
+        var (m0, s0, f0) = Msf.FromLba(lba);
+        var (m1, s1, f1) = Msf.FromLba((long)lba + sectors);
+        c[3] = m0;
+        c[4] = s0;
+        c[5] = f0;
+        c[6] = m1;
+        c[7] = s1;
+        c[8] = f1;
         c[9] = (byte)(0x10 | (c2 ? 0x02 : 0x00));
         return c;
     }

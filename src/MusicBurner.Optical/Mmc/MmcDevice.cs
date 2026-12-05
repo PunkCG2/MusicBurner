@@ -151,6 +151,41 @@ public sealed class MmcDevice(IMmcTransport t)
     /// <summary>SET CD SPEED in kB/s (0xFFFF or more = maximum).</summary>
     public void SetCdSpeed(int readKBs, int writeKBs) => NoData(Cdb.SetCdSpeed(readKBs, writeKBs), LongTimeout);
 
+    /// <summary>CD capabilities page 2Ah, parsed (<see cref="CdCapabilities.Parse"/>).</summary>
+    public CdCapabilities ReadCdCapabilities() => CdCapabilities.Parse(ModeSense(0x2A));
+
+    /// <summary>GET PERFORMANCE type 00h, nominal read performance from <paramref name="startLba"/>.</summary>
+    public IReadOnlyList<PerformanceExtent> GetReadPerformance(int startLba = 0)
+    {
+        const int max = 16;
+        var alloc = Cap(8 + 16 * max);
+        var r = In(Cdb.GetPerformanceRead(startLba, (ushort)((alloc - 8) / 16)), alloc, QueryTimeout);
+        return StreamingPerformance.ParsePerformance(r);
+    }
+
+    /// <summary>SET STREAMING with one performance descriptor (<see cref="StreamingPerformance.Descriptor"/>).</summary>
+    public void SetStreaming(ReadOnlySpan<byte> performanceDescriptor)
+    {
+        if (performanceDescriptor.Length != StreamingPerformance.DescriptorLength)
+        {
+            throw new ArgumentException("A performance descriptor is 28 bytes.", nameof(performanceDescriptor));
+        }
+
+        Out(Cdb.SetStreaming((ushort)performanceDescriptor.Length), performanceDescriptor, LongTimeout);
+    }
+
+    /// <summary>READ CD MSF of user data (as <see cref="ReadCd"/>, addressed by MSF).</summary>
+    public int ReadCdMsf(int lba, int sectors, bool c2, Span<byte> dest)
+    {
+        var size = sectors * (2352 + (c2 ? 294 : 0));
+        if (dest.Length < size)
+        {
+            throw new ArgumentException("Destination too small", nameof(dest));
+        }
+
+        return Run(Cdb.ReadCdMsf(lba, sectors, c2), dest[..size], default, LongTimeout);
+    }
+
     /// <summary>SEND OPC INFORMATION with DoOpc=1 (the drive calibrates laser power now).</summary>
     public void SendOpc() => NoData(Cdb.SendOpcInformation(), LongTimeout);
 

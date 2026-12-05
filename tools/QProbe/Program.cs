@@ -4,6 +4,11 @@
 // Any other opcode is refused by Run() before it reaches the transport.
 //
 // Usage: QProbe --drive F:
+//        QProbe --read-bench [--drive F:] [--span 2000] [--budget 300]
+//
+// --read-bench measures READ CD throughput (speed command x C2 x zone, verifier pattern, transfer size); see ReadBench.
+// It goes through ReadOnlyGuard, which additionally allows INQUIRY, GET CONFIGURATION, MODE SENSE, GET PERFORMANCE,
+// SET CD SPEED, SET STREAMING (performance descriptor) and READ CD/READ CD MSF with user data, and nothing that writes.
 //
 // Idea: written CD-R program area carries Q sub-channel with ADR 1 and absolute MSF = LBA + 150. Unwritten groove
 // has only ATIP wobble, so Q reads fail or return garbage.
@@ -19,7 +24,11 @@ using QProbe;
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
+const string usage = "Usage: QProbe --drive <letter>:\n       QProbe --read-bench [--drive <letter>:] [--span <sectors>] [--budget <seconds>]";
 string? driveLetter = null;
+var readBench = false;
+var span = 2000;
+var budgetSeconds = 300;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -27,22 +36,49 @@ for (var i = 0; i < args.Length; i++)
         case "--drive" when i + 1 < args.Length:
             driveLetter = args[++i];
             break;
+        case "--read-bench":
+            readBench = true;
+            break;
+        case "--span" when i + 1 < args.Length && int.TryParse(args[i + 1], out var s) && s > 0:
+            span = s;
+            i++;
+            break;
+        case "--budget" when i + 1 < args.Length && int.TryParse(args[i + 1], out var b) && b > 0:
+            budgetSeconds = b;
+            i++;
+            break;
         default:
             Console.Error.WriteLine($"Unknown argument: {args[i]}");
-            Console.Error.WriteLine("Usage: QProbe --drive <letter>:");
+            Console.Error.WriteLine(usage);
             return 2;
     }
 }
 
-if (driveLetter is null)
+if (driveLetter is null && !readBench)
 {
-    Console.Error.WriteLine("Usage: QProbe --drive <letter>:");
+    Console.Error.WriteLine(usage);
     return 2;
 }
 
 using var watcher = new ImapiDriveWatcher();
-var tag = "(" + driveLetter.TrimEnd('\\', ':').ToUpperInvariant() + ":\\)";
-var drive = watcher.Drives.FirstOrDefault(d => d.DisplayName.EndsWith(tag, StringComparison.Ordinal));
+DriveId? drive;
+if (driveLetter is null)
+{
+    // --read-bench without --drive: only unambiguous with a single drive.
+    if (watcher.Drives.Count != 1)
+    {
+        Console.Error.WriteLine($"{watcher.Drives.Count} drives present; pass --drive. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
+        return 1;
+    }
+
+    drive = watcher.Drives[0];
+}
+else
+{
+    var tag = "(" + driveLetter.TrimEnd('\\', ':').ToUpperInvariant() + ":\\)";
+    drive = watcher.Drives.FirstOrDefault(d => d.DisplayName.EndsWith(tag, StringComparison.Ordinal));
+}
+
 if (drive is null)
 {
     Console.Error.WriteLine($"Drive {driveLetter} not found. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
@@ -50,6 +86,11 @@ if (drive is null)
 }
 
 using var transport = watcher.Open(drive);
+
+if (readBench)
+{
+    return RunReadBench(transport, drive.DisplayName, span, TimeSpan.FromSeconds(budgetSeconds));
+}
 Console.WriteLine($"Drive: {drive.DisplayName}");
 Console.WriteLine("Mode: read-only, no exclusive access.");
 Console.WriteLine();
@@ -232,6 +273,52 @@ static byte[] ReadCdSub(int lba, byte subChannel)
     c[9] = 0x00;
     c[10] = (byte)(subChannel & 0x07);
     return c;
+}
+
+// READ-ONLY read-speed benchmark; console + %TEMP%\QProbe\readbench-<timestamp>.log.
+static int RunReadBench(IMmcTransport transport, string driveName, int span, TimeSpan budget)
+{
+    var dir = Path.Combine(Path.GetTempPath(), "QProbe");
+    Directory.CreateDirectory(dir);
+    var path = Path.Combine(dir, $"readbench-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+    using var file = new StreamWriter(path) { AutoFlush = true };
+    void Log(string s)
+    {
+        Console.WriteLine(s);
+        file.WriteLine(s);
+    }
+
+    using var cts = new CancellationTokenSource();
+    ConsoleCancelEventHandler onCancel = (_, e) =>
+    {
+        e.Cancel = true;
+        cts.Cancel();
+    };
+    Console.CancelKeyPress += onCancel;
+    try
+    {
+        Log($"QProbe read benchmark  {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+        Log($"Drive: {driveName}");
+        Log("Mode: READ-ONLY (no exclusive access; no write, blank, eject or MODE SELECT; only SET CD SPEED / SET STREAMING change the read speed).");
+        int rc;
+        try
+        {
+            rc = new ReadBench(transport, Log, span, budget, cts.Token).Run();
+        }
+        catch (OperationCanceledException)
+        {
+            Log("*** Cancelled (Ctrl+C). ***");
+            rc = 130;
+        }
+
+        Log("");
+        Log($"Log written to: {path}");
+        return rc;
+    }
+    finally
+    {
+        Console.CancelKeyPress -= onCancel;
+    }
 }
 
 static string Msf3(long frames) => $"{frames / 4500:D2}:{frames / 75 % 60:D2}:{frames % 75:D2}";
