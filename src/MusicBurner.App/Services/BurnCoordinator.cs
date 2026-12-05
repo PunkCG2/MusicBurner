@@ -43,7 +43,7 @@ public enum LcdUpdateKind
 
 /// <summary>LCD state pushed by <see cref="BurnCoordinator"/> while it runs (spec §6.2).</summary>
 public sealed record LcdUpdate(LcdUpdateKind Kind, double Fraction = 0, int SpeedX = 0, int N = 0, int Total = 0,
-                               int Errors = 0, bool CdTextNotVerifiable = false)
+                               int Errors = 0, bool CdTextNotVerifiable = false, bool Sampled = false)
 {
     /// <summary>Shows this update on <paramref name="lcd"/>.</summary>
     public void ApplyTo(LcdViewModel lcd)
@@ -55,7 +55,7 @@ public sealed record LcdUpdate(LcdUpdateKind Kind, double Fraction = 0, int Spee
             case LcdUpdateKind.Erasing: lcd.ShowErasing(); break;
             case LcdUpdateKind.Rec: lcd.ShowRec(Fraction, SpeedX); break;
             case LcdUpdateKind.Verify: lcd.ShowVerify(Fraction); break;
-            case LcdUpdateKind.VerifyResult: lcd.ShowVerifyResult(Errors, CdTextNotVerifiable); break;
+            case LcdUpdateKind.VerifyResult: lcd.ShowVerifyResult(Errors, CdTextNotVerifiable, Sampled); break;
             case LcdUpdateKind.InsertDisc: lcd.ShowInsertDisc(N, Total); break;
             case LcdUpdateKind.CloseTray: lcd.ShowCloseTray(); break;
             case LcdUpdateKind.ReloadForSimulationCheck: lcd.ShowReloadForSimulationCheck(); break;
@@ -282,6 +282,7 @@ public sealed class BurnCoordinator
         private bool _cdTextResolved;
         private BurnOutcome? _failure;
         private readonly bool _testWrite = s.TestWrite;
+        private readonly VerifyMode _verifyMode = s.VerifyMode;
 
         public int CopiesDone { get; private set; }
 
@@ -695,7 +696,7 @@ public sealed class BurnCoordinator
                     VerifyReport report;
                     try
                     {
-                        report = await Task.Run(() => c._verifier.Verify(t, layout, image, _cdText, progress, ct), ct)
+                        report = await Task.Run(() => c._verifier.Verify(t, layout, image, _cdText, progress, _verifyMode, ct), ct)
                                            .ConfigureAwait(false);
                     }
                     catch (MediumLostException) when (attempt == 0)
@@ -707,7 +708,8 @@ public sealed class BurnCoordinator
 
                     _reports.Add(report);
                     ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
-                                            CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable));
+                                            CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable,
+                                            Sampled: report.Sampled));
                     return;
                 }
             }

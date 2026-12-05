@@ -233,6 +233,12 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="VerifyFailedLead" xml:space="preserve"><value>Verificación con errores: {0} pistas.</value></data>
   <data name="VerifyFailedLeadOne" xml:space="preserve"><value>Verificación con errores: 1 pista.</value></data>
   <data name="VerifyFailedLeadOther" xml:space="preserve"><value>Verificación con errores: el TOC o el CD-Text no coinciden.</value></data>
+  <data name="OptionsVerifyMode" xml:space="preserve"><value>Verificación</value></data>
+  <data name="VerifyModeFull" xml:space="preserve"><value>Completa</value></data>
+  <data name="VerifyModeQuick" xml:space="preserve"><value>Rápida (muestreo)</value></data>
+  <data name="LcdVerifyOkQuick" xml:space="preserve"><value>VERIFY OK (MUESTREO)</value></data>
+  <data name="LcdVerifyOkQuickCdTextNv" xml:space="preserve"><value>VERIFY OK (MUESTREO) · CD-TEXT N/V</value></data>
+  <data name="VerifyQuickCoverage" xml:space="preserve"><value>Verificación rápida: {0} % del audio comprobado.</value></data>
   <data name="Burn_Cancelled" xml:space="preserve"><value>Quemado cancelado.</value></data>
   <data name="Burn_NoDrive" xml:space="preserve"><value>No se encontró ninguna grabadora.</value></data>
   <data name="Burn_NoDisc" xml:space="preserve"><value>No hay disco en la unidad.</value></data>

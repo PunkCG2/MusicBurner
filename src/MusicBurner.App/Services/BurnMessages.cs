@@ -56,6 +56,8 @@ public static class BurnMessages
                 };
                 text = lead + nl + nl + text;
             }
+
+            if (QuickCoverageText(o, loc) is { } quick) text += nl + quick;
         }
         else
         {
@@ -66,6 +68,27 @@ public static class BurnMessages
         if (notes.Count > 0) text += nl + nl + loc["BurnNotes"] + nl + string.Join(nl, notes);
         if (!o.VerifyOk) text += nl + nl + loc["VerifySuggest"];
         return text;
+    }
+
+    /// <summary>
+    /// <c>Quick verification: 19 % of the audio checked.</c> when a report of <paramref name="o"/> comes from a quick
+    /// (sampling) verification (the lowest coverage of them); null otherwise.
+    /// </summary>
+    public static string? QuickCoverageText(BurnOutcome o, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        loc ??= Localizer.Instance;
+        var sampled = o.Reports.Where(r => r.Sampled).ToList();
+        return sampled.Count == 0 ? null : QuickCoverageText(sampled.Min(r => r.Coverage), loc);
+    }
+
+    /// <summary><c>Quick verification: n % of the audio checked.</c> (whole percent, at least 1 when anything was checked).</summary>
+    public static string QuickCoverageText(double coverage, Localizer? loc = null)
+    {
+        loc ??= Localizer.Instance;
+        var pct = (int)Math.Floor(Math.Clamp(coverage, 0, 1) * 100);
+        if (pct == 0 && coverage > 0) pct = 1;
+        return loc.Format("VerifyQuickCoverage", pct);
     }
 
     /// <summary>Texts of the warnings of <paramref name="o"/> (codes may carry a detail after ':').</summary>

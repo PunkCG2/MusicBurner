@@ -11,6 +11,7 @@ namespace MusicBurner.Core.Project;
 /// <param name="Copies">Number of copies.</param>
 /// <param name="CdTextLanguage">CD-Text block language code (0x0A = Spanish).</param>
 /// <param name="AsciiOnly">Restrict CD-Text to ASCII.</param>
+/// <param name="VerifyMode">Verification mode (absent in older files: <see cref="VerifyMode.Full"/>).</param>
 public sealed record BurnSettingsSnapshot(
     int SpeedX,
     int DefaultPauseSectors,
@@ -19,4 +20,5 @@ public sealed record BurnSettingsSnapshot(
     bool Verify,
     int Copies,
     byte CdTextLanguage,
-    bool AsciiOnly);
+    bool AsciiOnly,
+    VerifyMode VerifyMode = VerifyMode.Full);

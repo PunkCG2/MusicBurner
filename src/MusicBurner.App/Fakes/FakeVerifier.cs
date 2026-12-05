@@ -1,6 +1,7 @@
 using MusicBurner.Core.Audio;
 using MusicBurner.Core.CdText;
 using MusicBurner.Core.Layout;
+using MusicBurner.Core.Model;
 using MusicBurner.Optical;
 
 namespace MusicBurner.App.Fakes;
@@ -16,13 +17,19 @@ public sealed class FakeVerifier : IDiscVerifier
 
     /// <inheritdoc />
     public VerifyReport Verify(IMmcTransport t, DiscLayout layout, IPcmImage image, CdTextBlock? cdText,
-                               IProgress<BurnProgress> p, CancellationToken ct)
+                               IProgress<BurnProgress> p, VerifyMode mode, CancellationToken ct)
     {
         FakeBurner.Simulate(Duration, BurnPhase.Verifying, p, ct);
         var tracks = layout.Tracks
             .Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
                                           tr.Number == 1 ? FailingSectors : 0, 0, 0))
             .ToList();
-        return new VerifyReport(true, cdText is null ? CdTextVerify.Absent : CdTextVerify.Ok, tracks, 0);
+        var total = layout.Tracks.Sum(tr => tr.EndLba - Math.Max(0, tr.Index0Lba));
+        return new VerifyReport(true, cdText is null ? CdTextVerify.Absent : CdTextVerify.Ok, tracks, 0)
+        {
+            Mode = mode,
+            TotalSectors = total,
+            SampledSectors = mode == VerifyMode.Quick ? total / 5 : total,
+        };
     }
 }

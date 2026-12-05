@@ -72,6 +72,9 @@ public sealed class AppSettings
     /// <summary>Verify after burning.</summary>
     public bool Verify { get; set; } = true;
 
+    /// <summary>Verification mode: every sector (default) or a quick sampling of each track.</summary>
+    public VerifyMode VerifyMode { get; set; } = VerifyMode.Full;
+
     /// <summary>
     /// Eject the disc when a run ends successfully (after the verification and the last copy). On by default; a
     /// simulation keeps its own reload flow.
