@@ -80,6 +80,9 @@ public sealed class AppSettings
     /// <summary>Restrict CD-Text to ASCII instead of ISO-8859-1.</summary>
     public bool AsciiOnly { get; set; }
 
+    /// <summary>Experimental CD-Text compatibility mode for car players (see <c>CdTextOptions.CompatMode</c>).</summary>
+    public bool CdTextCompat { get; set; }
+
     // --- Metadata ---
 
     /// <summary>Initial state of the "Extra" columns toggle.</summary>

@@ -224,6 +224,61 @@ public class CdTextEncoderTests
     }
 
     [Fact]
+    public void Encode_CompatMode_WritesRepeatedTextInFull()
+    {
+        var p = new BurnProject();
+        p.Disc.Values[CdTextField.Performer] = "Banda";
+        AddTrack(p, "Uno");
+        AddTrack(p, "Dos");
+
+        var block = CdTextEncoder.Encode(p, new CdTextOptions(CompatMode: true));
+
+        var payload = CdTextTestData.Payload(block.Packs, 0x81);
+        var expected = Latin1.GetBytes("Banda\0Banda\0Banda\0");
+        payload[..expected.Length].Should().Equal(expected);
+        payload.Should().NotContain(0x09);
+    }
+
+    [Fact]
+    public void Encode_CompatMode_AlbumTitleAlsoSentAsDiscMessage()
+    {
+        var p = CdTextTestData.NochesProject();
+
+        var block = CdTextEncoder.Encode(p, new CdTextOptions(CompatMode: true));
+
+        var payload = CdTextTestData.Payload(block.Packs, 0x85);
+        var expected = Latin1.GetBytes("Noches de ruta\0\0\0");
+        payload[..expected.Length].Should().Equal(expected);
+        payload[expected.Length..].Should().OnlyContain(b => b == 0);
+    }
+
+    [Fact]
+    public void Encode_CompatMode_OwnMessageKept()
+    {
+        var p = CdTextTestData.NochesProject();
+        p.Disc.Values[CdTextField.Message] = "Hola";
+
+        var block = CdTextEncoder.Encode(p, new CdTextOptions(CompatMode: true));
+
+        var payload = CdTextTestData.Payload(block.Packs, 0x85);
+        payload[..7].Should().Equal(Latin1.GetBytes("Hola\0\0\0"));
+    }
+
+    [Fact]
+    public void Encode_CompatMode_DecodesToSameStrings()
+    {
+        var p = CdTextTestData.NightcatsProject();
+        p.Disc.Values[CdTextField.Performer] = "Same";
+        foreach (var t in p.Tracks) t.Own.Remove(CdTextField.Performer);
+
+        var decoded = CdTextEncoder.Decode(CdTextEncoder.Encode(p, new CdTextOptions(CompatMode: true)).Packs.Span);
+
+        decoded[(CdTextField.Title, 0)].Should().Be("Joyful Nights");
+        decoded[(CdTextField.Message, 0)].Should().Be("Joyful Nights");
+        decoded[(CdTextField.Performer, 3)].Should().Be("Same");
+    }
+
+    [Fact]
     public void Encode_DiscMessage_TracksGetEmptyMessage()
     {
         var p = CdTextTestData.NochesProject();

@@ -83,6 +83,8 @@
   <data name="OptionsCharset" xml:space="preserve"><value>Character set</value></data>
   <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
   <data name="OptionsCharsetAscii" xml:space="preserve"><value>ASCII only</value></data>
+  <data name="OptionsCdTextCompat" xml:space="preserve"><value>Car player compatibility (experimental)</value></data>
+  <data name="OptionsCdTextCompatTip" xml:space="preserve"><value>Writes the full text on every track and repeats the album title as the disc message.</value></data>
   <data name="OptionsMetadata" xml:space="preserve"><value>Metadata</value></data>
   <data name="OptionsExtraDefault" xml:space="preserve"><value>Show the Extra columns by default</value></data>
   <data name="OptionsFallbackNotice" xml:space="preserve"><value>The program folder is not writable, so settings are saved here instead:</value></data>

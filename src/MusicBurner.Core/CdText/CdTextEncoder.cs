@@ -48,10 +48,15 @@ using MusicBurner.Core.Model;
 
 namespace MusicBurner.Core.CdText;
 
-/// <summary>CD-Text encoding options: block language (default 0x0A Spanish) and charset.</summary>
+/// <summary>CD-Text encoding options: block language (default 0x0A Spanish), charset and compatibility mode.</summary>
 /// <param name="LanguageCode">EBU Tech 3264 language code written to SIZE_INFO.</param>
 /// <param name="AsciiOnly">True: 7-bit ASCII (transliterated); false: ISO-8859-1.</param>
-public sealed record CdTextOptions(byte LanguageCode = 0x0A, bool AsciiOnly = false);
+/// <param name="CompatMode">
+/// Experimental, for car players that do not show the album title: every track text is written in
+/// full (no TAB "same as previous track"), and the album title is also sent as the disc MESSAGE
+/// when the project has no message of its own.
+/// </param>
+public sealed record CdTextOptions(byte LanguageCode = 0x0A, bool AsciiOnly = false, bool CompatMode = false);
 
 /// <summary>Builds, serializes for the lead-in, and decodes a single CD-Text block (block 0).</summary>
 public static class CdTextEncoder
@@ -281,12 +286,17 @@ public static class CdTextEncoder
         foreach (var (type, field) in TextTypes)
         {
             string disc = Text(p.Disc.Values.TryGetValue(field, out var d) ? d : null, o.AsciiOnly);
+            if (o.CompatMode && field == CdTextField.Message && disc.Length == 0)
+            {
+                disc = Text(p.Disc.Values.TryGetValue(CdTextField.Title, out var title) ? title : null, o.AsciiOnly);
+            }
+
             // Message is disc-only in the model (Effective would copy the disc message to every
             // track); tracks send an empty string for it.
             var perTrack = tracks
                 .Select(t => field == CdTextField.Message ? string.Empty : Text(p.Effective(t, field), o.AsciiOnly))
                 .ToList();
-            WriteDiscAndTracks(w, type, disc, perTrack);
+            WriteDiscAndTracks(w, type, disc, perTrack, useTab: !o.CompatMode);
         }
 
         string? genre = p.Disc.Values.TryGetValue(CdTextField.Genre, out var g) ? g : null;
@@ -305,7 +315,7 @@ public static class CdTextEncoder
         // the UPC/EAN is written in its 13-digit form, like the MCN.
         string upc = RedBookCodes.ToMcn(p.Disc.Values.TryGetValue(CdTextField.UpcEan, out var u) ? u : null) ?? string.Empty;
         var isrcs = tracks.Select(t => RedBookCodes.ToIsrc(p.Effective(t, CdTextField.Isrc)) ?? string.Empty).ToList();
-        WriteDiscAndTracks(w, CodeType, upc, isrcs);
+        WriteDiscAndTracks(w, CodeType, upc, isrcs, useTab: !o.CompatMode);
 
         return w;
     }
@@ -313,7 +323,7 @@ public static class CdTextEncoder
     private static string Text(string? value, bool asciiOnly) =>
         string.IsNullOrEmpty(value) ? string.Empty : Transliterator.ToCharset(value, asciiOnly).text;
 
-    private static void WriteDiscAndTracks(PackWriter w, byte type, string disc, IReadOnlyList<string> tracks)
+    private static void WriteDiscAndTracks(PackWriter w, byte type, string disc, IReadOnlyList<string> tracks, bool useTab)
     {
         if (disc.Length == 0 && tracks.All(t => t.Length == 0))
         {
@@ -323,7 +333,7 @@ public static class CdTextEncoder
         w.WriteText(type, 0, Terminated(disc), binaryPrefix: 0);
         for (int i = 0; i < tracks.Count; i++)
         {
-            bool sameAsPrevious = i > 0 && tracks[i].Length > 0 &&
+            bool sameAsPrevious = useTab && i > 0 && tracks[i].Length > 0 &&
                 string.Equals(tracks[i], tracks[i - 1], StringComparison.Ordinal);
             byte[] bytes = sameAsPrevious ? [0x09, 0x00] : Terminated(tracks[i]);
             w.WriteText(type, i + 1, bytes, binaryPrefix: 0);

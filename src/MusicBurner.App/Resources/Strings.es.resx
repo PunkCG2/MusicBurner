@@ -83,6 +83,8 @@
   <data name="OptionsCharset" xml:space="preserve"><value>Juego de caracteres</value></data>
   <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
   <data name="OptionsCharsetAscii" xml:space="preserve"><value>Solo ASCII</value></data>
+  <data name="OptionsCdTextCompat" xml:space="preserve"><value>Compatibilidad con radios de auto (experimental)</value></data>
+  <data name="OptionsCdTextCompatTip" xml:space="preserve"><value>Escribe el texto completo en cada pista y repite el título del álbum como mensaje del disco.</value></data>
   <data name="OptionsMetadata" xml:space="preserve"><value>Metadatos</value></data>
   <data name="OptionsExtraDefault" xml:space="preserve"><value>Mostrar las columnas Extra por defecto</value></data>
   <data name="OptionsFallbackNotice" xml:space="preserve"><value>No se puede escribir en la carpeta del programa; la configuración se guarda aquí:</value></data>

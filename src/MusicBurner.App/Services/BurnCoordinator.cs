@@ -314,7 +314,7 @@ public sealed class BurnCoordinator
                 return Blocked(issue.Kind.ToString(), issue.Track?.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
-            var cdOptions = new CdTextOptions(s.CdTextLanguage, s.AsciiOnly);
+            var cdOptions = new CdTextOptions(s.CdTextLanguage, s.AsciiOnly, s.CdTextCompat);
             if (CdTextUsage.Percent(p, cdOptions) > 100) return Blocked("CdTextOver");
             var block = CdTextEncoder.Encode(p, cdOptions);
             _cdText = block.Packs.IsEmpty ? null : block;
