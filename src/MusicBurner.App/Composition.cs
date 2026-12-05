@@ -95,7 +95,8 @@ public static class Composition
         });
         services.AddSingleton<IDiscBurner>(_ => new SaoBurner(CdTextEncoder.ToLeadInSectors));
         services.AddSingleton<IDiscEraser, QuickEraser>();
-        services.AddSingleton<IDiscVerifier, DiscVerifier>();
+        // Verify speed diagnostics go to the --diag log (Trace has no listener otherwise).
+        services.AddSingleton<IDiscVerifier>(_ => new DiscVerifier { Diagnostics = line => System.Diagnostics.Trace.TraceInformation(line) });
         services.AddSingleton<IPcmImageFactory>(sp =>
         {
             var images = new PcmImageFactory();
