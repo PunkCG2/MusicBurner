@@ -222,11 +222,25 @@ public sealed class BurnCoordinator
     {
         if (m is null || m.Kind == MediaKind.None) return "NoDisc";
         if (!LcdViewModel.IsUsableBlank(m)) return "DiscNotUsable";
+        return CheckCapacity(m, layout);
+    }
+
+    /// <summary>Null when the capacity of <paramref name="m"/> is known and holds <paramref name="layout"/>.</summary>
+    private static string? CheckCapacity(MediaInfo m, DiscLayout layout)
+    {
         if (m.LastLeadOutLba <= 0) return "CapacityUnknown";
         return layout.LeadOutLba > m.LastLeadOutLba ? "OverCapacity" : null;
     }
 
-    private static bool NeedsErase(MediaInfo m) => m.Kind == MediaKind.CdRw && m.State != MediaState.Blank;
+    /// <summary>
+    /// Null when a used CD-RW can be erased for <paramref name="layout"/>: everything that can be checked before the
+    /// erase is checked first (capacity from the ATIP, Test Write support), so a disc is never erased for a burn that
+    /// is then refused.
+    /// </summary>
+    private static string? CheckBeforeErase(MediaInfo m, DiscLayout layout, bool testWrite) =>
+        CheckCapacity(m, layout) ?? (testWrite && !m.TestWriteCapable ? "TestWriteUnsupported" : null);
+
+    private static bool NeedsErase(MediaInfo m) => LcdViewModel.IsErasableRw(m);
 
     /// <summary>Result of one burn attempt.</summary>
     private enum BurnStep
@@ -317,7 +331,11 @@ public sealed class BurnCoordinator
             }
 
             var erase = NeedsErase(media);
-            if (!erase && CheckBlank(media, layout) is { } code) return Blocked(code);
+            if ((erase ? CheckBeforeErase(media, layout, _testWrite) : CheckBlank(media, layout)) is { } code)
+            {
+                return Blocked(code);
+            }
+
             if (erase && !await Ask(x => x.ConfirmEraseAsync(_testWrite, ct)).ConfigureAwait(false))
             {
                 return Outcome(BurnResult.Cancelled, "EraseDeclined");
@@ -614,7 +632,8 @@ public sealed class BurnCoordinator
             }
 
             var m = await WaitForMediumAsync().ConfigureAwait(false);
-            if (m.Kind is not (MediaKind.CdR or MediaKind.CdRw)) return SimulationCheck.Unchecked;
+            // A closed audio disc reported with the CD-ROM profile (finalized CD-R on the GU90N) is a written disc.
+            if (m.Kind is not (MediaKind.CdR or MediaKind.CdRw or MediaKind.CdRom)) return SimulationCheck.Unchecked;
             if (!SameDisc(before, m)) return SimulationCheck.OtherDisc;
             return m.State switch
             {
@@ -627,10 +646,11 @@ public sealed class BurnCoordinator
         /// <summary>
         /// Same disc as before the simulation, as far as the ATIP / disc information tell (kind, lead-in start, last
         /// possible lead-out start). Values a disc does not report (0: e.g. a closed disc without readable ATIP) are
-        /// not compared, so an unknown value never hides a disc burned for real.
+        /// not compared, so an unknown value never hides a disc burned for real. A CD-ROM profile after the reload
+        /// matches a CD-R/RW before it: a finalized CD-R may be reported as CD-ROM (no ATIP, lead-in/out unknown).
         /// </summary>
         private static bool SameDisc(MediaInfo before, MediaInfo after) =>
-            before.Kind == after.Kind
+            (before.Kind == after.Kind || after.Kind == MediaKind.CdRom)
             && Same(before.LeadInStartLba, after.LeadInStartLba)
             && Same(before.LastLeadOutLba, after.LastLeadOutLba);
 
@@ -698,7 +718,7 @@ public sealed class BurnCoordinator
                 await c.Delay(c.PollInterval, ct).ConfigureAwait(false);
                 var m = await Task.Run(() => c._media.Query(drive), ct).ConfigureAwait(false);
                 if (m is null || m.Kind == MediaKind.None) continue;
-                if (NeedsErase(m) || CheckBlank(m, layout) is null) return m;
+                if (NeedsErase(m) ? CheckBeforeErase(m, layout, _testWrite) is null : CheckBlank(m, layout) is null) return m;
             }
         }
 

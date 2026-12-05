@@ -102,6 +102,28 @@ public sealed class ProjectFileTests : IDisposable
     }
 
     [Fact]
+    public void SaveLoad_TagSnapshot_RoundTrips_AndIsOptional()
+    {
+        var (p, t1, _) = Sample();
+        t1.Imported = new TagSnapshot(
+            new Dictionary<CdTextField, string?> { [CdTextField.Title] = "One", [CdTextField.Composer] = null },
+            new Dictionary<string, string?> { ["Year"] = "1999" },
+            new Dictionary<CdTextField, string?> { [CdTextField.Title] = "Album", [CdTextField.Genre] = null });
+        var file = Path.Combine(_root, "disc.mbproj");
+
+        ProjectFile.Save(p, Settings, file);
+        var (q, _) = ProjectFile.Load(file);
+
+        var snap = q.Tracks[0].Imported!;
+        snap.TrackValue(CdTextField.Title).Should().Be("One");
+        snap.TrackValue(CdTextField.Composer).Should().BeNull();
+        snap.ExtraValue("Year").Should().Be("1999");
+        snap.DiscValue(CdTextField.Title).Should().Be("Album");
+        q.Tracks[1].Imported.Should().BeNull("a track without a snapshot stays without one");
+        File.ReadAllText(file).Split("\"imported\"").Should().HaveCount(2, "no \"imported\": null is written");
+    }
+
+    [Fact]
     public void Save_PathsRelativeWithForwardSlash()
     {
         var (p, _, _) = Sample();

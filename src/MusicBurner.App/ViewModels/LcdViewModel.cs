@@ -24,6 +24,9 @@ public enum LcdState
     ReloadDisc,
     Preparing,
     Erasing,
+
+    /// <summary>A closed CD with an audio TOC (finalized CD-R, or CD-ROM profile): <c>CLOSED DISC · 31:33</c>.</summary>
+    ClosedDisc,
 }
 
 /// <summary>
@@ -77,8 +80,15 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>Current state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert), nameof(CanRecord))]
+    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert))]
     private LcdState state;
+
+    /// <summary>
+    /// REC may be enabled: a usable blank disc, or a used CD-RW of known capacity (REC then asks to erase it), with
+    /// everything fitting (time and CD-Text). False during an operation.
+    /// </summary>
+    [ObservableProperty]
+    private bool canRecord;
 
     /// <summary>Big time, e.g. <c>57:10 / 79:57</c>.</summary>
     [ObservableProperty]
@@ -147,9 +157,6 @@ public sealed partial class LcdViewModel : ObservableObject
     /// <summary>An alert replaces the album line.</summary>
     public bool HasAlert => StateText.Length > 0;
 
-    /// <summary>REC may be enabled (only a usable blank disc with everything fitting).</summary>
-    public bool CanRecord => State == LcdState.Ready;
-
     /// <summary>Recomputes the LCD from the medium and project figures.</summary>
     public void Update(MediaInfo? media, long usedSectors, double cdTextPercent, int tracks, int initialSilenceS,
                        TimeSpan estimate)
@@ -211,6 +218,7 @@ public sealed partial class LcdViewModel : ObservableObject
     {
         _operationText = text;
         State = s;
+        CanRecord = false;
         StateText = text();
         AlertLine = StateText;
         FillFraction = Math.Clamp(fraction, 0, 1);
@@ -244,17 +252,25 @@ public sealed partial class LcdViewModel : ObservableObject
         }
 
         var over = used > capacity;
+        var erasable = hasDisc && IsErasableRw(media);
         var s = !hasDisc ? LcdState.NoDisc
-            : media!.Kind == MediaKind.CdRw && media.State != MediaState.Blank ? LcdState.EraseRw
-            : !IsUsableBlank(media) ? LcdState.Unusable
+            : !erasable && media!.ClosedAudio ? LcdState.ClosedDisc
+            : !erasable && !IsUsableBlank(media) ? LcdState.Unusable
             : over ? LcdState.Over
             : cdText > 100 ? LcdState.CdTextOver
+            : erasable ? LcdState.EraseRw
             : LcdState.Ready;
 
         FillFraction = capacity == 0 ? 0 : Math.Min(1, (double)used / capacity);
         State = s;
+        // A used CD-RW can be erased and burned by REC, but only when its capacity is known: the burn checks that the
+        // project fits before erasing anything.
+        CanRecord = s == LcdState.Ready || (s == LcdState.EraseRw && media!.LastLeadOutLba > 0);
         switch (s)
         {
+            case LcdState.ClosedDisc:
+                StateText = AlertLine = _loc.Format("LcdClosedDisc", Mmss(media!.TocLeadOutLba));
+                break;
             case LcdState.Over:
                 StateText = _loc.Format("LcdOver", "+" + Mmss(used - capacity, roundUp: true));
                 AlertLine = $"{StateText} — {_loc["LcdOverHint"]}";
@@ -282,6 +298,10 @@ public sealed partial class LcdViewModel : ObservableObject
     public static bool IsUsableBlank(MediaInfo? m) =>
         m is { Kind: MediaKind.CdR or MediaKind.CdRw, State: MediaState.Blank };
 
+    /// <summary>True for a CD-RW with data (appendable or closed): REC erases it first.</summary>
+    public static bool IsErasableRw(MediaInfo? m) =>
+        m is { Kind: MediaKind.CdRw, State: MediaState.Appendable or MediaState.Closed };
+
     private string MediumName(MediaInfo m, long capacity)
     {
         var mini = DiscScale.IsMiniCd(capacity / (60.0 * SectorsPerSecond));
@@ -289,6 +309,7 @@ public sealed partial class LcdViewModel : ObservableObject
         {
             MediaKind.CdR => mini ? "MINI CD-R" : "CD-R",
             MediaKind.CdRw => mini ? "MINI CD-RW" : "CD-RW",
+            MediaKind.CdRom => "CD",
             _ => _loc["LcdMediumOther"],
         };
     }

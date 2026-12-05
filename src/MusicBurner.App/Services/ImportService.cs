@@ -20,7 +20,8 @@ public sealed record ImportResult(IReadOnlyList<TrackItem> Added, IReadOnlyList<
 /// Turns dropped or picked files and folders into <see cref="TrackItem"/>s (spec §6.3): each file is probed
 /// (length) and its tags read (spec §7.1). Folders are walked recursively in natural name order
 /// ("2.mp3" before "10.mp3") and only files with an audio extension are taken from them; files given
-/// explicitly are always probed.
+/// explicitly are always probed. The added tracks are then ordered by their disc and track number tags when every file
+/// has them (and no two share a position); otherwise they keep the natural file-name order.
 /// </summary>
 public sealed partial class ImportService
 {
@@ -136,7 +137,33 @@ public sealed partial class ImportService
             rejected.Add((firstOverflow, Localizer.Instance.Format("ImportTooManyTracks", MaxTracks, overflow)));
         }
 
+        added = OrderByTrackNumbers(added, tags);
         return new ImportResult(added, rejected) { DiscDefaults = new Dictionary<CdTextField, string?>(Tags.DiscDefaults.FromTracks(tags)) };
+    }
+
+    /// <summary>
+    /// Disc + track number order when every file has a track number tag (disc numbers count only when every file has
+    /// one) and no two files share the same position; otherwise the natural file-name order is kept as is.
+    /// </summary>
+    private static List<TrackItem> OrderByTrackNumbers(List<TrackItem> added, List<TrackTags> tags)
+    {
+        if (added.Count < 2) return added;
+        var tracks = tags.Select(t => Number(t, ExtraKeys.TrackNumber)).ToList();
+        if (tracks.Any(n => n is null)) return added;
+        var discs = tags.Select(t => Number(t, ExtraKeys.DiscNumber)).ToList();
+        var useDisc = discs.All(n => n is not null);
+        var keys = added.Select((t, i) => (Disc: useDisc ? discs[i]!.Value : 0, Track: tracks[i]!.Value, Index: i)).ToList();
+        if (keys.Select(k => (k.Disc, k.Track)).Distinct().Count() != keys.Count) return added;
+        return keys.OrderBy(k => k.Disc).ThenBy(k => k.Track).ThenBy(k => k.Index).Select(k => added[k.Index]).ToList();
+    }
+
+    /// <summary>Positive number of a track/disc tag (<c>3</c> or <c>3/12</c>), or null.</summary>
+    private static int? Number(TrackTags t, string key)
+    {
+        if (!t.Extra.TryGetValue(key, out var raw) || string.IsNullOrWhiteSpace(raw)) return null;
+        var head = raw.Split('/')[0].Trim();
+        return int.TryParse(head, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n)
+               && n > 0 ? n : null;
     }
 
     private IEnumerable<string> Expand(IEnumerable<string> paths, List<(string, string)> rejected)

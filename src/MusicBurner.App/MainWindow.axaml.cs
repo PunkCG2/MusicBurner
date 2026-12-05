@@ -32,6 +32,7 @@ public partial class MainWindow : Window
             _vm.ActionBar.AddRequested -= OnAddRequested;
             _vm.ActionBar.RecRequested -= OnRecRequested;
             _vm.ActionBar.CancelRequested -= OnCancelRequested;
+            _vm.ActionBar.ActionFailed -= OnActionFailed;
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -40,9 +41,30 @@ public partial class MainWindow : Window
             _vm.ActionBar.AddRequested += OnAddRequested;
             _vm.ActionBar.RecRequested += OnRecRequested;
             _vm.ActionBar.CancelRequested += OnCancelRequested;
+            _vm.ActionBar.ActionFailed += OnActionFailed;
         }
 
         base.OnDataContextChanged(e);
+    }
+
+    private async void OnActionFailed(object? sender, ActionFailedEventArgs e) =>
+        await ShowFailureAsync(e.MessageKey, e.Detail);
+
+    /// <summary>
+    /// Tells the user that an action failed (message dialog with the cause); the error is also logged. Never throws.
+    /// </summary>
+    internal async Task ShowFailureAsync(string messageKey, string detail)
+    {
+        Trace.TraceError($"{messageKey}: {detail}");
+        try
+        {
+            var loc = Localizer.Instance;
+            await Dialogs.ShowMessageAsync(this, loc["ErrorTitle"], loc[messageKey], detail);
+        }
+        catch (Exception ex)
+        {
+            Trace.TraceError($"Error dialog failed: {ex}");
+        }
     }
 
     /// <summary>"+ Add": pick audio files and append them to the table (spec §6.3).</summary>
@@ -60,7 +82,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"Import failed: {ex}");
+            await ShowFailureAsync("ImportFailed", ex.Message);
         }
         finally
         {
@@ -79,7 +101,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"REC failed: {ex}");
+            await ShowFailureAsync("RecFailed", ex.Message);
         }
     }
 
@@ -129,7 +151,10 @@ public partial class MainWindow : Window
 
     private async void OnSaveTags(object? sender, RoutedEventArgs e) => await Guard(SaveTagsAsync);
 
-    /// <summary>Runs one file action at a time, never during a burn; errors are logged, never thrown into the UI loop.</summary>
+    /// <summary>
+    /// Runs one file action at a time, never during a burn; an unexpected error is shown to the user (and logged),
+    /// never thrown into the UI loop.
+    /// </summary>
     private async Task Guard(Func<Task> action)
     {
         if (_busy || _vm is null || _vm.IsBurning || _vm.IsBusy) return;
@@ -140,7 +165,7 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"Project action failed: {ex}");
+            await ShowFailureAsync("ProjectActionFailed", ex.Message);
         }
         finally
         {
@@ -218,7 +243,16 @@ public partial class MainWindow : Window
         if (_vm?.TagSaver is null || _vm.Tracks is not { } tracks || tracks.Project.Tracks.Count == 0) return;
         var loc = Localizer.Instance;
         var title = loc["TagsConfirmTitle"];
-        if (!await Dialogs.ConfirmAsync(this, title, loc.Format("TagsConfirmText", tracks.Project.Tracks.Count))) return;
+        // Only values that differ from what was imported are written; the dialog lists which kinds of fields.
+        var plan = TagSaveService.Plan(tracks.Project);
+        if (plan.IsEmpty)
+        {
+            await Dialogs.ShowMessageAsync(this, title, loc["TagsNothingToSave"]);
+            return;
+        }
+
+        var question = loc.Format("TagsConfirmText", plan.FilesToWrite, TagSaveService.DescribeKinds(plan));
+        if (!await Dialogs.ConfirmAsync(this, title, question)) return;
         // Busy for its whole length: REC, eject and editing wait for it.
         if (await _vm.SaveTagsAsync() is not { } result) return;
 

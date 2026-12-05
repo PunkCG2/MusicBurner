@@ -5,6 +5,16 @@ using MusicBurner.App.Settings;
 
 namespace MusicBurner.App.ViewModels;
 
+/// <summary>A user action that failed: <see cref="MessageKey"/> is the localized text, <see cref="Detail"/> the cause.</summary>
+public sealed class ActionFailedEventArgs(string messageKey, string detail) : EventArgs
+{
+    /// <summary>Resource key of the message (e.g. <c>EjectFailed</c>).</summary>
+    public string MessageKey { get; } = messageKey;
+
+    /// <summary>Error detail (exception message).</summary>
+    public string Detail { get; } = detail;
+}
+
 /// <summary>
 /// Action bar (spec §6.1 point 4): <c>+ Add</c>, eject, the Extra toggle, the speed dropdown and REC.
 /// Adding tracks and burning are owned by other components; this model raises <see cref="AddRequested"/>
@@ -32,6 +42,9 @@ public sealed partial class ActionBarViewModel : ObservableObject
 
     /// <summary>Raised by the stop button while a burn runs (the view confirms before cancelling).</summary>
     public event EventHandler? CancelRequested;
+
+    /// <summary>Raised when a direct drive action (eject) failed; the view shows a message.</summary>
+    public event EventHandler<ActionFailedEventArgs>? ActionFailed;
 
     /// <summary>Speeds the drive reports for the loaded disc, labeled (spec §6.4).</summary>
     public ObservableCollection<SpeedChoice> Speeds { get; } = [];
@@ -116,7 +129,19 @@ public sealed partial class ActionBarViewModel : ObservableObject
     private bool CanAdd() => !IsBurning && !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanEject))]
-    private void Eject() => _drive?.Eject();
+    private async Task Eject()
+    {
+        if (_drive is null) return;
+        try
+        {
+            await _drive.EjectAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The view shows it: the tray did not open and the user should know why.
+            ActionFailed?.Invoke(this, new ActionFailedEventArgs("EjectFailed", ex.Message));
+        }
+    }
 
     private bool CanEject() => _drive is not null && HasDrive && !IsBurning && !IsBusy;
 

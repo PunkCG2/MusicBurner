@@ -17,6 +17,7 @@ namespace MusicBurner.Optical.Mmc;
 public sealed class MediaInfoProvider(bool probeCdText = true) : IMediaInfoProvider
 {
     private const int MaxCachedProbes = 64;
+    private const ushort CdRomProfile = 0x0008;
     private readonly Dictionary<string, bool> _probeCache = new(StringComparer.Ordinal);
     private readonly Lock _probeLock = new();
 
@@ -69,11 +70,21 @@ public sealed class MediaInfoProvider(bool probeCdText = true) : IMediaInfoProvi
             }
             : MediaState.None;
 
+        if (profile == CdRomProfile && AudioTocLeadOut(dev) is { } romToc)
+        {
+            // CD-ROM profile with audio tracks: a pressed CD or a finalized CD-R the drive reports as CD-ROM (GU90N).
+            // It is closed whatever the disc information says, and nothing on it can be written.
+            return new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, testWrite, bufe, romToc);
+        }
+
         if (kind == MediaKind.Other)
         {
             // Not a CD: MSF addresses, ATIP and ×-speeds (176.4 kB/s) do not apply, and the app cannot burn it.
             return new MediaInfo(kind, state, 0, 0, [], false, testWrite, bufe);
         }
+
+        // A written CD-R/RW: its audio TOC length is shown on the LCD (closed disc). Blank media have no TOC.
+        var tocLeadOut = state is MediaState.Appendable or MediaState.Closed ? AudioTocLeadOut(dev) ?? 0 : 0;
 
         // Disc information bytes 16–19 / 20–23: last session lead-in start and last possible lead-out start
         // (MSF in bytes 17–19 and 21–23 for CD). FFh fields mean "not applicable" (complete discs).
@@ -110,7 +121,48 @@ public sealed class MediaInfoProvider(bool probeCdText = true) : IMediaInfoProvi
         // drive's page 05h, so only do it on blank media, which is what a burn needs anyway.
         var cdText = sao && rw && state == MediaState.Blank && probeCdText && CachedProbe(dev, profile, di, atip);
 
-        return new MediaInfo(kind, state, leadIn, leadOut, speeds, cdText, testWrite, bufe);
+        return new MediaInfo(kind, state, leadIn, leadOut, speeds, cdText, testWrite, bufe, tocLeadOut);
+    }
+
+    /// <summary>
+    /// READ TOC format 0 (LBA): the lead-out start when the TOC lists at least one audio track (control bit 2 clear),
+    /// else null (no readable TOC, malformed, or data tracks only). Descriptors: byte 1 = ADR/control, byte 2 = track
+    /// number (AAh = lead-out), bytes 4–7 = start LBA.
+    /// </summary>
+    private static long? AudioTocLeadOut(MmcDevice dev)
+    {
+        byte[] toc;
+        try
+        {
+            toc = dev.ReadToc(0, 0);
+        }
+        catch (OpticalException)
+        {
+            return null;
+        }
+
+        if (toc.Length < 4)
+        {
+            return null;
+        }
+
+        var end = Math.Min(BinaryPrimitives.ReadUInt16BigEndian(toc) + 2, toc.Length);
+        var audio = false;
+        long? leadOut = null;
+        for (var o = 4; o + 8 <= end; o += 8)
+        {
+            var track = toc[o + 2];
+            if (track == 0xAA)
+            {
+                leadOut = BinaryPrimitives.ReadInt32BigEndian(toc.AsSpan(o + 4));
+            }
+            else if (track is >= 1 and <= 99 && (toc[o + 1] & 0x04) == 0)
+            {
+                audio = true;
+            }
+        }
+
+        return audio && leadOut > 0 ? leadOut : null;
     }
 
     /// <summary>

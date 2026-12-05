@@ -226,7 +226,7 @@ public sealed class BurnCoordinatorTests : IDisposable
     public async Task Burn_UsedCdrw_AsksEraseThenBurns()
     {
         var blankRw = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
-        _media.Current = blankRw with { State = MediaState.Closed, LastLeadOutLba = 0, CdTextCapable = false };
+        _media.Current = blankRw with { State = MediaState.Closed, CdTextCapable = false };
         _eraser.OnErase = () => _media.Current = blankRw;
         _prompts.EraseAnswer = true;
 
@@ -238,6 +238,121 @@ public sealed class BurnCoordinatorTests : IDisposable
         _burner.Calls.Should().Be(1);
         _burner.LastCdText.Should().NotBeNull("CD-Text capability is read again after the erase");
         _ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Preparing, LcdUpdateKind.Erasing, LcdUpdateKind.Rec);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_OverCapacity_BlockedBeforeErasing()
+    {
+        // A 5-minute CD-RW cannot hold 12 minutes: nothing is asked or erased.
+        _media.Current = FakeMediaInfo.BlankCdR80 with
+        {
+            Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 5 * 60 * 75,
+        };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("OverCapacity");
+        _prompts.EraseAsked.Should().Be(0);
+        _eraser.Count.Should().Be(0);
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_CapacityUnknown_BlockedBeforeErasing()
+    {
+        _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 0 };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("CapacityUnknown");
+        _eraser.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_SimulationNotSupportedByMedium_BlockedBeforeErasing()
+    {
+        _settings.TestWrite = true;
+        _prompts.FirstSimulationAnswer = true;
+        _media.Current = FakeMediaInfo.BlankCdR80 with
+        {
+            Kind = MediaKind.CdRw, State = MediaState.Closed, TestWriteCapable = false,
+        };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("TestWriteUnsupported");
+        _eraser.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Copies_UsedCdrwTooSmall_KeepsWaiting()
+    {
+        _settings.Copies = 2;
+        var polls = 0;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _prompts.EraseAnswer = true;
+        _delay = (_, _) =>
+        {
+            // First a used 5-minute CD-RW (too small: never erased), then a blank CD-R.
+            _media.Current = ++polls == 1
+                ? FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 5 * 60 * 75 }
+                : FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _eraser.Count.Should().Be(0);
+        _prompts.EraseAsked.Should().Be(0);
+        _burner.Calls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Burn_ClosedAudioDisc_Blocked()
+    {
+        _media.Current = new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, true, true, 141_975);
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("DiscNotUsable");
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_ReloadedAsClosedAudioCdRom_NotHonored()
+    {
+        // The GU90N reports a finalized CD-R with the CD-ROM profile 0008h: that is a written disc, not "unreadable".
+        _settings.TestWrite = true;
+        var closedRom = new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, true, true, 141_975);
+        _burner.OnBurn = () => _media.Current = closedRom;
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = closedRom;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("TestWriteNotHonored");
+        outcome.BurnedDespiteSimulation.Should().BeTrue();
+    }
+
+    [Fact]
+    public void BurnMessages_WriteParametersNotHonored_BothLanguages()
+    {
+        BurnMessages.ForCode("WriteParametersNotHonored", "page 05h").Should()
+                    .Contain("write settings").And.Contain("still blank").And.Contain("page 05h");
+        Localizer.Instance.Language = "es";
+        BurnMessages.ForCode("WriteParametersNotHonored", "page 05h").Should()
+                    .Contain("parámetros de escritura").And.Contain("en blanco").And.Contain("page 05h");
     }
 
     [Fact]
@@ -362,6 +477,37 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         outcome.VerifyOk.Should().BeFalse();
         lcd.StateText.Should().Be("VERIFY ERR 7");
+    }
+
+    [Fact]
+    public async Task OutcomeText_VerifyErrors_LeadsWithTheFailure()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 2;
+        _verifier.FailingSectors = 5;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.VerifyOk.Should().BeFalse();
+        var text = BurnMessages.OutcomeText(outcome, 2);
+        text.Should().StartWith("Verification failed: 2 tracks with errors.");
+        text.Should().Contain("Burn completed: 2 of 2 copies.").And.EndWith("Errors found: try a lower speed or another disc.");
+        Localizer.Instance.Language = "es";
+        BurnMessages.OutcomeText(outcome, 2).Should().StartWith("Verificación con errores: 2 pistas.");
+        BurnMessages.OutcomeText(outcome with { Reports = [outcome.Reports[0]] }, 2)
+                    .Should().StartWith("Verificación con errores: 1 pista.");
+    }
+
+    [Fact]
+    public async Task OutcomeText_CleanBurn_StartsWithSummary()
+    {
+        _settings.Verify = true;
+
+        var outcome = await RunAsync(Project());
+
+        BurnMessages.OutcomeText(outcome, 1).Should().Be("Burn completed: 1 of 1 copies.");
     }
 
     [Fact]
@@ -901,6 +1047,93 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         await monitor.QueryAsync();
         _media.Queries.Should().Be(before + 1);
+    }
+
+    [Fact]
+    public async Task DriveMonitor_Poll_FullQueryOnlyOnFirstPollOrMediaChange()
+    {
+        var drive = new GesnTransport();
+        _watcher.Transport = () => drive;
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        var events = new List<MediaSnapshot>();
+        monitor.MediaChanged += (_, s) => events.Add(s);
+
+        var first = await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(1, "the first poll reads the medium in full");
+
+        (await monitor.PollOnceAsync()).Should().BeSameAs(first);
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(1, "no media event: TEST UNIT READY + GET EVENT STATUS only");
+        drive.Commands.Should().Contain(new byte[] { 0x00, 0x4A }).And.NotContain((byte)0x46);
+
+        // New media event: read in full, and announce the new disc.
+        drive.EventCode = 2;
+        _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(2);
+        monitor.Last!.Media!.Kind.Should().Be(MediaKind.CdRw);
+
+        // Tray emptied without an event (TEST UNIT READY says no medium): read again.
+        drive.EventCode = 0;
+        drive.NoMedium = true;
+        _media.Current = null;
+        await monitor.PollOnceAsync();
+        _media.Queries.Should().Be(3);
+        monitor.Last!.Media!.Kind.Should().Be(MediaKind.None);
+        events.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task DriveMonitor_Poll_UnitAttention_ReadsAgain()
+    {
+        var drive = new GesnTransport();
+        _watcher.Transport = () => drive;
+        using var monitor = new DriveMonitor(new DriveMediaSource(_watcher, _media), _settings);
+        await monitor.PollOnceAsync();
+
+        drive.UnitAttention = true;
+        await monitor.PollOnceAsync();
+
+        _media.Queries.Should().Be(2);
+    }
+
+    /// <summary>Answers TEST UNIT READY and GET EVENT STATUS NOTIFICATION (media class); records opcodes.</summary>
+    private sealed class GesnTransport : IMmcTransport
+    {
+        public List<byte> Commands { get; } = [];
+
+        public byte EventCode { get; set; }
+
+        public bool NoMedium { get; set; }
+
+        public bool UnitAttention { get; set; }
+
+        public int MaxTransferBytes => 65536;
+
+        public void AcquireExclusive(string appName) { }
+
+        public void ReleaseExclusive() { }
+
+        public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
+        {
+            Commands.Add(cdb[0]);
+            switch (cdb[0])
+            {
+                case 0x00 when UnitAttention:
+                    UnitAttention = false;
+                    return new MmcResult(false, new MmcSense(6, 0x28, 0), 0);
+                case 0x00 when NoMedium:
+                    return new MmcResult(false, new MmcSense(2, 0x3A, 0), 0);
+                case 0x4A:
+                    byte[] e = [0, 6, 0x04, 0x10, EventCode, (byte)(NoMedium ? 0 : 0x02), 0, 0];
+                    e.CopyTo(dataIn);
+                    return new MmcResult(true, default, e.Length);
+                default:
+                    return new MmcResult(true, default, 0);
+            }
+        }
+
+        public void Dispose() { }
     }
 
     [Fact]

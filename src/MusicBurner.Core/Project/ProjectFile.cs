@@ -66,6 +66,14 @@ public static class ProjectFile
                 PauseBeforeSectors = t.PauseBeforeSectors,
                 Own = NonNull(t.Own),
                 Extra = new Dictionary<string, string?>(t.Extra, StringComparer.Ordinal),
+                Imported = t.Imported is { } snap
+                    ? new TagSnapshotDto
+                    {
+                        CdText = snap.CdText.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value, StringComparer.Ordinal),
+                        Extra = new Dictionary<string, string?>(snap.Extra, StringComparer.Ordinal),
+                        Disc = snap.Disc.ToDictionary(kv => kv.Key.ToString(), kv => kv.Value, StringComparer.Ordinal),
+                    }
+                    : null,
             }).ToList(),
         };
 
@@ -152,6 +160,14 @@ public static class ProjectFile
                 item.Extra[k] = val;
             }
 
+            if (t.Imported is { } snap)
+            {
+                item.Imported = new TagSnapshot(
+                    SnapshotFields(snap.CdText, path),
+                    new Dictionary<string, string?>(snap.Extra ?? [], StringComparer.Ordinal),
+                    SnapshotFields(snap.Disc, path));
+            }
+
             project.Tracks.Add(item);
         }
 
@@ -160,6 +176,22 @@ public static class ProjectFile
 
     private static Dictionary<string, string> NonNull(IDictionary<CdTextField, string?> values) =>
         values.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key.ToString(), kv => kv.Value!, StringComparer.Ordinal);
+
+    private static Dictionary<CdTextField, string?> SnapshotFields(Dictionary<string, string?>? from, string path)
+    {
+        var to = new Dictionary<CdTextField, string?>();
+        foreach (var (name, value) in from ?? [])
+        {
+            if (!Enum.TryParse<CdTextField>(name, ignoreCase: false, out var field) || !Enum.IsDefined(field))
+            {
+                throw new ProjectFileException($"'{path}' has an unknown metadata field \"{name}\".");
+            }
+
+            to[field] = string.IsNullOrEmpty(value) ? null : value;
+        }
+
+        return to;
+    }
 
     private static void CopyFields(Dictionary<string, string>? from, IDictionary<CdTextField, string?> to, string path)
     {

@@ -3,6 +3,11 @@ using MusicBurner.Optical;
 
 namespace MusicBurner.App.Services;
 
+/// <summary>Result of <see cref="DriveMediaSource.Check"/>.</summary>
+/// <param name="Present">A medium is loaded (null: the drive did not say).</param>
+/// <param name="Changed">The drive reported a media event or a unit attention since the last check.</param>
+public sealed record MediaCheck(bool? Present, bool Changed);
+
 /// <summary>
 /// Reads the medium of a drive: opens a transport, queries it with that drive's <see cref="IMediaInfoProvider"/> and
 /// closes it. <c>MediaInfoProvider</c> caches its CD-Text probe per medium without any drive identity, so the real
@@ -64,6 +69,58 @@ public sealed class DriveMediaSource
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             System.Diagnostics.Trace.TraceWarning($"Medium query of {drive.DisplayName} failed: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Cheap medium check for polling: TEST UNIT READY (no retries) and GET EVENT STATUS NOTIFICATION (media class).
+    /// Null when the drive could not be asked. Never sends MODE SELECT.
+    /// </summary>
+    public MediaCheck? Check(DriveId drive)
+    {
+        try
+        {
+            using var t = Drives.Open(drive);
+            var dev = new MusicBurner.Optical.Mmc.MmcDevice(t);
+            bool? present = null;
+            var changed = false;
+            try
+            {
+                dev.TestUnitReady();
+                present = true;
+            }
+            catch (OpticalException ex) when (ex.Sense is { Asc: 0x3A })
+            {
+                present = false;
+            }
+            catch (OpticalException ex) when (ex.Sense is { Key: 6 } or { Key: 2, Asc: 0x04 })
+            {
+                // UNIT ATTENTION (medium may have changed, reset) or becoming ready: read the medium again.
+                changed = true;
+            }
+
+            try
+            {
+                // Event header: byte 2 bit 7 = NEA (no event available), bits 0–2 = class (4 = media). Media event
+                // descriptor: byte 4 bits 0–3 = event code (0 = no change), byte 5 bit 1 = media present.
+                var e = dev.GetMediaEventStatus();
+                if (e.Length >= 6 && (e[2] & 0x80) == 0 && (e[2] & 0x07) == 4)
+                {
+                    if ((e[4] & 0x0F) != 0) changed = true;
+                    present ??= (e[5] & 0x02) != 0;
+                }
+            }
+            catch (OpticalException)
+            {
+                // GET EVENT STATUS NOTIFICATION is optional (polled mode); TEST UNIT READY alone decides.
+            }
+
+            return new MediaCheck(present, changed);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Medium check of {drive.DisplayName} failed: {ex.Message}");
             return null;
         }
     }

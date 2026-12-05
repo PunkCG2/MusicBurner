@@ -20,4 +20,10 @@ public sealed class TrackItem
 
     /// <summary>True if the source file could not be found.</summary>
     public bool IsMissing { get; set; }
+
+    /// <summary>
+    /// Tag values when the track entered the project (null: unknown, every non-empty value counts as changed).
+    /// "Save tags to files" writes only the fields that differ from it.
+    /// </summary>
+    public TagSnapshot? Imported { get; set; }
 }

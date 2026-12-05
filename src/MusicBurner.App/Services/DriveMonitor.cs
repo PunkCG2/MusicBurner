@@ -9,8 +9,10 @@ namespace MusicBurner.App.Services;
 public sealed record MediaSnapshot(DriveId? Drive, MediaInfo? Media);
 
 /// <summary>
-/// Watches the selected recorder (spec §9.1): polls its medium every <see cref="Interval"/> (2 s) off the UI thread and
-/// raises <see cref="MediaChanged"/> when the drive or the medium changes. Polling is suspended while a burn, erase or
+/// Watches the selected recorder (spec §9.1): every <see cref="Interval"/> (2 s), off the UI thread, it asks the drive
+/// whether the medium changed (TEST UNIT READY + GET EVENT STATUS NOTIFICATION) and reads the full medium information
+/// only on the first poll or a change (<see cref="PollOnceAsync"/>); it raises <see cref="MediaChanged"/> when the drive
+/// or the medium changes. <see cref="QueryAsync"/> always reads in full. Polling is suspended while a burn, erase or
 /// verify holds the drive (<see cref="SuspendAsync"/>): the medium query issues MODE SELECT, which must never reach a
 /// drive that is writing.
 /// </summary>
@@ -90,11 +92,41 @@ public sealed class DriveMonitor : IDisposable
         _stop.Dispose();
     }
 
+    /// <summary>
+    /// One poll: the full medium query (<see cref="QueryAsync"/>) only on the first poll, when the selected drive
+    /// changed, when the last reading failed, or when the cheap check (<see cref="DriveMediaSource.Check"/>: TEST UNIT
+    /// READY + GET EVENT STATUS NOTIFICATION) reports a media change; otherwise the last snapshot is kept as is.
+    /// </summary>
+    public async Task<MediaSnapshot?> PollOnceAsync()
+    {
+        if (IsSuspended) return Last;
+        await _gate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (IsSuspended) return _last;
+            var last = _last;
+            var drive = _source.Select(_settings);
+            if (last is not null && drive is not null && last.Drive == drive && last.Media is { } media)
+            {
+                var check = await Task.Run(() => _source.Check(drive)).ConfigureAwait(false);
+                var hadMedium = media.Kind != MediaKind.None;
+                if (check is { Changed: false, Present: { } present } && present == hadMedium) return last;
+            }
+
+            var read = drive is null ? null : await Task.Run(() => _source.Query(drive)).ConfigureAwait(false);
+            return Publish(new MediaSnapshot(drive, read));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     private async Task PollAsync()
     {
         try
         {
-            if (!IsSuspended) await QueryAsync().ConfigureAwait(false);
+            await PollOnceAsync().ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

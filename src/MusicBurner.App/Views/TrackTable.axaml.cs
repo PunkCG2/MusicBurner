@@ -243,7 +243,7 @@ public partial class TrackTable : UserControl
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"Apply to selection failed: {ex}");
+            await ShowFailureAsync("ProjectActionFailed", ex);
         }
         finally
         {
@@ -281,7 +281,7 @@ public partial class TrackTable : UserControl
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"Locate failed: {ex}");
+            await ShowFailureAsync("ProjectActionFailed", ex);
         }
         finally
         {
@@ -320,6 +320,13 @@ public partial class TrackTable : UserControl
         {
             Trace.TraceError($"Row drag failed: {ex}");
         }
+    }
+
+    /// <summary>Tells the user (message dialog in the main window) that an action failed; also logged.</summary>
+    private async Task ShowFailureAsync(string messageKey, Exception ex)
+    {
+        if (TopLevel.GetTopLevel(this) is MainWindow main) await main.ShowFailureAsync(messageKey, ex.Message);
+        else Trace.TraceError($"{messageKey}: {ex}");
     }
 
     private void OnGripReleased(object? sender, PointerReleasedEventArgs e)
@@ -367,7 +374,7 @@ public partial class TrackTable : UserControl
         }
         catch (Exception ex)
         {
-            Trace.TraceError($"Import failed: {ex}");
+            await ShowFailureAsync("ImportFailed", ex);
         }
     }
 }

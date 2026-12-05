@@ -23,6 +23,7 @@
   <data name="LcdNoDisc" xml:space="preserve"><value>NO DISC</value></data>
   <data name="LcdEraseRw" xml:space="preserve"><value>CD-RW · BORRAR?</value></data>
   <data name="LcdUnusable" xml:space="preserve"><value>DISCO NO UTILIZABLE</value></data>
+  <data name="LcdClosedDisc" xml:space="preserve"><value>DISCO CERRADO · {0}</value></data>
   <data name="LcdMediumOther" xml:space="preserve"><value>MEDIO DESCONOCIDO</value></data>
   <data name="LcdCdTextOn" xml:space="preserve"><value>CD-TEXT ON</value></data>
   <data name="LcdCdTextOff" xml:space="preserve"><value>CD-TEXT OFF</value></data>
@@ -174,9 +175,27 @@
   <data name="LocateTitle" xml:space="preserve"><value>Buscar “{0}”</value></data>
   <data name="LocateError" xml:space="preserve"><value>Este archivo no se puede usar:</value></data>
   <data name="TagsConfirmTitle" xml:space="preserve"><value>Guardar tags en archivos</value></data>
-  <data name="TagsConfirmText" xml:space="preserve"><value>¿Escribir los títulos, intérpretes y demás valores de la tabla en los tags de los {0} archivos de audio? Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
+  <data name="TagsConfirmText" xml:space="preserve"><value>¿Escribir los valores cambiados en los tags de {0} archivos de audio? Solo se escriben los campos que difieren de lo importado; el resto de los tags de cada archivo se conserva tal cual.
+
+{1}
+
+Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
+  <data name="TagsNothingToSave" xml:space="preserve"><value>Ningún tag ha cambiado desde que se importaron los archivos: no hay nada que escribir.</value></data>
+  <data name="TagsKindTrack" xml:space="preserve"><value>Campos de pista: {0}</value></data>
+  <data name="TagsKindAlbum" xml:space="preserve"><value>Campos del álbum (cambiados en la cabecera, se escriben en todos los archivos): {0}</value></data>
+  <data name="TagsFieldAlbumTitle" xml:space="preserve"><value>Álbum</value></data>
+  <data name="TagsFieldAlbumArtist" xml:space="preserve"><value>Intérprete del álbum</value></data>
+  <data name="TagsFieldGenre" xml:space="preserve"><value>Género</value></data>
+  <data name="TagsFieldUpc" xml:space="preserve"><value>UPC/EAN</value></data>
+  <data name="TagsFieldTrackNumber" xml:space="preserve"><value>Número de pista</value></data>
+  <data name="TagsFieldDiscNumber" xml:space="preserve"><value>Número de disco</value></data>
   <data name="TagsDone" xml:space="preserve"><value>Tags guardados en {0} archivos.</value></data>
   <data name="TagsFailed" xml:space="preserve"><value>Estos archivos no se pudieron escribir:</value></data>
+  <data name="ErrorTitle" xml:space="preserve"><value>Error</value></data>
+  <data name="EjectFailed" xml:space="preserve"><value>No se pudo abrir la bandeja. Usa el botón de la unidad o comprueba que la grabadora sigue conectada.</value></data>
+  <data name="ImportFailed" xml:space="preserve"><value>No se pudieron añadir los archivos.</value></data>
+  <data name="RecFailed" xml:space="preserve"><value>No se pudo iniciar la grabación.</value></data>
+  <data name="ProjectActionFailed" xml:space="preserve"><value>No se pudo completar la acción.</value></data>
   <data name="EraseConfirmTitle" xml:space="preserve"><value>Borrar CD-RW</value></data>
   <data name="EraseConfirmText" xml:space="preserve"><value>El CD-RW tiene datos. ¿Borrarlo (borrado rápido) y quemar? Su contenido actual se pierde.</value></data>
   <data name="NoCdTextTitle" xml:space="preserve"><value>CD-Text no disponible</value></data>
@@ -201,6 +220,9 @@
   <data name="VerifyCdText_NotVerifiable" xml:space="preserve"><value>no verificable (la unidad no lo puede leer)</value></data>
   <data name="VerifyCdText_Absent" xml:space="preserve"><value>sin CD-Text</value></data>
   <data name="VerifySuggest" xml:space="preserve"><value>Hay errores: prueba una velocidad más baja u otro disco.</value></data>
+  <data name="VerifyFailedLead" xml:space="preserve"><value>Verificación con errores: {0} pistas.</value></data>
+  <data name="VerifyFailedLeadOne" xml:space="preserve"><value>Verificación con errores: 1 pista.</value></data>
+  <data name="VerifyFailedLeadOther" xml:space="preserve"><value>Verificación con errores: el TOC o el CD-Text no coinciden.</value></data>
   <data name="Burn_Cancelled" xml:space="preserve"><value>Quemado cancelado.</value></data>
   <data name="Burn_NoDrive" xml:space="preserve"><value>No se encontró ninguna grabadora.</value></data>
   <data name="Burn_NoDisc" xml:space="preserve"><value>No hay disco en la unidad.</value></data>
@@ -226,6 +248,7 @@
   <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Otro programa está usando la grabadora. Ciérralo y vuelve a intentarlo.</value></data>
   <data name="Burn_DiscNotBlank" xml:space="preserve"><value>El disco no está en blanco.</value></data>
   <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>La unidad no acepta el modo de escritura session-at-once.</value></data>
+  <data name="Burn_WriteParametersNotHonored" xml:space="preserve"><value>La unidad no aplicó los parámetros de escritura pedidos (session-at-once). No se escribió nada: el disco sigue en blanco. Prueba con otra velocidad u otro disco. Detalle: {0}</value></data>
   <data name="Burn_DriveError" xml:space="preserve"><value>La unidad informó un error: {0}</value></data>
   <data name="Burn_TransportError" xml:space="preserve"><value>Falló la conexión con la unidad (¿se desconectó?): {0}</value></data>
   <data name="Burn_EraseFailed" xml:space="preserve"><value>No se pudo borrar el CD-RW: {0}</value></data>

@@ -78,6 +78,30 @@ public static class SyntheticDrive
     }
 
     /// <summary>
+    /// READ TOC/PMA/ATIP format 0000b, formatted TOC with LBA addresses (MMC-6 §6.26.3.2): 4-byte header (data
+    /// length, first and last track), then 8-byte descriptors (byte 1 = ADR/control, byte 2 = track number, bytes 4–7 =
+    /// start LBA) ending with the lead-out (track AAh). Two tracks; control 4 (data) when <paramref name="data"/>.
+    /// </summary>
+    public static byte[] Toc(int leadOutLba, bool data = false)
+    {
+        var control = (byte)(0x10 | (data ? 0x04 : 0x00));
+        var r = new byte[4 + 3 * 8];
+        BinaryPrimitives.WriteUInt16BigEndian(r, (ushort)(r.Length - 2));
+        r[2] = 1;
+        r[3] = 2;
+        (byte Track, int Lba)[] entries = [(1, 0), (2, leadOutLba / 2), (0xAA, leadOutLba)];
+        for (var i = 0; i < entries.Length; i++)
+        {
+            var d = r.AsSpan(4 + 8 * i);
+            d[1] = control;
+            d[2] = entries[i].Track;
+            BinaryPrimitives.WriteInt32BigEndian(d[4..], entries[i].Lba);
+        }
+
+        return r;
+    }
+
+    /// <summary>
     /// GET PERFORMANCE type 03h, Write Speed descriptors (MMC-6 §6.8.2.6): 8-byte header (bytes 0–3 data length),
     /// then 16-byte descriptors with End LBA at 4–7, Read Speed at 8–11 and Write Speed at 12–15 (kB/s).
     /// </summary>

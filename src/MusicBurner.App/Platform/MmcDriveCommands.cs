@@ -11,11 +11,11 @@ namespace MusicBurner.App.Platform;
 public sealed class MmcDriveCommands(DriveMediaSource media, AppSettings settings, IDiscHandling handling) : IDriveCommands
 {
     /// <inheritdoc />
-    public void Eject()
+    public Task EjectAsync()
     {
         var drive = media.Select(settings);
-        if (drive is null) return;
-        _ = Task.Run(() =>
+        if (drive is null) return Task.CompletedTask;
+        return Task.Run(() =>
         {
             try
             {
@@ -25,6 +25,7 @@ public sealed class MmcDriveCommands(DriveMediaSource media, AppSettings setting
             catch (OpticalException ex)
             {
                 System.Diagnostics.Trace.TraceWarning($"Eject of {drive.DisplayName} failed: {ex.Message}");
+                throw;
             }
         });
     }

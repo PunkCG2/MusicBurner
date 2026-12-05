@@ -36,4 +36,21 @@ internal sealed class TrackDto
 
     /// <summary>Extra (non-CD-Text) values, stored as-is (null values included).</summary>
     public Dictionary<string, string?>? Extra { get; set; }
+
+    /// <summary>
+    /// <see cref="Model.TrackItem.Imported"/>: tag values when the track entered the project. Optional (absent in
+    /// files written before it existed; the app then takes the opened state as the snapshot).
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public TagSnapshotDto? Imported { get; set; }
+}
+
+/// <summary>On-disk shape of a <see cref="Model.TagSnapshot"/>; CD-Text keys are <see cref="Model.CdTextField"/> names.</summary>
+internal sealed class TagSnapshotDto
+{
+    public Dictionary<string, string?>? CdText { get; set; }
+
+    public Dictionary<string, string?>? Extra { get; set; }
+
+    public Dictionary<string, string?>? Disc { get; set; }
 }
