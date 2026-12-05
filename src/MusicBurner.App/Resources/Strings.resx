@@ -175,7 +175,20 @@
   <data name="LocateTitle" xml:space="preserve"><value>Locate “{0}”</value></data>
   <data name="LocateError" xml:space="preserve"><value>This file cannot be used:</value></data>
   <data name="TagsConfirmTitle" xml:space="preserve"><value>Save tags to files</value></data>
-  <data name="TagsConfirmText" xml:space="preserve"><value>Write the titles, performers and the other values of the table into the tags of the {0} audio files? The files are modified in place; this cannot be undone.</value></data>
+  <data name="TagsConfirmText" xml:space="preserve"><value>Write the changed values into the tags of {0} audio files? Only fields that differ from what was imported are written; the rest of each file's tags is kept as it is.
+
+{1}
+
+The files are modified in place; this cannot be undone.</value></data>
+  <data name="TagsNothingToSave" xml:space="preserve"><value>No tag has changed since the files were imported: there is nothing to write.</value></data>
+  <data name="TagsKindTrack" xml:space="preserve"><value>Track fields: {0}</value></data>
+  <data name="TagsKindAlbum" xml:space="preserve"><value>Album fields (changed in the header, written to every file): {0}</value></data>
+  <data name="TagsFieldAlbumTitle" xml:space="preserve"><value>Album</value></data>
+  <data name="TagsFieldAlbumArtist" xml:space="preserve"><value>Album artist</value></data>
+  <data name="TagsFieldGenre" xml:space="preserve"><value>Genre</value></data>
+  <data name="TagsFieldUpc" xml:space="preserve"><value>UPC/EAN</value></data>
+  <data name="TagsFieldTrackNumber" xml:space="preserve"><value>Track number</value></data>
+  <data name="TagsFieldDiscNumber" xml:space="preserve"><value>Disc number</value></data>
   <data name="TagsDone" xml:space="preserve"><value>Tags saved in {0} files.</value></data>
   <data name="TagsFailed" xml:space="preserve"><value>These files could not be written:</value></data>
   <data name="EraseConfirmTitle" xml:space="preserve"><value>Erase CD-RW</value></data>

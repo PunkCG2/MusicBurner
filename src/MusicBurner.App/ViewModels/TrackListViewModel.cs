@@ -160,6 +160,8 @@ public sealed partial class TrackListViewModel : ObservableObject
             }
 
             Project.Tracks.Add(t);
+            // What the file holds as shown now (album header defaults included): "Save tags" writes only changes.
+            t.Imported ??= TagSaveService.Snapshot(Project, t);
             Rows.Add(CreateRow(t));
         }
 

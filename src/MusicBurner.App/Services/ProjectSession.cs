@@ -81,6 +81,8 @@ public sealed partial class ProjectSession : ObservableObject
             var loaded = ProjectFile.Load(path);
             foreach (var t in loaded.Project.Tracks)
             {
+                // A project saved before tag snapshots existed: the opened values are the baseline for "Save tags".
+                t.Imported ??= TagSaveService.Snapshot(loaded.Project, t);
                 if (t.IsMissing) continue;
                 try
                 {

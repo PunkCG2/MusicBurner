@@ -218,7 +218,16 @@ public partial class MainWindow : Window
         if (_vm?.TagSaver is null || _vm.Tracks is not { } tracks || tracks.Project.Tracks.Count == 0) return;
         var loc = Localizer.Instance;
         var title = loc["TagsConfirmTitle"];
-        if (!await Dialogs.ConfirmAsync(this, title, loc.Format("TagsConfirmText", tracks.Project.Tracks.Count))) return;
+        // Only values that differ from what was imported are written; the dialog lists which kinds of fields.
+        var plan = TagSaveService.Plan(tracks.Project);
+        if (plan.IsEmpty)
+        {
+            await Dialogs.ShowMessageAsync(this, title, loc["TagsNothingToSave"]);
+            return;
+        }
+
+        var question = loc.Format("TagsConfirmText", plan.FilesToWrite, TagSaveService.DescribeKinds(plan));
+        if (!await Dialogs.ConfirmAsync(this, title, question)) return;
         // Busy for its whole length: REC, eject and editing wait for it.
         if (await _vm.SaveTagsAsync() is not { } result) return;
 

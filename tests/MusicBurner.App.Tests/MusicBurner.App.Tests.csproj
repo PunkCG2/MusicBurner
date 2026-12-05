@@ -22,4 +22,9 @@
     <ProjectReference Include="..\..\src\MusicBurner.App\MusicBurner.App.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Tiny untagged audio files for the "Save tags" round trips through the real TagWriter. -->
+    <Compile Include="..\MusicBurner.Tags.Tests\AudioFixtures.cs" Link="AudioFixtures.cs" />
+  </ItemGroup>
+
 </Project>

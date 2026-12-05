@@ -175,7 +175,20 @@
   <data name="LocateTitle" xml:space="preserve"><value>Buscar “{0}”</value></data>
   <data name="LocateError" xml:space="preserve"><value>Este archivo no se puede usar:</value></data>
   <data name="TagsConfirmTitle" xml:space="preserve"><value>Guardar tags en archivos</value></data>
-  <data name="TagsConfirmText" xml:space="preserve"><value>¿Escribir los títulos, intérpretes y demás valores de la tabla en los tags de los {0} archivos de audio? Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
+  <data name="TagsConfirmText" xml:space="preserve"><value>¿Escribir los valores cambiados en los tags de {0} archivos de audio? Solo se escriben los campos que difieren de lo importado; el resto de los tags de cada archivo se conserva tal cual.
+
+{1}
+
+Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
+  <data name="TagsNothingToSave" xml:space="preserve"><value>Ningún tag ha cambiado desde que se importaron los archivos: no hay nada que escribir.</value></data>
+  <data name="TagsKindTrack" xml:space="preserve"><value>Campos de pista: {0}</value></data>
+  <data name="TagsKindAlbum" xml:space="preserve"><value>Campos del álbum (cambiados en la cabecera, se escriben en todos los archivos): {0}</value></data>
+  <data name="TagsFieldAlbumTitle" xml:space="preserve"><value>Álbum</value></data>
+  <data name="TagsFieldAlbumArtist" xml:space="preserve"><value>Intérprete del álbum</value></data>
+  <data name="TagsFieldGenre" xml:space="preserve"><value>Género</value></data>
+  <data name="TagsFieldUpc" xml:space="preserve"><value>UPC/EAN</value></data>
+  <data name="TagsFieldTrackNumber" xml:space="preserve"><value>Número de pista</value></data>
+  <data name="TagsFieldDiscNumber" xml:space="preserve"><value>Número de disco</value></data>
   <data name="TagsDone" xml:space="preserve"><value>Tags guardados en {0} archivos.</value></data>
   <data name="TagsFailed" xml:space="preserve"><value>Estos archivos no se pudieron escribir:</value></data>
   <data name="EraseConfirmTitle" xml:space="preserve"><value>Borrar CD-RW</value></data>

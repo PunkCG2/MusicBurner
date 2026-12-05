@@ -197,35 +197,198 @@ public sealed class ProjectSessionTests : IDisposable
 
     // ---------------------------------------------------------------- Save tags to files
 
-    [Fact]
-    public void TagSave_WritesEffectiveValuesExtraAndDiscTags()
+    private sealed class WriteLog
     {
-        var calls = new List<(string Path, IReadOnlyDictionary<CdTextField, string?> CdText, IReadOnlyDictionary<string, string?> Extra,
-                              IReadOnlyDictionary<DiscTagField, string?>? Disc)>();
-        var service = new TagSaveService((p, c, e, d) => calls.Add((p, c, e, d)));
+        public List<(string Path, IReadOnlyDictionary<CdTextField, string?> CdText, IReadOnlyDictionary<string, string?> Extra,
+            IReadOnlyDictionary<DiscTagField, string?>? Disc)> Calls { get; } = [];
+
+        public TagSaveService Service() => new((p, c, e, d) => Calls.Add((p, c, e, d)));
+    }
+
+    /// <summary>A project with one imported track (snapshot taken), album header and some tags.</summary>
+    private (BurnProject Project, TrackItem Track) Imported()
+    {
         var p = new BurnProject();
         p.Disc.Values[CdTextField.Title] = "Noches de ruta";
         p.Disc.Values[CdTextField.Performer] = "Los Faros";
         p.Disc.Values[CdTextField.Genre] = "Rock";
         var t = Track(Audio("01.flac"), "Luz de neón");
+        t.Own[CdTextField.Composer] = "Ana Ruiz";
         t.Extra[ExtraKeys.Year] = "2024";
-        t.Extra[ExtraKeys.Cover] = @"C:\cover.jpg";
+        t.Extra[ExtraKeys.Comment] = "demo";
+        t.Extra[ExtraKeys.TrackNumber] = "1";
         p.Tracks.Add(t);
+        t.Imported = TagSaveService.Snapshot(p, t);
+        return (p, t);
+    }
 
-        var result = service.SaveAll(p);
+    [Fact]
+    public void TagSave_NothingChangedSinceImport_WritesNothing()
+    {
+        var log = new WriteLog();
+        var (p, _) = Imported();
+
+        TagSaveService.Plan(p).IsEmpty.Should().BeTrue();
+        var result = log.Service().SaveAll(p);
+
+        log.Calls.Should().BeEmpty("no file is touched when nothing changed");
+        result.Saved.Should().Be(0);
+        result.Unchanged.Should().Be(1);
+    }
+
+    [Fact]
+    public void TagSave_WritesOnlyChangedFields()
+    {
+        var log = new WriteLog();
+        var (p, t) = Imported();
+        t.Own[CdTextField.Title] = "Luz de neón (remix)";
+        t.Extra[ExtraKeys.Label] = "Sello";
+        t.Extra[ExtraKeys.Cover] = @"C:\cover.jpg";
+
+        var result = log.Service().SaveAll(p);
 
         result.Saved.Should().Be(1);
-        result.Failed.Should().BeEmpty();
-        var call = calls.Single();
-        call.CdText[CdTextField.Title].Should().Be("Luz de neón");
-        call.CdText[CdTextField.Performer].Should().Be("Los Faros", "the inherited value is written explicitly");
-        call.CdText[CdTextField.Composer].Should().BeNull();
-        call.Extra[ExtraKeys.Year].Should().Be("2024");
-        call.Extra[ExtraKeys.Comment].Should().BeNull();
-        call.Extra[ExtraKeys.Cover].Should().Be(@"C:\cover.jpg");
-        call.Disc![DiscTagField.AlbumTitle].Should().Be("Noches de ruta");
-        call.Disc[DiscTagField.AlbumArtist].Should().Be("Los Faros");
-        call.Disc[DiscTagField.Genre].Should().Be("Rock");
+        var call = log.Calls.Single();
+        call.CdText.Should().Equal(new Dictionary<CdTextField, string?> { [CdTextField.Title] = "Luz de neón (remix)" });
+        call.Extra.Should().Equal(new Dictionary<string, string?>
+        {
+            [ExtraKeys.Label] = "Sello",
+            [ExtraKeys.Cover] = @"C:\cover.jpg",
+        });
+        call.Disc.Should().BeEmpty("the album header was not changed");
+    }
+
+    [Fact]
+    public void TagSave_EmptyHeaderField_NeverRemovesTags()
+    {
+        var log = new WriteLog();
+        var (p, t) = Imported();
+        p.Disc.Values[CdTextField.Title] = null;
+        p.Disc.Values[CdTextField.Performer] = "";
+        t.Own[CdTextField.Title] = "Otro título";
+
+        log.Service().SaveAll(p);
+
+        var call = log.Calls.Single();
+        call.Disc.Should().BeEmpty("an empty header field removes nothing");
+        call.CdText.Should().NotContainKey(CdTextField.Performer, "the inherited performer is only gone from the header");
+    }
+
+    [Fact]
+    public void TagSave_HeaderChanged_WritesThatAlbumFieldOnly_AndDialogListsKinds()
+    {
+        var log = new WriteLog();
+        var (p, t) = Imported();
+        p.Disc.Values[CdTextField.Genre] = "Jazz";
+        t.Extra[ExtraKeys.Year] = "2025";
+
+        var plan = TagSaveService.Plan(p);
+        plan.DiscFields.Should().Equal(DiscTagField.Genre);
+        TagSaveService.DescribeKinds(plan).Should().Be(
+            "Track fields: Year" + Environment.NewLine
+            + "Album fields (changed in the header, written to every file): Genre");
+        Localizer.Instance.Language = "es";
+        TagSaveService.DescribeKinds(plan).Should().Contain("Campos de pista: Año").And.Contain("Campos del álbum").And.Contain("Género");
+        Localizer.Instance["TagsConfirmText"].Should().Contain("{1}");
+
+        log.Service().SaveAll(p);
+
+        log.Calls.Single().Disc.Should().Equal(new Dictionary<DiscTagField, string?> { [DiscTagField.Genre] = "Jazz" });
+    }
+
+    [Fact]
+    public void TagSave_HeaderPerformerChanged_InheritingTracksGetIt()
+    {
+        var log = new WriteLog();
+        var (p, _) = Imported();
+        p.Disc.Values[CdTextField.Performer] = "Los Faros & Co";
+
+        log.Service().SaveAll(p);
+
+        var call = log.Calls.Single();
+        call.CdText.Should().Equal(new Dictionary<CdTextField, string?> { [CdTextField.Performer] = "Los Faros & Co" });
+        call.Disc.Should().Equal(new Dictionary<DiscTagField, string?> { [DiscTagField.AlbumArtist] = "Los Faros & Co" });
+    }
+
+    [Fact]
+    public void TagSave_UserEmptiedValues_RemoveThoseTags()
+    {
+        var log = new WriteLog();
+        var (p, t) = Imported();
+        t.Own[CdTextField.Composer] = "";      // explicit empty value
+        t.Extra[ExtraKeys.Comment] = null;      // cell emptied
+
+        log.Service().SaveAll(p);
+
+        var call = log.Calls.Single();
+        call.CdText.Should().Equal(new Dictionary<CdTextField, string?> { [CdTextField.Composer] = null });
+        call.Extra.Should().Equal(new Dictionary<string, string?> { [ExtraKeys.Comment] = null });
+    }
+
+    [Fact]
+    public void TagSave_SecondSave_WritesNothing()
+    {
+        var log = new WriteLog();
+        var (p, t) = Imported();
+        t.Own[CdTextField.Title] = "Nuevo";
+        var service = log.Service();
+
+        service.SaveAll(p).Saved.Should().Be(1);
+        service.SaveAll(p).Saved.Should().Be(0);
+
+        log.Calls.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void TagSave_NoSnapshot_WritesNonEmptyValuesOnly()
+    {
+        var log = new WriteLog();
+        var p = new BurnProject();
+        p.Disc.Values[CdTextField.Performer] = "Los Faros";
+        p.Tracks.Add(Track(Audio("01.flac"), "A"));
+
+        log.Service().SaveAll(p);
+
+        var call = log.Calls.Single();
+        call.CdText.Should().Equal(new Dictionary<CdTextField, string?>
+        {
+            [CdTextField.Title] = "A",
+            [CdTextField.Performer] = "Los Faros",
+        });
+        call.Extra.Should().BeEmpty();
+        call.Disc.Should().Equal(new Dictionary<DiscTagField, string?> { [DiscTagField.AlbumArtist] = "Los Faros" });
+    }
+
+    [Fact]
+    public void TagSave_RealFile_KeepsUnchangedMultiValuedAndOtherTags()
+    {
+        var path = MusicBurner.Tags.Tests.AudioFixtures.CreateFlac(_root, "multi.flac");
+        using (var f = TagLib.File.Create(path))
+        {
+            var x = (TagLib.Ogg.XiphComment)f.GetTag(TagLib.TagTypes.Xiph, true);
+            x.SetField("TITLE", "Old");
+            x.SetField("ARTIST", ["Ana", "Luis"]);
+            x.SetField("ALBUM", "Disco A");
+            x.SetField("GENRE", ["Rock", "Pop"]);
+            f.Save();
+        }
+
+        // Import as the app does (header from the tags), then change only the title.
+        var importer = new ImportService(_probe);
+        var tracks = new TrackListViewModel(new BurnProject(), _settings, importer);
+        tracks.AddImported(importer.Import([path]));
+        tracks.Project.Disc.Values[CdTextField.Genre].Should().Be("Rock; Pop", "the header comes from the tags");
+        tracks.Project.Tracks[0].Own[CdTextField.Title] = "New";
+        tracks.Project.Disc.Values[CdTextField.Title] = null; // emptied header: must not remove ALBUM
+
+        new TagSaveService().SaveAll(tracks.Project).Saved.Should().Be(1);
+
+        using var after = TagLib.File.Create(path);
+        var xc = (TagLib.Ogg.XiphComment)after.GetTag(TagLib.TagTypes.Xiph, false);
+        xc.GetField("TITLE").Should().Equal("New");
+        xc.GetField("ARTIST").Should().Equal("Ana", "Luis");
+        xc.GetField("GENRE").Should().Equal("Rock", "Pop");
+        xc.GetField("ALBUM").Should().Equal("Disco A");
     }
 
     [Fact]
