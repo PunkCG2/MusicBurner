@@ -39,7 +39,11 @@
   <data name="LcdCloseTray" xml:space="preserve"><value>CLOSE THE TRAY</value></data>
   <data name="LcdReloadSimulation" xml:space="preserve"><value>REMOVE AND REINSERT THE DISC TO CHECK THE SIMULATION</value></data>
   <data name="LcdBottom" xml:space="preserve"><value>CD-TEXT {0}% · {1} · INITIAL PAUSE {2}s · FREE {3}</value></data>
-  <data name="LcdEstimate" xml:space="preserve"><value>≈ {0}</value></data>
+  <data name="LcdEstimate" xml:space="preserve"><value>EST. TIME {0}</value></data>
+  <data name="LcdCopies" xml:space="preserve"><value>COPIES {0}</value></data>
+  <data name="LcdCopyProgress" xml:space="preserve"><value>COPY {0}/{1}</value></data>
+  <data name="LcdCopiesUp" xml:space="preserve"><value>More copies (mouse wheel too)</value></data>
+  <data name="LcdCopiesDown" xml:space="preserve"><value>Fewer copies (mouse wheel too)</value></data>
   <!-- Action bar and bottom bar (spec §6.1, §6.4) -->
   <data name="ActionAdd" xml:space="preserve"><value>+ Add</value></data>
   <data name="ActionEject" xml:space="preserve"><value>⏏</value></data>

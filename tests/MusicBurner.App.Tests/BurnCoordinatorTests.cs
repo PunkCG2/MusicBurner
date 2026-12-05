@@ -462,6 +462,8 @@ public sealed class BurnCoordinatorTests : IDisposable
         _images.Built.Should().ContainSingle("the image is reused by every copy").Which.Disposed.Should().BeTrue();
         _ui.Updates.Where(u => u.Kind == LcdUpdateKind.InsertDisc).Select(u => (u.N, u.Total))
            .Should().Equal((2, 3), (3, 3));
+        _ui.Updates.Where(u => u.Kind == LcdUpdateKind.Copy).Select(u => (u.N, u.Total))
+           .Should().Equal((1, 3), (2, 3), (3, 3));
         polls.Should().Be(4);
     }
 

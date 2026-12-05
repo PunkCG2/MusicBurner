@@ -61,6 +61,50 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task LcdCopies_WritesAndSavesSettings_InSyncWithOptions()
+    {
+        _settings.Copies = 2;
+        var vm = await CreateAsync();
+        vm.Lcd.Copies.Should().Be(2, "the LCD field starts from the saved value");
+
+        vm.Lcd.IncrementCopies();
+
+        _settings.Copies.Should().Be(3);
+        new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata")).Load().Copies
+            .Should().Be(3, "the LCD field is persisted");
+        using (var options = vm.CreateOptions())
+        {
+            options.Copies.Should().Be(3, "Options shows the value set on the LCD");
+            options.Copies = 7;
+        }
+
+        vm.Lcd.Copies.Should().Be(7, "a change in Options reaches the LCD");
+        vm.Lcd.CopiesText.Should().Be("COPIES 07");
+    }
+
+    [Fact]
+    public async Task LcdCopies_LockedAndSpinnerOn_WhileBurning()
+    {
+        _settings.Copies = 3;
+        var vm = await CreateAsync();
+        vm.Lcd.IsOperationActive.Should().BeFalse("no spinning CD when idle");
+
+        vm.ActionBar.IsBurning = true;
+
+        vm.Lcd.IsOperationActive.Should().BeTrue("the CD spins while a disc operation runs");
+        vm.Lcd.CanEditCopies.Should().BeFalse();
+        vm.Lcd.IncrementCopies();
+        _settings.Copies.Should().Be(3);
+        new LcdUpdate(LcdUpdateKind.Copy, N: 2, Total: 3).ApplyTo(vm.Lcd);
+        vm.Lcd.CopiesText.Should().Be("COPY 2/3");
+
+        vm.ActionBar.IsBurning = false;
+        vm.Lcd.IsOperationActive.Should().BeFalse();
+        vm.Lcd.CanEditCopies.Should().BeTrue();
+        vm.Lcd.CopiesText.Should().Be("COPIES 03");
+    }
+
+    [Fact]
     public async Task EjectWhenDone_DefaultOn_ToggleWritesAndSavesSettings()
     {
         var vm = await CreateAsync();

@@ -53,9 +53,87 @@ public sealed partial class LcdViewModel : ObservableObject
         {
             Refresh();
             OnPropertyChanged(nameof(StatusLine));
+            OnPropertyChanged(nameof(CopiesText));
         };
         SpeedX = settings.SpeedX;
+        _copies = Math.Clamp(settings.Copies, MinCopies, MaxCopies);
         Refresh();
+    }
+
+    /// <summary>Fewest copies the LCD copies field accepts.</summary>
+    public const int MinCopies = 1;
+
+    /// <summary>Most copies the LCD copies field accepts.</summary>
+    public const int MaxCopies = 99;
+
+    private int _copies;
+
+    /// <summary>
+    /// Copies to burn, edited on the LCD (<c>COPIES 01</c> with ▲▼); clamped to <see cref="MinCopies"/>..<see cref="MaxCopies"/>.
+    /// The window writes it to the persisted settings (shared with the Options window).
+    /// </summary>
+    public int Copies
+    {
+        get => _copies;
+        set
+        {
+            if (SetProperty(ref _copies, Math.Clamp(value, MinCopies, MaxCopies))) OnPropertyChanged(nameof(CopiesText));
+        }
+    }
+
+    /// <summary>
+    /// A disc operation (burn, erase, verification) is running: the CD icon spins and the copies field is locked.
+    /// Set by the window for the whole run.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanEditCopies), nameof(CopiesText))]
+    private bool isOperationActive;
+
+    /// <summary>Copy being written during a run (1-based); 0 before the first one.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CopiesText))]
+    private int currentCopy;
+
+    /// <summary>Copies of the current run; 0 before the run reports them.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CopiesText))]
+    private int totalCopies;
+
+    /// <summary>The copies field can be changed (not during a disc operation).</summary>
+    public bool CanEditCopies => !IsOperationActive;
+
+    /// <summary>
+    /// Copies field: <c>COPIES 01</c> when idle; <c>COPY 1/3</c> while a run of several copies writes one of them.
+    /// </summary>
+    public string CopiesText =>
+        IsOperationActive && TotalCopies > 1 && CurrentCopy > 0
+            ? _loc.Format("LcdCopyProgress", CurrentCopy, TotalCopies)
+            : _loc.Format("LcdCopies", Copies.ToString("00", CultureInfo.InvariantCulture));
+
+    /// <summary>Adds one copy (up to <see cref="MaxCopies"/>); nothing during an operation.</summary>
+    public void IncrementCopies()
+    {
+        if (CanEditCopies) Copies++;
+    }
+
+    /// <summary>Removes one copy (down to <see cref="MinCopies"/>); nothing during an operation.</summary>
+    public void DecrementCopies()
+    {
+        if (CanEditCopies) Copies--;
+    }
+
+    /// <summary>Shows which copy of the run is being written (<c>COPY n/N</c>).</summary>
+    public void ShowCopy(int n, int total)
+    {
+        TotalCopies = Math.Max(0, total);
+        CurrentCopy = Math.Max(0, n);
+    }
+
+    partial void OnIsOperationActiveChanged(bool value)
+    {
+        // A new run starts counting again; the last run's copy is forgotten when it ends.
+        CurrentCopy = 0;
+        TotalCopies = 0;
     }
 
     /// <summary>Drive name shown first in the status line, e.g. <c>F: GU90N</c>; null = no drive.</summary>

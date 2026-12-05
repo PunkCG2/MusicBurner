@@ -14,7 +14,8 @@ public readonly record struct Tick(double Minute, bool Major, string? Label);
 /// numbered every 10; Mini CD (see <see cref="DiscScale"/>) uses marks every minute, numbered every 4; a final
 /// mark at the disc capacity reads "NN min". A regular label within 5 % of the capacity from the final mark is
 /// hidden. Marks are half size: minor 2.5 px, major 4.5 px, final 6 px × 2 px. While a burn or verification runs
-/// (<see cref="PercentScale"/>) the same ruler reads 0..100 %: marks every 5 %, numbered every 10, final "100 %".
+/// (<see cref="PercentScale"/>) the same ruler reads 0..100 %: marks every 5 %, numbered every 10, each with its sign
+/// ("0%" ... "100%").
 /// </summary>
 public sealed class MinuteRuler : Control
 {
@@ -104,15 +105,14 @@ public sealed class MinuteRuler : Control
     }
 
     /// <summary>
-    /// Percent marks (0..100): minor every 5, numbered every 10 like an 100-minute disc, final mark "100 %"; the
-    /// <see cref="Tick.Minute"/> of each mark holds its percentage.
+    /// Percent marks (0..100): minor every 5, numbered every 10 like an 100-minute disc, every number with its sign
+    /// (<c>0%</c>, <c>10%</c> ... final <c>100%</c>); the <see cref="Tick.Minute"/> of each mark holds its percentage.
     /// </summary>
-    public static IReadOnlyList<Tick> PercentTicks()
-    {
-        var ticks = Ticks(100).ToList();
-        ticks[^1] = ticks[^1] with { Label = "100 %" };
-        return ticks;
-    }
+    public static IReadOnlyList<Tick> PercentTicks() =>
+        Ticks(100).Select(t => t with { Label = t.Label is null ? null : Percent(t.Minute) }).ToList();
+
+    private static string Percent(double value) =>
+        string.Create(CultureInfo.InvariantCulture, $"{(int)Math.Round(value)}%");
 
     /// <inheritdoc />
     public override void Render(DrawingContext context)
@@ -130,6 +130,8 @@ public sealed class MinuteRuler : Control
                                           typeface, LabelSize, FinalBrush);
         finalText.SetFontWeight(FontWeight.Bold);
         var finalLeft = w - finalText.Width - LabelGap;
+        // Right edge of the last label drawn: a label that would touch it is skipped (never overlapping text).
+        var lastRight = double.NegativeInfinity;
         for (var i = 0; i < ticks.Count; i++)
         {
             var t = ticks[i];
@@ -156,8 +158,9 @@ public sealed class MinuteRuler : Control
             var text = new FormattedText(t.Label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, typeface,
                                          LabelSize, LabelBrush);
             var left = Math.Max(0, (t.Minute / cap * w) - (text.Width / 2));
-            if (left + text.Width > finalLeft) continue;
+            if (left + text.Width > finalLeft || left < lastRight + LabelGap) continue;
             context.DrawText(text, new Point(left, -1));
+            lastRight = left + text.Width;
         }
     }
 }
