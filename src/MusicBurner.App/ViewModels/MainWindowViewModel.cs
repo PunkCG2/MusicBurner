@@ -4,6 +4,7 @@ using MusicBurner.App.Localization;
 using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.Optical;
+using MusicBurner.Core.Model;
 
 namespace MusicBurner.App.ViewModels;
 
@@ -239,7 +240,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var silence = Settings.InitialSilenceSectors / LcdViewModel.SectorsPerSecond;
         // Max read speed: a CD recorder reads at least as fast as its fastest write speed for the disc.
         var readX = Media?.WriteSpeedsX.Count > 0 ? Media.WriteSpeedsX.Max() : BurnEstimate.VerifyReadSpeedX;
-        var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify, readX);
+        var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify, readX,
+            Settings.VerifyMode == VerifyMode.Quick ? BurnEstimate.QuickVerifyFraction : 1.0);
         Lcd.Update(Media, Project.UsedSectors, Project.CdTextPercent, Project.Tracks, silence, estimate);
         ActionBar.CanRecord = Lcd.CanRecord && Project.Tracks > 0 && Project.MissingTracks == 0;
     }

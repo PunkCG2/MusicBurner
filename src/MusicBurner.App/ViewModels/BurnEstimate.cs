@@ -12,19 +12,23 @@ public static class BurnEstimate
     /// <summary>Read speed assumed for verification when the drive reports none (×).</summary>
     public const int VerifyReadSpeedX = 24;
 
+    /// <summary>Approximate share of the audio a quick (sampling) verification reads: 35 s per track of ~4 min.</summary>
+    public const double QuickVerifyFraction = 0.2;
+
     /// <summary>Estimated time to burn <paramref name="usedSectors"/> at <paramref name="speedX"/>, plus verify if enabled.</summary>
     /// <param name="usedSectors">Program sectors.</param>
     /// <param name="speedX">Write speed (×).</param>
     /// <param name="verify">Add the verification read.</param>
     /// <param name="readSpeedX">Maximum read speed (×); 0 or less uses <see cref="VerifyReadSpeedX"/>.</param>
-    public static TimeSpan Compute(long usedSectors, int speedX, bool verify, int readSpeedX = VerifyReadSpeedX)
+    /// <param name="verifyFraction">Share of the disc the verification reads (1 = full; quick verification ≈ <see cref="QuickVerifyFraction"/>).</param>
+    public static TimeSpan Compute(long usedSectors, int speedX, bool verify, int readSpeedX = VerifyReadSpeedX, double verifyFraction = 1.0)
     {
         if (usedSectors <= 0 || speedX <= 0) return TimeSpan.Zero;
         var total = TimeSpan.FromSeconds(usedSectors / (speedX * (double)LcdViewModel.SectorsPerSecond)) + WriteOverhead;
         if (verify)
         {
             var read = readSpeedX > 0 ? readSpeedX : VerifyReadSpeedX;
-            total += TimeSpan.FromSeconds(usedSectors / (read * (double)LcdViewModel.SectorsPerSecond));
+            total += TimeSpan.FromSeconds(usedSectors * Math.Clamp(verifyFraction, 0, 1) / (read * (double)LcdViewModel.SectorsPerSecond));
         }
 
         return total;

@@ -1078,6 +1078,8 @@ public sealed class BurnCoordinatorTests : IDisposable
         BurnEstimate.Compute(sectors, 16, verify: false, readSpeedX: 24).Should().Be(burn);
         BurnEstimate.Compute(sectors, 16, verify: true, readSpeedX: 24).Should().Be(burn + read);
         BurnEstimate.Compute(sectors, 16, verify: true, readSpeedX: 48).Should().Be(burn + read / 2);
+        BurnEstimate.Compute(sectors, 16, verify: true, readSpeedX: 24, verifyFraction: BurnEstimate.QuickVerifyFraction)
+            .Should().BeCloseTo(burn + read * BurnEstimate.QuickVerifyFraction, TimeSpan.FromMilliseconds(1));
     }
 
     // ---------------------------------------------------------------- progress, warnings, drive monitor
