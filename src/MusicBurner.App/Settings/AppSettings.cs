@@ -72,6 +72,12 @@ public sealed class AppSettings
     /// <summary>Verify after burning.</summary>
     public bool Verify { get; set; } = true;
 
+    /// <summary>
+    /// Eject the disc when a run ends successfully (after the verification and the last copy). On by default; a
+    /// simulation keeps its own reload flow.
+    /// </summary>
+    public bool EjectWhenDone { get; set; } = true;
+
     // --- CD-Text ---
 
     /// <summary>CD-Text block language code (EBU Tech 3264); Spanish by default.</summary>

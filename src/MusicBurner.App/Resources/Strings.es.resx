@@ -45,6 +45,8 @@
   <data name="ActionEject" xml:space="preserve"><value>⏏</value></data>
   <data name="ActionEjectTip" xml:space="preserve"><value>Expulsar</value></data>
   <data name="ActionExtra" xml:space="preserve"><value>Extra</value></data>
+  <data name="ActionEjectWhenDone" xml:space="preserve"><value>Expulsar CD al finalizar</value></data>
+  <data name="ActionEjectWhenDoneTip" xml:space="preserve"><value>Expulsar el disco cuando el quemado (y su verificación) termine bien</value></data>
   <data name="ActionRec" xml:space="preserve"><value>● REC</value></data>
   <data name="ActionSpeedTip" xml:space="preserve"><value>Velocidad de grabación</value></data>
   <data name="SpeedSafest" xml:space="preserve"><value>más seguro</value></data>
@@ -205,6 +207,8 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="CancelConfirmTitle" xml:space="preserve"><value>Cancelar el quemado</value></data>
   <data name="CancelConfirmText" xml:space="preserve"><value>¿Cancelar ahora? Un CD-R que se está grabando queda inutilizable.</value></data>
   <data name="CloseBurningText" xml:space="preserve"><value>Hay un quemado en curso. ¿Cancelarlo y cerrar? Un CD-R que se está grabando queda inutilizable.</value></data>
+  <data name="CancelConfirmTextVerify" xml:space="preserve"><value>¿Detener la verificación? El disco ya está grabado; detenerla solo omite la comprobación.</value></data>
+  <data name="CloseVerifyingText" xml:space="preserve"><value>Hay una verificación en curso. ¿Detenerla y cerrar? El disco ya está grabado; detenerla solo omite la comprobación.</value></data>
   <data name="BurnResultTitle" xml:space="preserve"><value>Resultado del quemado</value></data>
   <data name="BurnDone" xml:space="preserve"><value>Quemado terminado: {0} de {1} copias.</value></data>
   <data name="BurnDoneSimulated" xml:space="preserve"><value>Simulación terminada: el disco sigue en blanco.</value></data>

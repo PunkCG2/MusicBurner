@@ -80,7 +80,7 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>Current state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert))]
+    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert), nameof(IsVerifying))]
     private LcdState state;
 
     /// <summary>
@@ -114,6 +114,13 @@ public sealed partial class LcdViewModel : ObservableObject
     /// <summary>Bar fill in [0, 1].</summary>
     [ObservableProperty]
     private double fillFraction;
+
+    /// <summary>
+    /// The ruler reads 0..100 % instead of minutes: an operation (preparing, REC, verify, ...) is shown and
+    /// <see cref="FillFraction"/> is the progress of its current phase. Back to minutes at <see cref="EndOperation"/>.
+    /// </summary>
+    [ObservableProperty]
+    private bool isPercentScale;
 
     /// <summary>Capacity in minutes for the ruler.</summary>
     [ObservableProperty]
@@ -153,6 +160,12 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>Grey meter (no disc).</summary>
     public bool IsInactive => State == LcdState.NoDisc;
+
+    /// <summary>
+    /// The disc is already written: verifying it (or reloading it for the verification). Stopping now only skips
+    /// the check.
+    /// </summary>
+    public bool IsVerifying => State is LcdState.Verify or LcdState.VerifyOk or LcdState.VerifyErr or LcdState.CloseTray;
 
     /// <summary>An alert replaces the album line.</summary>
     public bool HasAlert => StateText.Length > 0;
@@ -211,12 +224,14 @@ public sealed partial class LcdViewModel : ObservableObject
     public void EndOperation()
     {
         _operationText = null;
+        IsPercentScale = false;
         Refresh();
     }
 
     private void ShowOperation(LcdState s, Func<string> text, double fraction)
     {
         _operationText = text;
+        IsPercentScale = true;
         State = s;
         CanRecord = false;
         StateText = text();

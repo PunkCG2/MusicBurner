@@ -38,6 +38,43 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task CancelConfirmText_PhaseAware()
+    {
+        var vm = await CreateAsync();
+
+        vm.Lcd.ShowRec(0.5, 16);
+        vm.CancelConfirmTextKey.Should().Be("CancelConfirmText");
+        vm.CloseBurningTextKey.Should().Be("CloseBurningText");
+
+        foreach (var verifying in new Action[] { () => vm.Lcd.ShowVerify(0.3), () => vm.Lcd.ShowCloseTray(), () => vm.Lcd.ShowVerifyResult(2) })
+        {
+            verifying();
+            vm.CancelConfirmTextKey.Should().Be("CancelConfirmTextVerify");
+            vm.CloseBurningTextKey.Should().Be("CloseVerifyingText");
+        }
+
+        Localizer.Instance.Language = "es";
+        Localizer.Instance[vm.CancelConfirmTextKey].Should().Contain("ya está grabado");
+        Localizer.Instance["CancelConfirmText"].Should().Contain("CD-R");
+        Localizer.Instance.Language = "en";
+        Localizer.Instance[vm.CancelConfirmTextKey].Should().Contain("already written");
+    }
+
+    [Fact]
+    public async Task EjectWhenDone_DefaultOn_ToggleWritesAndSavesSettings()
+    {
+        var vm = await CreateAsync();
+        vm.ActionBar.EjectWhenDone.Should().BeTrue("on by default");
+
+        vm.ActionBar.EjectWhenDone = false;
+
+        _settings.EjectWhenDone.Should().BeFalse();
+        var reloaded = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata")).Load();
+        reloaded.EjectWhenDone.Should().BeFalse("the toggle is persisted");
+        new ActionBarViewModel(reloaded).EjectWhenDone.Should().BeFalse("the bar starts from the saved value");
+    }
+
+    [Fact]
     public async Task Options_DefaultSpeedChange_ReachesActionBarAndLcd()
     {
         var vm = await CreateAsync();

@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private bool _picking;
     private bool _busy;
     private bool _closeConfirmed;
+    private bool _confirmingStop;
 
     public MainWindow()
     {
@@ -105,12 +106,23 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>Stop: warns that a CD-R being written becomes unusable, then cancels.</summary>
+    /// <summary>
+    /// Stop: always asks first. While burning it warns that a CD-R being written becomes unusable; while verifying it
+    /// says the disc is already written and only the check is skipped.
+    /// </summary>
     private async void OnCancelRequested(object? sender, EventArgs e)
     {
-        if (_vm is null || !_vm.IsBurning) return;
-        var loc = Localizer.Instance;
-        if (await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc["CancelConfirmText"])) _vm.CancelBurn();
+        if (_vm is null || !_vm.IsBurning || _confirmingStop) return;
+        _confirmingStop = true;
+        try
+        {
+            var loc = Localizer.Instance;
+            if (await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc[_vm.CancelConfirmTextKey])) _vm.CancelBurn();
+        }
+        finally
+        {
+            _confirmingStop = false;
+        }
     }
 
     /// <summary>Opens Options (footer button or a click on the drive status line, spec §9.1).</summary>
@@ -283,7 +295,7 @@ public partial class MainWindow : Window
             if (_vm.IsBurning)
             {
                 var loc = Localizer.Instance;
-                if (!await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc["CloseBurningText"])) return;
+                if (!await Dialogs.ConfirmAsync(this, loc["CancelConfirmTitle"], loc[_vm.CloseBurningTextKey])) return;
                 _vm.CancelBurn();
                 // Wait for the run to wind down (the image is deleted, the tray unlocked) and its result dialog.
                 if (_vm.CurrentRec is { } rec)

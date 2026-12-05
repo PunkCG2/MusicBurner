@@ -45,6 +45,8 @@
   <data name="ActionEject" xml:space="preserve"><value>⏏</value></data>
   <data name="ActionEjectTip" xml:space="preserve"><value>Eject</value></data>
   <data name="ActionExtra" xml:space="preserve"><value>Extra</value></data>
+  <data name="ActionEjectWhenDone" xml:space="preserve"><value>Eject CD when done</value></data>
+  <data name="ActionEjectWhenDoneTip" xml:space="preserve"><value>Eject the disc when the burn (and its verification) ends successfully</value></data>
   <data name="ActionRec" xml:space="preserve"><value>● REC</value></data>
   <data name="ActionSpeedTip" xml:space="preserve"><value>Write speed</value></data>
   <data name="SpeedSafest" xml:space="preserve"><value>safest</value></data>
@@ -205,6 +207,8 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="CancelConfirmTitle" xml:space="preserve"><value>Cancel the burn</value></data>
   <data name="CancelConfirmText" xml:space="preserve"><value>Cancel now? A CD-R that is being written becomes unusable.</value></data>
   <data name="CloseBurningText" xml:space="preserve"><value>A burn is running. Cancel it and close? A CD-R being written becomes unusable.</value></data>
+  <data name="CancelConfirmTextVerify" xml:space="preserve"><value>Stop the verification? The disc is already written; stopping only skips the check.</value></data>
+  <data name="CloseVerifyingText" xml:space="preserve"><value>A verification is running. Stop it and close? The disc is already written; stopping only skips the check.</value></data>
   <data name="BurnResultTitle" xml:space="preserve"><value>Burn result</value></data>
   <data name="BurnDone" xml:space="preserve"><value>Burn completed: {0} of {1} copies.</value></data>
   <data name="BurnDoneSimulated" xml:space="preserve"><value>Simulation completed: the disc is still blank.</value></data>

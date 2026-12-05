@@ -61,4 +61,17 @@ public sealed class MinuteRulerTests
 
     [Fact]
     public void Ruler_NoCapacity_NoTicks() => MinuteRuler.Ticks(0).Should().BeEmpty();
+
+    [Fact]
+    public void Ruler_Percent_MinorEvery5_LabelEvery10_Final100Percent()
+    {
+        var ticks = MinuteRuler.PercentTicks();
+        var regular = ticks.Take(ticks.Count - 1).ToList();
+
+        regular.Select(t => t.Minute).Should().Equal(0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95);
+        regular.Where(t => t.Label is not null).Select(t => t.Label).Should()
+               .Equal("0", "10", "20", "30", "40", "50", "60", "70", "80", "90");
+        ticks[^1].Minute.Should().Be(100);
+        ticks[^1].Label.Should().Be("100 %");
+    }
 }

@@ -239,4 +239,44 @@ public sealed class LcdViewModelTests : IDisposable
         Localizer.Instance.Language = "es";
         _lcd.BottomLine.Should().Contain("· 1 PISTA ·");
     }
+
+    [Fact]
+    public void Lcd_PercentScale_DuringBurnAndVerify_MinutesWhenIdle()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 41, 14, 3, TimeSpan.Zero);
+        _lcd.IsPercentScale.Should().BeFalse("idle: the ruler shows minutes");
+        _lcd.FillFraction.Should().BeApproximately((double)Sectors57m10s / Blank80.LastLeadOutLba, 1e-9);
+
+        _lcd.ShowRec(0.42, 16);
+        _lcd.IsPercentScale.Should().BeTrue("burning: the ruler shows 0..100 %");
+        _lcd.FillFraction.Should().Be(0.42);
+        _lcd.IsVerifying.Should().BeFalse();
+
+        _lcd.ShowVerify(0.25);
+        _lcd.IsPercentScale.Should().BeTrue("verifying: the ruler shows 0..100 %");
+        _lcd.FillFraction.Should().Be(0.25, "the fill is the progress of the verification, not of the whole run");
+        _lcd.IsVerifying.Should().BeTrue();
+
+        _lcd.ShowVerifyResult(0);
+        _lcd.IsPercentScale.Should().BeTrue();
+        _lcd.FillFraction.Should().Be(1);
+
+        _lcd.EndOperation();
+        _lcd.IsPercentScale.Should().BeFalse("back to minutes when the run ends");
+        _lcd.IsVerifying.Should().BeFalse();
+        _lcd.FillFraction.Should().BeApproximately((double)Sectors57m10s / Blank80.LastLeadOutLba, 1e-9);
+    }
+
+    [Fact]
+    public void Lcd_PercentScale_RaisesPropertyChanged()
+    {
+        var changed = new List<string?>();
+        _lcd.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        _lcd.ShowVerify(0.1);
+        _lcd.EndOperation();
+
+        changed.Count(n => n == nameof(LcdViewModel.IsPercentScale)).Should().Be(2);
+        changed.Should().Contain(nameof(LcdViewModel.IsVerifying));
+    }
 }

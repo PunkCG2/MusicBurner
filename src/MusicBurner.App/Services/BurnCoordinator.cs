@@ -454,6 +454,10 @@ public sealed class BurnCoordinator
                 }
             }
 
+            // "Eject CD when done" (best effort, after the verification of the last copy). A simulation keeps its own
+            // reload flow: the disc was already ejected and reinserted to check it.
+            if (s.EjectWhenDone && !_testWrite) await Task.Run(() => Eject(), CancellationToken.None).ConfigureAwait(false);
+
             return Outcome(BurnResult.Success);
         }
 
