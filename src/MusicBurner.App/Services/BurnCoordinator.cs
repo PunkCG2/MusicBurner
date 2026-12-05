@@ -36,6 +36,9 @@ public enum LcdUpdateKind
 
     /// <summary><c>REMOVE AND REINSERT THE DISC TO CHECK THE SIMULATION</c>.</summary>
     ReloadForSimulationCheck,
+
+    /// <summary>Copy <c>n</c> of <c>N</c> starts (<c>COPY n/N</c> on the LCD).</summary>
+    Copy,
 }
 
 /// <summary>LCD state pushed by <see cref="BurnCoordinator"/> while it runs (spec §6.2).</summary>
@@ -56,6 +59,7 @@ public sealed record LcdUpdate(LcdUpdateKind Kind, double Fraction = 0, int Spee
             case LcdUpdateKind.InsertDisc: lcd.ShowInsertDisc(N, Total); break;
             case LcdUpdateKind.CloseTray: lcd.ShowCloseTray(); break;
             case LcdUpdateKind.ReloadForSimulationCheck: lcd.ShowReloadForSimulationCheck(); break;
+            case LcdUpdateKind.Copy: lcd.ShowCopy(N, Total); break;
         }
     }
 }
@@ -378,6 +382,7 @@ public sealed class BurnCoordinator
                 var copies = _testWrite ? 1 : Math.Max(1, s.Copies);
                 for (var copy = 1; copy <= copies; copy++)
                 {
+                    ui.Report(new LcdUpdate(LcdUpdateKind.Copy, N: copy, Total: copies));
                     if (copy > 1)
                     {
                         // 7. Next copy: eject, then wait for a blank disc.

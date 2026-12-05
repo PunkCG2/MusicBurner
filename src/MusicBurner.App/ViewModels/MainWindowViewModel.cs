@@ -68,6 +68,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Drives.DrivesChanged += (_, _) => OnUi(() => _ = RefreshMediaAsync());
         if (Monitor is not null) Monitor.MediaChanged += (_, snap) => OnUi(() => OnMonitorChanged(snap));
         ActionBar.PropertyChanged += OnActionBarChanged;
+        Lcd.Copies = settings.Copies;
+        Lcd.IsOperationActive = ActionBar.IsBurning;
+        Lcd.PropertyChanged += OnLcdChanged;
         Localizer.Instance.LanguageChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(DriveStatus));
@@ -170,6 +173,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     public void ApplySettings()
     {
+        // Copies are edited both here (LCD field) and in Options/project files: the settings value wins.
+        Lcd.Copies = Settings.Copies;
         var speedChanged = Settings.SpeedX != _appliedSpeedX;
         _appliedSpeedX = Settings.SpeedX;
         // Charset, CD-Text language and initial silence affect cell warnings and the LCD figures.
@@ -372,8 +377,18 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return result;
     }
 
+    private void OnLcdChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // The LCD copies field edits the persisted setting shared with the Options window.
+        if (e.PropertyName != nameof(LcdViewModel.Copies) || Settings.Copies == Lcd.Copies) return;
+        Settings.Copies = Lcd.Copies;
+        Store.Save(Settings);
+    }
+
     private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Lcd.IsOperationActive = ActionBar.IsBurning;
+
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
         else if (e.PropertyName == nameof(ActionBarViewModel.EjectWhenDone)) Store.Save(Settings);
         else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.ExtraVisible)) Tracks.ExtraVisible = ActionBar.ExtraVisible;

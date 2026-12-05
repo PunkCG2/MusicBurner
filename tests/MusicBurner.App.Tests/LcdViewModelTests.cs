@@ -91,11 +91,11 @@ public sealed class LcdViewModelTests : IDisposable
 
         _lcd.StatusLine.Should().Be("F: GU90N · CD-R · CD-TEXT ON · 16x");
         _lcd.AlbumLine.Should().Be("NOCHES DE RUTA — LOS FAROS");
-        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 TRACKS · INITIAL PAUSE 3s · FREE 22:47 · ≈ 8:05");
+        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 TRACKS · INITIAL PAUSE 3s · FREE 22:47 · EST. TIME 8:05");
         _lcd.HasAlert.Should().BeFalse();
 
         Localizer.Instance.Language = "es";
-        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 PISTAS · PAUSA INICIAL 3s · LIBRE 22:47 · ≈ 8:05");
+        _lcd.BottomLine.Should().Be("CD-TEXT 41% · 12 PISTAS · PAUSA INICIAL 3s · LIBRE 22:47 · TIEMPO EST. 8:05");
     }
 
     [Theory]
@@ -238,6 +238,65 @@ public sealed class LcdViewModelTests : IDisposable
 
         Localizer.Instance.Language = "es";
         _lcd.BottomLine.Should().Contain("· 1 PISTA ·");
+    }
+
+    [Fact]
+    public void Lcd_Copies_FieldClampedTo1_99()
+    {
+        _lcd.Copies.Should().Be(1, "settings default");
+        _lcd.CopiesText.Should().Be("COPIES 01");
+
+        _lcd.DecrementCopies();
+        _lcd.Copies.Should().Be(1, "never below one copy");
+
+        _lcd.IncrementCopies();
+        _lcd.IncrementCopies();
+        _lcd.CopiesText.Should().Be("COPIES 03");
+
+        _lcd.Copies = 150;
+        _lcd.Copies.Should().Be(99);
+        _lcd.IncrementCopies();
+        _lcd.Copies.Should().Be(99, "never above 99 copies");
+        _lcd.Copies = -4;
+        _lcd.Copies.Should().Be(1);
+
+        Localizer.Instance.Language = "es";
+        _lcd.CopiesText.Should().Be("COPIAS 01");
+    }
+
+    [Fact]
+    public void Lcd_Copies_LockedDuringOperation_ShowsCurrentCopy()
+    {
+        _lcd.Copies = 3;
+        _lcd.IsOperationActive.Should().BeFalse("idle: no spinning CD");
+        _lcd.CanEditCopies.Should().BeTrue();
+
+        _lcd.IsOperationActive = true;
+        _lcd.CanEditCopies.Should().BeFalse();
+        _lcd.IncrementCopies();
+        _lcd.DecrementCopies();
+        _lcd.Copies.Should().Be(3, "the field is locked while a disc operation runs");
+        _lcd.CopiesText.Should().Be("COPIES 03", "until the run reports its first copy");
+
+        _lcd.ShowCopy(1, 3);
+        _lcd.CopiesText.Should().Be("COPY 1/3");
+        _lcd.ShowCopy(2, 3);
+        _lcd.CopiesText.Should().Be("COPY 2/3");
+        Localizer.Instance.Language = "es";
+        _lcd.CopiesText.Should().Be("COPIA 2/3");
+        Localizer.Instance.Language = "en";
+
+        _lcd.IsOperationActive = false;
+        _lcd.CanEditCopies.Should().BeTrue();
+        _lcd.CopiesText.Should().Be("COPIES 03");
+    }
+
+    [Fact]
+    public void Lcd_SingleCopyRun_KeepsCopiesText()
+    {
+        _lcd.IsOperationActive = true;
+        _lcd.ShowCopy(1, 1);
+        _lcd.CopiesText.Should().Be("COPIES 01", "COPY n/N only for runs of several copies");
     }
 
     [Fact]
