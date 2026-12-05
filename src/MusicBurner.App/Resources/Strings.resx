@@ -23,6 +23,7 @@
   <data name="LcdNoDisc" xml:space="preserve"><value>NO DISC</value></data>
   <data name="LcdEraseRw" xml:space="preserve"><value>CD-RW · ERASE?</value></data>
   <data name="LcdUnusable" xml:space="preserve"><value>DISC NOT USABLE</value></data>
+  <data name="LcdClosedDisc" xml:space="preserve"><value>CLOSED DISC · {0}</value></data>
   <data name="LcdMediumOther" xml:space="preserve"><value>UNKNOWN MEDIUM</value></data>
   <data name="LcdCdTextOn" xml:space="preserve"><value>CD-TEXT ON</value></data>
   <data name="LcdCdTextOff" xml:space="preserve"><value>CD-TEXT OFF</value></data>
@@ -226,6 +227,7 @@
   <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Another program is using the recorder. Close it and try again.</value></data>
   <data name="Burn_DiscNotBlank" xml:space="preserve"><value>The disc is not blank.</value></data>
   <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>The drive does not accept the session-at-once write mode.</value></data>
+  <data name="Burn_WriteParametersNotHonored" xml:space="preserve"><value>The drive did not apply the requested write settings (session-at-once). Nothing was written: the disc is still blank. Try another speed or another disc. Details: {0}</value></data>
   <data name="Burn_DriveError" xml:space="preserve"><value>The drive reported an error: {0}</value></data>
   <data name="Burn_TransportError" xml:space="preserve"><value>The connection with the drive failed (was it disconnected?): {0}</value></data>
   <data name="Burn_EraseFailed" xml:space="preserve"><value>The CD-RW could not be erased: {0}</value></data>

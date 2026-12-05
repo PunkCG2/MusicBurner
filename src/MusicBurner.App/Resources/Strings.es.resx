@@ -23,6 +23,7 @@
   <data name="LcdNoDisc" xml:space="preserve"><value>NO DISC</value></data>
   <data name="LcdEraseRw" xml:space="preserve"><value>CD-RW · BORRAR?</value></data>
   <data name="LcdUnusable" xml:space="preserve"><value>DISCO NO UTILIZABLE</value></data>
+  <data name="LcdClosedDisc" xml:space="preserve"><value>DISCO CERRADO · {0}</value></data>
   <data name="LcdMediumOther" xml:space="preserve"><value>MEDIO DESCONOCIDO</value></data>
   <data name="LcdCdTextOn" xml:space="preserve"><value>CD-TEXT ON</value></data>
   <data name="LcdCdTextOff" xml:space="preserve"><value>CD-TEXT OFF</value></data>
@@ -226,6 +227,7 @@
   <data name="Burn_ExclusiveAccessDenied" xml:space="preserve"><value>Otro programa está usando la grabadora. Ciérralo y vuelve a intentarlo.</value></data>
   <data name="Burn_DiscNotBlank" xml:space="preserve"><value>El disco no está en blanco.</value></data>
   <data name="Burn_WriteParametersUnavailable" xml:space="preserve"><value>La unidad no acepta el modo de escritura session-at-once.</value></data>
+  <data name="Burn_WriteParametersNotHonored" xml:space="preserve"><value>La unidad no aplicó los parámetros de escritura pedidos (session-at-once). No se escribió nada: el disco sigue en blanco. Prueba con otra velocidad u otro disco. Detalle: {0}</value></data>
   <data name="Burn_DriveError" xml:space="preserve"><value>La unidad informó un error: {0}</value></data>
   <data name="Burn_TransportError" xml:space="preserve"><value>Falló la conexión con la unidad (¿se desconectó?): {0}</value></data>
   <data name="Burn_EraseFailed" xml:space="preserve"><value>No se pudo borrar el CD-RW: {0}</value></data>

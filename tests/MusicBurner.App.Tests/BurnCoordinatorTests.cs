@@ -226,7 +226,7 @@ public sealed class BurnCoordinatorTests : IDisposable
     public async Task Burn_UsedCdrw_AsksEraseThenBurns()
     {
         var blankRw = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw };
-        _media.Current = blankRw with { State = MediaState.Closed, LastLeadOutLba = 0, CdTextCapable = false };
+        _media.Current = blankRw with { State = MediaState.Closed, CdTextCapable = false };
         _eraser.OnErase = () => _media.Current = blankRw;
         _prompts.EraseAnswer = true;
 
@@ -238,6 +238,121 @@ public sealed class BurnCoordinatorTests : IDisposable
         _burner.Calls.Should().Be(1);
         _burner.LastCdText.Should().NotBeNull("CD-Text capability is read again after the erase");
         _ui.Kinds.Should().ContainInOrder(LcdUpdateKind.Preparing, LcdUpdateKind.Erasing, LcdUpdateKind.Rec);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_OverCapacity_BlockedBeforeErasing()
+    {
+        // A 5-minute CD-RW cannot hold 12 minutes: nothing is asked or erased.
+        _media.Current = FakeMediaInfo.BlankCdR80 with
+        {
+            Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 5 * 60 * 75,
+        };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("OverCapacity");
+        _prompts.EraseAsked.Should().Be(0);
+        _eraser.Count.Should().Be(0);
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_CapacityUnknown_BlockedBeforeErasing()
+    {
+        _media.Current = FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 0 };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("CapacityUnknown");
+        _eraser.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_UsedCdrw_SimulationNotSupportedByMedium_BlockedBeforeErasing()
+    {
+        _settings.TestWrite = true;
+        _prompts.FirstSimulationAnswer = true;
+        _media.Current = FakeMediaInfo.BlankCdR80 with
+        {
+            Kind = MediaKind.CdRw, State = MediaState.Closed, TestWriteCapable = false,
+        };
+        _prompts.EraseAnswer = true;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("TestWriteUnsupported");
+        _eraser.Count.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Copies_UsedCdrwTooSmall_KeepsWaiting()
+    {
+        _settings.Copies = 2;
+        var polls = 0;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _prompts.EraseAnswer = true;
+        _delay = (_, _) =>
+        {
+            // First a used 5-minute CD-RW (too small: never erased), then a blank CD-R.
+            _media.Current = ++polls == 1
+                ? FakeMediaInfo.BlankCdR80 with { Kind = MediaKind.CdRw, State = MediaState.Closed, LastLeadOutLba = 5 * 60 * 75 }
+                : FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _eraser.Count.Should().Be(0);
+        _prompts.EraseAsked.Should().Be(0);
+        _burner.Calls.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Burn_ClosedAudioDisc_Blocked()
+    {
+        _media.Current = new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, true, true, 141_975);
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Blocked);
+        outcome.Code.Should().Be("DiscNotUsable");
+        _burner.Calls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_ReloadedAsClosedAudioCdRom_NotHonored()
+    {
+        // The GU90N reports a finalized CD-R with the CD-ROM profile 0008h: that is a written disc, not "unreadable".
+        _settings.TestWrite = true;
+        var closedRom = new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, true, true, 141_975);
+        _burner.OnBurn = () => _media.Current = closedRom;
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            _media.Current = closedRom;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Code.Should().Be("TestWriteNotHonored");
+        outcome.BurnedDespiteSimulation.Should().BeTrue();
+    }
+
+    [Fact]
+    public void BurnMessages_WriteParametersNotHonored_BothLanguages()
+    {
+        BurnMessages.ForCode("WriteParametersNotHonored", "page 05h").Should()
+                    .Contain("write settings").And.Contain("still blank").And.Contain("page 05h");
+        Localizer.Instance.Language = "es";
+        BurnMessages.ForCode("WriteParametersNotHonored", "page 05h").Should()
+                    .Contain("parámetros de escritura").And.Contain("en blanco").And.Contain("page 05h");
     }
 
     [Fact]

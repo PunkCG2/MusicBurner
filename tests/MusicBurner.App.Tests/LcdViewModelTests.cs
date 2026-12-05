@@ -112,6 +112,77 @@ public sealed class LcdViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Lcd_UsedCdRw_Fits_RecEnabled()
+    {
+        _lcd.Update(Blank80 with { Kind = MediaKind.CdRw, State = MediaState.Closed }, Sectors57m10s, 41, 12, 3,
+                    TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.EraseRw);
+        _lcd.CanRecord.Should().BeTrue("REC runs the erase confirmation, the erase and the burn");
+    }
+
+    [Fact]
+    public void Lcd_UsedCdRw_OverCapacityOrCdTextOver_RecDisabled()
+    {
+        var used = Blank80 with { Kind = MediaKind.CdRw, State = MediaState.Appendable };
+
+        _lcd.Update(used, ((82 * 60) + 11) * 75, 41, 12, 3, TimeSpan.Zero);
+        _lcd.State.Should().Be(LcdState.Over);
+        _lcd.CanRecord.Should().BeFalse();
+
+        _lcd.Update(used, Sectors57m10s, 100.5, 12, 3, TimeSpan.Zero);
+        _lcd.State.Should().Be(LcdState.CdTextOver);
+        _lcd.CanRecord.Should().BeFalse();
+
+        _lcd.Update(used with { LastLeadOutLba = 0 }, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+        _lcd.State.Should().Be(LcdState.EraseRw);
+        _lcd.CanRecord.Should().BeFalse("the capacity is unknown: it must be known before erasing");
+
+        _lcd.Update(used, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+        _lcd.CanRecord.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Lcd_ClosedAudioCdRom_ShowsClosedDiscWithTocLength()
+    {
+        var closed = new MediaInfo(MediaKind.CdRom, MediaState.Closed, 0, 0, [], false, true, true,
+                                   TocLeadOutLba: ((31 * 60) + 33) * 75);
+
+        _lcd.Update(closed, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.ClosedDisc);
+        _lcd.StateText.Should().Be("CLOSED DISC · 31:33");
+        _lcd.CanRecord.Should().BeFalse();
+        _lcd.StatusLine.Should().NotContain("UNKNOWN");
+
+        Localizer.Instance.Language = "es";
+        _lcd.StateText.Should().Be("DISCO CERRADO · 31:33");
+    }
+
+    [Fact]
+    public void Lcd_ClosedCdrWithAudioToc_ShowsClosedDisc()
+    {
+        _lcd.Update(Blank80 with { State = MediaState.Closed, TocLeadOutLba = 141_975 }, 0, 0, 0, 3, TimeSpan.Zero);
+
+        _lcd.State.Should().Be(LcdState.ClosedDisc);
+        _lcd.StateText.Should().Be("CLOSED DISC · 31:33");
+        _lcd.StatusLine.Should().Contain("CD-R");
+    }
+
+    [Fact]
+    public void Lcd_OperationDisablesRecord()
+    {
+        _lcd.Update(Blank80, Sectors57m10s, 41, 12, 3, TimeSpan.Zero);
+        _lcd.CanRecord.Should().BeTrue();
+
+        _lcd.ShowRec(0.1, 16);
+        _lcd.CanRecord.Should().BeFalse();
+
+        _lcd.EndOperation();
+        _lcd.CanRecord.Should().BeTrue();
+    }
+
+    [Fact]
     public void Lcd_MiniCd_UsesMiniLabelAndScale()
     {
         _lcd.Update(Blank80 with { LastLeadOutLba = 24 * 60 * 75 }, 0, 0, 0, 3, TimeSpan.Zero);

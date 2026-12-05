@@ -250,6 +250,84 @@ public class MediaInfoProviderTests
         t.CallsOf(0x55).Should().BeEmpty();
     }
 
+    /// <summary>tests/fixtures/synthetic/&lt;set&gt; found by walking up from the test binaries.</summary>
+    private static string SyntheticFixture(string set)
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d != null; d = d.Parent)
+        {
+            var candidate = Path.Combine(d.FullName, "tests", "fixtures", "synthetic", set);
+            if (Directory.Exists(candidate)) return candidate;
+        }
+
+        throw new DirectoryNotFoundException($"tests/fixtures/synthetic/{set}");
+    }
+
+    [Fact]
+    public void MediaInfo_Profile0008WithAudioToc_ClosedAudioDisc()
+    {
+        // A finalized audio CD-R that the drive reports as CD-ROM (profile 0008h): closed, TOC length 31:33.
+        var t = FakeTransport.FromDirectory(SyntheticFixture("closed-audio-0008"));
+
+        var info = Query(t);
+
+        info.Kind.Should().Be(MediaKind.CdRom);
+        info.State.Should().Be(MediaState.Closed);
+        info.TocLeadOutLba.Should().Be(((31 * 60) + 33) * 75);
+        info.ClosedAudio.Should().BeTrue();
+        info.CdTextCapable.Should().BeFalse();
+        info.WriteSpeedsX.Should().BeEmpty();
+        t.CallsOf(0x55).Should().BeEmpty("a closed disc is never probed");
+    }
+
+    [Fact]
+    public void MediaInfo_Profile0008DataOnly_IsOther()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x46, SyntheticDrive.Configuration(0x0008));
+        t.On(0x51, SyntheticDrive.DiscInformation(status: 2));
+        t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 0, _ => FakeResponse.Data(SyntheticDrive.Toc(1000, data: true)));
+
+        var info = Query(t);
+
+        info.Kind.Should().Be(MediaKind.Other);
+        info.ClosedAudio.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MediaInfo_Profile0008TocUnreadable_IsOther()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x46, SyntheticDrive.Configuration(0x0008));
+        t.On(0x51, SyntheticDrive.DiscInformation(status: 2));
+        t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 0, _ => FakeResponse.Check(5, 0x24, 0));
+
+        Query(t).Kind.Should().Be(MediaKind.Other);
+    }
+
+    [Fact]
+    public void MediaInfo_ClosedCdrWithAudioToc_ReportsTocLength()
+    {
+        var t = SyntheticDrive.BlankCdr();
+        t.On(0x51, SyntheticDrive.DiscInformation(status: 2));
+        t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 0, _ => FakeResponse.Data(SyntheticDrive.Toc(141_975)));
+
+        var info = Query(t);
+
+        info.Kind.Should().Be(MediaKind.CdR);
+        info.State.Should().Be(MediaState.Closed);
+        info.TocLeadOutLba.Should().Be(141_975);
+        info.ClosedAudio.Should().BeTrue();
+    }
+
+    [Fact]
+    public void MediaInfo_BlankCdr_DoesNotReadToc()
+    {
+        var t = SyntheticDrive.BlankCdr();
+
+        Query(t).TocLeadOutLba.Should().Be(0);
+        t.CallsOf(0x43).Where(c => (c.Cdb[2] & 0x0F) == 0).Should().BeEmpty();
+    }
+
     [Fact]
     public void MediaInfo_UnitAttention_RetriesTestUnitReady()
     {
