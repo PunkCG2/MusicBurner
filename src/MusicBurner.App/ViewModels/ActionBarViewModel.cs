@@ -16,7 +16,8 @@ public sealed class ActionFailedEventArgs(string messageKey, string detail) : Ev
 }
 
 /// <summary>
-/// Action bar (spec §6.1 point 4): <c>+ Add</c>, eject, the Extra toggle, the speed dropdown and REC.
+/// Action bar (spec §6.1 point 4): <c>+ Add</c>, eject, the Extra and "eject when done" toggles, the speed dropdown
+/// and REC.
 /// Adding tracks and burning are owned by other components; this model raises <see cref="AddRequested"/>
 /// and <see cref="RecRequested"/>.
 /// </summary>
@@ -31,6 +32,7 @@ public sealed partial class ActionBarViewModel : ObservableObject
         _settings = settings;
         _drive = drive;
         ExtraVisible = settings.ExtraDefault;
+        EjectWhenDone = settings.EjectWhenDone;
         SetDriveSpeeds([]);
     }
 
@@ -92,6 +94,15 @@ public sealed partial class ActionBarViewModel : ObservableObject
     /// <summary>"Extra" columns toggle (spec §6.3).</summary>
     [ObservableProperty]
     private bool extraVisible;
+
+    /// <summary>
+    /// "Eject CD when done": the disc is ejected when a run ends successfully. Written to
+    /// <see cref="AppSettings.EjectWhenDone"/> at once (the main window saves it).
+    /// </summary>
+    [ObservableProperty]
+    private bool ejectWhenDone;
+
+    partial void OnEjectWhenDoneChanged(bool value) => _settings.EjectWhenDone = value;
 
     /// <summary>Selected speed in ×.</summary>
     public int SelectedSpeedX => SelectedSpeed?.Value.X ?? _settings.SpeedX;

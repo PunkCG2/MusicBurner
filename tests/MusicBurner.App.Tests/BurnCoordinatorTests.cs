@@ -19,7 +19,8 @@ public sealed class BurnCoordinatorTests : IDisposable
 {
     private static readonly DriveId Drive = new("demo-f", "F: GU90N");
     private readonly string _previousLanguage = Localizer.Instance.Language;
-    private readonly AppSettings _settings = new(CultureInfo.InvariantCulture) { Verify = false };
+    // Eject-when-done off: the eject counts of the tests below are those of the run itself.
+    private readonly AppSettings _settings = new(CultureInfo.InvariantCulture) { Verify = false, EjectWhenDone = false };
     private readonly MutableMedia _media = new();
     private readonly TestWatcher _watcher = new();
     private readonly RecordingBurner _burner = new();
@@ -369,6 +370,76 @@ public sealed class BurnCoordinatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Burn_EjectWhenDone_EjectsOnceAfterVerify()
+    {
+        _settings.EjectWhenDone = true;
+        _settings.Verify = true;
+        var ejectedAfterVerify = false;
+        _handling.OnEject = () => ejectedAfterVerify = _verifier.Calls == 1;
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _verifier.Calls.Should().Be(1);
+        _handling.EjectCount.Should().Be(1);
+        ejectedAfterVerify.Should().BeTrue("the disc is ejected only after the verification");
+    }
+
+    [Fact]
+    public async Task Burn_EjectWhenDoneOff_DoesNotEject()
+    {
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        _handling.EjectCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_EjectWhenDone_Failure_DoesNotEject()
+    {
+        _settings.EjectWhenDone = true;
+        _burner.Throw = new BurnException("TransportError", "device removed");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Failed);
+        _handling.EjectCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Burn_EjectWhenDone_EjectFails_StillSuccess()
+    {
+        _settings.EjectWhenDone = true;
+        _handling.OnEject = () => throw new OpticalException("eject refused");
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success, "the eject is best effort");
+        _handling.EjectCount.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Burn_EjectWhenDone_Copies2_EjectsBetweenAndOnceAtTheEnd()
+    {
+        _settings.EjectWhenDone = true;
+        _settings.Copies = 2;
+        var polls = 0;
+        _burner.OnBurn = () => _media.Current = FakeMediaInfo.BlankCdR80 with { State = MediaState.Closed };
+        _handling.OnEject = () => _media.Current = null;
+        _delay = (_, _) =>
+        {
+            if (++polls % 2 == 0) _media.Current = FakeMediaInfo.BlankCdR80;
+            return Task.CompletedTask;
+        };
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(2);
+        _handling.EjectCount.Should().Be(2, "one eject between the copies, one after the last copy");
+    }
+
+    [Fact]
     public async Task Burn_Copies3_EjectsAndWaitsForBlankBetween()
     {
         _settings.Copies = 3;
@@ -599,6 +670,21 @@ public sealed class BurnCoordinatorTests : IDisposable
             _media.Current = FakeMediaInfo.BlankCdR80;
             return Task.CompletedTask;
         };
+    }
+
+    [Fact]
+    public async Task Burn_Simulation_EjectWhenDone_KeepsTheReloadFlowOnly()
+    {
+        _watcher.Transport = () => new InquiryTransport("HL-DT-ST", "DVD+-RW GU90N", "A1C2");
+        _settings.TestWrite = true;
+        _settings.EjectWhenDone = true;
+        PhantomClosedAfterSimulation();
+
+        var outcome = await RunAsync(Project());
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.Simulated.Should().BeTrue();
+        _handling.EjectCount.Should().Be(1, "only the reload eject of the simulation check; no extra eject at the end");
     }
 
     [Fact]

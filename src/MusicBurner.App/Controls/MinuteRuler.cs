@@ -13,7 +13,8 @@ public readonly record struct Tick(double Minute, bool Major, string? Label);
 /// Minute scale drawn above the LCD fill bar (spec §6.2, hifi-v3.html): minor marks every 5 min,
 /// numbered every 10; Mini CD (see <see cref="DiscScale"/>) uses marks every minute, numbered every 4; a final
 /// mark at the disc capacity reads "NN min". A regular label within 5 % of the capacity from the final mark is
-/// hidden. Marks are half size: minor 2.5 px, major 4.5 px, final 6 px × 2 px.
+/// hidden. Marks are half size: minor 2.5 px, major 4.5 px, final 6 px × 2 px. While a burn or verification runs
+/// (<see cref="PercentScale"/>) the same ruler reads 0..100 %: marks every 5 %, numbered every 10, final "100 %".
 /// </summary>
 public sealed class MinuteRuler : Control
 {
@@ -21,12 +22,16 @@ public sealed class MinuteRuler : Control
     private const double MajorHeight = 4.5;
     private const double FinalHeight = 6;
     private const double FinalWidth = 2;
-    private const double LabelSize = 9;
+    private const double LabelSize = 11;
     private const double LabelGap = 4;
 
     /// <summary>Disc capacity in minutes.</summary>
     public static readonly StyledProperty<double> CapacityMinutesProperty =
         AvaloniaProperty.Register<MinuteRuler, double>(nameof(CapacityMinutes), 80);
+
+    /// <summary>Percent scale (0..100 %) instead of minutes: the bar shows the progress of a burn or verification.</summary>
+    public static readonly StyledProperty<bool> PercentScaleProperty =
+        AvaloniaProperty.Register<MinuteRuler, bool>(nameof(PercentScale));
 
     /// <summary>Minor mark brush.</summary>
     public static readonly StyledProperty<IBrush?> MinorBrushProperty =
@@ -50,13 +55,16 @@ public sealed class MinuteRuler : Control
 
     static MinuteRuler()
     {
-        AffectsRender<MinuteRuler>(CapacityMinutesProperty, MinorBrushProperty, MajorBrushProperty,
+        AffectsRender<MinuteRuler>(CapacityMinutesProperty, PercentScaleProperty, MinorBrushProperty, MajorBrushProperty,
                                    LabelBrushProperty, FinalBrushProperty, FontFamilyProperty);
-        HeightProperty.OverrideDefaultValue<MinuteRuler>(14);
+        HeightProperty.OverrideDefaultValue<MinuteRuler>(17);
     }
 
     /// <inheritdoc cref="CapacityMinutesProperty"/>
     public double CapacityMinutes { get => GetValue(CapacityMinutesProperty); set => SetValue(CapacityMinutesProperty, value); }
+
+    /// <inheritdoc cref="PercentScaleProperty"/>
+    public bool PercentScale { get => GetValue(PercentScaleProperty); set => SetValue(PercentScaleProperty, value); }
 
     /// <inheritdoc cref="MinorBrushProperty"/>
     public IBrush? MinorBrush { get => GetValue(MinorBrushProperty); set => SetValue(MinorBrushProperty, value); }
@@ -95,13 +103,24 @@ public sealed class MinuteRuler : Control
         return ticks;
     }
 
+    /// <summary>
+    /// Percent marks (0..100): minor every 5, numbered every 10 like an 100-minute disc, final mark "100 %"; the
+    /// <see cref="Tick.Minute"/> of each mark holds its percentage.
+    /// </summary>
+    public static IReadOnlyList<Tick> PercentTicks()
+    {
+        var ticks = Ticks(100).ToList();
+        ticks[^1] = ticks[^1] with { Label = "100 %" };
+        return ticks;
+    }
+
     /// <inheritdoc />
     public override void Render(DrawingContext context)
     {
         var w = Bounds.Width;
         var h = Bounds.Height;
-        var cap = CapacityMinutes;
-        var ticks = Ticks(cap);
+        var cap = PercentScale ? 100 : CapacityMinutes;
+        var ticks = PercentScale ? PercentTicks() : Ticks(cap);
         if (w <= 0 || ticks.Count == 0) return;
 
         var typeface = new Typeface(FontFamily);

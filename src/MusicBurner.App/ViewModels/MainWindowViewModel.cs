@@ -296,7 +296,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         return outcome;
     }
 
-    /// <summary>Cancels a running REC (the view warns first that a CD-R being written becomes unusable).</summary>
+    /// <summary>
+    /// Resource key of the stop confirmation: while verifying, the disc is already written and stopping only skips the
+    /// check; otherwise a CD-R being written becomes unusable.
+    /// </summary>
+    public string CancelConfirmTextKey => Lcd.IsVerifying ? "CancelConfirmTextVerify" : "CancelConfirmText";
+
+    /// <summary>Resource key of the confirmation shown when the window is closed during a run (phase-aware too).</summary>
+    public string CloseBurningTextKey => Lcd.IsVerifying ? "CloseVerifyingText" : "CloseBurningText";
+
+    /// <summary>Cancels a running REC (the view asks first, see <see cref="CancelConfirmTextKey"/>).</summary>
     public void CancelBurn() => _burnCts?.Cancel();
 
     private int _busyOps;
@@ -366,6 +375,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
+        else if (e.PropertyName == nameof(ActionBarViewModel.EjectWhenDone)) Store.Save(Settings);
         else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.ExtraVisible)) Tracks.ExtraVisible = ActionBar.ExtraVisible;
         else if (Tracks is not null && e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Tracks.IsLocked = ActionBar.IsBurning || _busyOps > 0;
     }

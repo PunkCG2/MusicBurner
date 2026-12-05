@@ -9,7 +9,7 @@
         Title="{Binding WindowTitle}"
         Icon="avares://MusicBurner.App/Assets/MusicBurner.ico"
         Width="780" Height="640"
-        MinWidth="640" MinHeight="510"
+        MinWidth="640" MinHeight="526"
         WindowStartupLocation="CenterScreen">
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">
@@ -32,7 +32,7 @@
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
         <Button Grid.Column="0" Classes="flat" Content="{loc:Loc FooterOptions}" Click="OnOptions" IsEnabled="{Binding !IsBurning}" />
         <!-- Project file (spec §11.3) and "Save tags to files" (spec §11.2). -->
-        <Button Grid.Column="1" Classes="flat" Content="{loc:Loc FooterProject}" IsEnabled="{Binding !IsBurning}">
+        <Button Grid.Column="1" Classes="flat" Margin="10,0,0,0" Content="{loc:Loc FooterProject}" IsEnabled="{Binding !IsBurning}">
           <Button.Flyout>
             <MenuFlyout Placement="TopEdgeAlignedLeft">
               <MenuItem Header="{loc:Loc MenuNew}" InputGesture="Ctrl+N" Click="OnNew" />
