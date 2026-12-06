@@ -117,6 +117,14 @@ public interface IBurnPrompts
 
     /// <summary>First simulation on a drive not yet confirmed: some drives ignore it and burn for real. Continue? (default No)</summary>
     Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Copy <paramref name="copy"/> of <paramref name="copies"/> failed its verification (a failed
+    /// <paramref name="report"/>, or a verification that could not finish: <paramref name="warning"/> code such as
+    /// <c>VerifyFailed:...</c> / <c>VerifyNoToc</c>). Asked right away, only when more copies remain. True = go on with
+    /// the next copy (default), false = stop the run (<c>StoppedAfterVerifyError</c>).
+    /// </summary>
+    Task<bool> ContinueAfterVerifyErrorAsync(VerifyReport? report, string? warning, int copy, int copies, CancellationToken ct);
 }
 
 /// <summary>
@@ -456,16 +464,45 @@ public sealed class BurnCoordinator
                     }
 
                     // 6. Refresh and verify.
-                    if (s.Verify) await VerifyAsync(layout, image).ConfigureAwait(false);
+                    if (!s.Verify) continue;
+                    var (report, warning) = await VerifyAsync(layout, image).ConfigureAwait(false);
+                    if (copy < copies && (report is { Ok: false } || warning is not null))
+                    {
+                        // A failed copy is reported at once, before the next disc: the user decides whether to go on.
+                        if (report is null)
+                        {
+                            // The verification could not finish: the LCD says so (VERIFY ERR) while the question is open.
+                            ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: 1));
+                        }
+
+                        if (!await AskContinue(report, warning, copy, copies).ConfigureAwait(false))
+                        {
+                            await EjectWhenDoneAsync().ConfigureAwait(false);
+                            return Outcome(BurnResult.Cancelled, "StoppedAfterVerifyError",
+                                           copy.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        }
+                    }
                 }
             }
 
-            // "Eject CD when done" (best effort, after the verification of the last copy). A simulation keeps its own
-            // reload flow: the disc was already ejected and reinserted to check it.
-            if (s.EjectWhenDone && !_testWrite) await Task.Run(() => Eject(), CancellationToken.None).ConfigureAwait(false);
-
+            await EjectWhenDoneAsync().ConfigureAwait(false);
             return Outcome(BurnResult.Success);
         }
+
+        /// <summary>
+        /// "Eject CD when done" (best effort, after the verification of the last copy). A simulation keeps its own
+        /// reload flow: the disc was already ejected and reinserted to check it.
+        /// </summary>
+        private async Task EjectWhenDoneAsync()
+        {
+            if (s.EjectWhenDone && !_testWrite) await Task.Run(() => Eject(), CancellationToken.None).ConfigureAwait(false);
+        }
+
+        /// <summary>Asks whether to go on after a failed verification; no prompts means "continue" (unattended run).</summary>
+        private Task<bool> AskContinue(VerifyReport? report, string? warning, int copy, int copies) =>
+            prompts is null
+                ? Task.FromResult(true)
+                : OnContext(() => prompts.ContinueAfterVerifyErrorAsync(report, warning, copy, copies, ct));
 
         private BurnOutcome Blocked(string code, string? detail = null) => Outcome(BurnResult.Blocked, code, detail);
 
@@ -670,8 +707,9 @@ public sealed class BurnCoordinator
         /// Refresh and verify one written disc. Any failure here (drive, image file, decoder backend) is a
         /// <c>VerifyFailed</c> warning: the burn itself succeeded and keeps its copies and earlier reports. A disc lost
         /// during the verification (ejected right after the burn, or changed) is asked for again and verified once more.
+        /// Returns the report added to the run, or the warning code added instead.
         /// </summary>
-        private async Task VerifyAsync(DiscLayout layout, IDisposablePcmImage image)
+        private async Task<(VerifyReport? Report, string? Warning)> VerifyAsync(DiscLayout layout, IDisposablePcmImage image)
         {
             ui.Report(new LcdUpdate(LcdUpdateKind.Verify));
             try
@@ -682,7 +720,7 @@ public sealed class BurnCoordinator
                     if (!await RefreshAsync(t).ConfigureAwait(false))
                     {
                         _warnings.Add("VerifyNoToc");
-                        return;
+                        return (null, "VerifyNoToc");
                     }
 
                     var last = -1;
@@ -710,13 +748,15 @@ public sealed class BurnCoordinator
                     ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
                                             CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable,
                                             Sampled: report.Sampled));
-                    return;
+                    return (report, null);
                 }
             }
             catch (Exception ex) when (ex is OpticalException or IOException or UnauthorizedAccessException
                                            or MusicBurner.Audio.Native.AudioBackendException)
             {
-                _warnings.Add("VerifyFailed:" + ex.Message);
+                var warning = "VerifyFailed:" + ex.Message;
+                _warnings.Add(warning);
+                return (null, warning);
             }
         }
 

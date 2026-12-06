@@ -86,7 +86,7 @@ public sealed partial class LcdViewModel : ObservableObject
     /// Set by the window for the whole run.
     /// </summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanEditCopies), nameof(CopiesText))]
+    [NotifyPropertyChangedFor(nameof(CanEditCopies), nameof(CopiesText), nameof(IsDiscSpinning))]
     private bool isOperationActive;
 
     /// <summary>Copy being written during a run (1-based); 0 before the first one.</summary>
@@ -98,6 +98,15 @@ public sealed partial class LcdViewModel : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CopiesText))]
     private int totalCopies;
+
+    /// <summary>
+    /// The CD icon turns: an operation runs and the drive is working. It stands still while the run waits for the user
+    /// (insert the next disc, close the tray, reload for the simulation check) and on a verification result (e.g. while
+    /// asking whether to go on after <c>VERIFY ERR</c>).
+    /// </summary>
+    public bool IsDiscSpinning =>
+        IsOperationActive && State is not (LcdState.InsertDisc or LcdState.CloseTray or LcdState.ReloadDisc
+                                           or LcdState.VerifyOk or LcdState.VerifyErr);
 
     /// <summary>The copies field can be changed (not during a disc operation).</summary>
     public bool CanEditCopies => !IsOperationActive;
@@ -158,7 +167,7 @@ public sealed partial class LcdViewModel : ObservableObject
 
     /// <summary>Current state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert), nameof(IsVerifying))]
+    [NotifyPropertyChangedFor(nameof(IsOver), nameof(IsInactive), nameof(HasAlert), nameof(IsVerifying), nameof(IsDiscSpinning))]
     private LcdState state;
 
     /// <summary>

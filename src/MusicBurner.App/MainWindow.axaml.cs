@@ -8,6 +8,7 @@ using MusicBurner.App.Services;
 using MusicBurner.App.ViewModels;
 using MusicBurner.App.Views;
 using MusicBurner.Core.Project;
+using MusicBurner.Optical;
 
 namespace MusicBurner.App;
 
@@ -347,5 +348,9 @@ public partial class MainWindow : Window
             var loc = Localizer.Instance;
             return Dialogs.ConfirmAsync(owner, loc["NoCdTextTitle"], loc["NoCdTextText"]);
         }
+
+        public Task<bool> ContinueAfterVerifyErrorAsync(VerifyReport? report, string? warning, int copy, int copies,
+                                                        CancellationToken ct) =>
+            Dialogs.ContinueAfterVerifyErrorAsync(owner, report, warning, copy, copies);
     }
 }
