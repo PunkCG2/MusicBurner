@@ -299,6 +299,29 @@ public sealed class LcdViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Lcd_DiscSpins_OnlyWhileTheDriveWorks()
+    {
+        _lcd.IsDiscSpinning.Should().BeFalse("idle");
+        _lcd.IsOperationActive = true;
+        _lcd.ShowRec(0.5, 16);
+        _lcd.IsDiscSpinning.Should().BeTrue();
+        _lcd.ShowVerify(0.2);
+        _lcd.IsDiscSpinning.Should().BeTrue();
+
+        _lcd.ShowVerifyResult(3);
+        _lcd.IsDiscSpinning.Should().BeFalse("VERIFY ERR: waiting for the user's answer");
+        _lcd.ShowInsertDisc(2, 3);
+        _lcd.IsDiscSpinning.Should().BeFalse("waiting for the next disc");
+        _lcd.ShowCloseTray();
+        _lcd.IsDiscSpinning.Should().BeFalse();
+        _lcd.ShowErasing();
+        _lcd.IsDiscSpinning.Should().BeTrue();
+
+        _lcd.IsOperationActive = false;
+        _lcd.IsDiscSpinning.Should().BeFalse();
+    }
+
+    [Fact]
     public void Lcd_SingleCopyRun_KeepsCopiesText()
     {
         _lcd.IsOperationActive = true;

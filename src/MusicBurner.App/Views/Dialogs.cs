@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using MusicBurner.App.Localization;
 using MusicBurner.App.Services;
+using MusicBurner.Optical;
 
 namespace MusicBurner.App.Views;
 
@@ -213,17 +214,7 @@ internal static class Dialogs
         var dialog = CreateWindow(title);
         var ok = new Button { Content = loc["PromptOk"], IsDefault = true, IsCancel = true, Classes = { "hifi" } };
         ok.Click += (_, _) => dialog.Close();
-        Control middle = details is null
-            ? new Panel()
-            : new TextBox
-            {
-                Text = details,
-                IsReadOnly = true,
-                TextWrapping = TextWrapping.NoWrap,
-                FontFamily = new FontFamily("Consolas, Cascadia Mono, monospace"),
-                MaxHeight = 320,
-                MinWidth = 460,
-            };
+        Control middle = details is null ? new Panel() : ReportBox(details);
         var message = Text(text);
         if (critical)
         {
@@ -246,36 +237,103 @@ internal static class Dialogs
         // The drive burned for real during a simulation: its own title, so it cannot be mistaken for a routine error.
         var title = o.BurnedDespiteSimulation ? loc["BurnRealDespiteSimulationTitle"] : loc["BurnResultTitle"];
         // A failed verification is as important as a failed burn: shown in the warning style too.
-        var critical = o.BurnedDespiteSimulation || (o.Result == BurnResult.Success && !o.VerifyOk);
+        var critical = o.BurnedDespiteSimulation || (o.Result == BurnResult.Success && !o.VerifyOk)
+                       || o.Code == "StoppedAfterVerifyError";
         return ShowMessageAsync(owner, title, text, o.Reports.Count == 0 ? null : VerifyReportText(o), critical);
     }
 
-    /// <summary>Per-track report: OK, differing sectors, C2 errors, CRC32, plus TOC, CD-Text and read offset.</summary>
-    public static string VerifyReportText(BurnOutcome o)
+    /// <summary>
+    /// Copy <paramref name="copy"/> of <paramref name="copies"/> failed its verification: shows its report (or the
+    /// reason the verification could not finish) right away. True = continue with the next copy (default button),
+    /// false = stop (also Escape or closing the dialog).
+    /// </summary>
+    public static async Task<bool> ContinueAfterVerifyErrorAsync(Window owner, VerifyReport? report, string? warning,
+                                                                 int copy, int copies)
     {
         var loc = Localizer.Instance;
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var answer = false;
+        var dialog = CreateWindow(loc["VerifyErrorPromptTitle"]);
+        var next = new Button { Content = loc.Format("VerifyErrorPromptContinue", copy + 1), IsDefault = true, Classes = { "hifi" } };
+        var stop = new Button { Content = loc["VerifyErrorPromptStop"], IsCancel = true, Classes = { "hifi" } };
+        next.Click += (_, _) =>
+        {
+            answer = true;
+            dialog.Close();
+        };
+        stop.Click += (_, _) => dialog.Close();
+
+        var text = loc.Format("VerifyErrorPromptText", copy, copies);
+        if (warning is not null) text += Environment.NewLine + BurnMessages.WarningText(warning, loc);
+        // Same warning style as a failed burn: bold, in the warning color.
+        var message = Text(text);
+        message.FontWeight = FontWeight.Bold;
+        message.Bind(TextBlock.ForegroundProperty, message.GetResourceObservable("WarningBrush"));
+        Control middle = report is null ? new Panel() : ReportBox(VerifyReportText(report));
+        dialog.Content = Layout(message, middle, next, stop);
+        await dialog.ShowDialog(owner);
+        return answer;
+    }
+
+    /// <summary>Every verification report of <paramref name="o"/>, headed by its copy number when there are several.</summary>
+    public static string VerifyReportText(BurnOutcome o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        var loc = Localizer.Instance;
         var sb = new System.Text.StringBuilder();
         for (var i = 0; i < o.Reports.Count; i++)
         {
-            var r = o.Reports[i];
             if (o.Reports.Count > 1) sb.AppendLine(loc.Format("VerifyReportCopy", i + 1));
-            sb.AppendLine(loc.Format("VerifyReportToc", r.TocOk ? loc["VerifyOkWord"] : loc["VerifyFailWord"]));
-            sb.AppendLine(loc.Format("VerifyReportCdText", loc["VerifyCdText_" + r.CdText]));
-            sb.AppendLine(loc.Format("VerifyReportOffset", r.ReadOffsetSamples));
-            if (r.Sampled) sb.AppendLine(BurnMessages.QuickCoverageText(r.Coverage, loc));
-            sb.AppendLine(loc["VerifyReportColumns"]);
-            foreach (var t in r.Tracks)
-            {
-                sb.AppendLine(string.Create(inv,
-                    $"{t.Number,2}  {(t.Ok ? loc["VerifyOkWord"] : loc["VerifyFailWord"]),-6}  {t.DifferingSectors,8}  {t.C2Errors,6}  {t.Crc32:X8}"));
-            }
-
+            sb.AppendLine(VerifyReportText(o.Reports[i]));
             sb.AppendLine();
         }
 
         return sb.ToString().TrimEnd();
     }
+
+    /// <summary>
+    /// One report: TOC, CD-Text (with the read-back detail on a mismatch), read offset, quick-verification coverage,
+    /// then per track: OK, differing sectors, C2 errors, CRC32.
+    /// </summary>
+    public static string VerifyReportText(VerifyReport r)
+    {
+        ArgumentNullException.ThrowIfNull(r);
+        var loc = Localizer.Instance;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine(loc.Format("VerifyReportToc", r.TocOk ? loc["VerifyOkWord"] : loc["VerifyFailWord"]));
+        sb.AppendLine(loc.Format("VerifyReportCdText", loc["VerifyCdText_" + r.CdText]));
+        if (r.CdText == CdTextVerify.Mismatch && r.CdTextDetail is { } d)
+        {
+            var line = loc.Format("VerifyReportCdTextDetail", d.Reads, d.BadCrcPacks, d.ExpectedPacks);
+            if (d.Differences.Count > 0) line += loc.Format("VerifyReportCdTextFields", string.Join(", ", d.Differences));
+            sb.AppendLine(line);
+            // Different fields point to the data written; bad CRCs alone point to the read (disc or drive).
+            if (d.Differences.Count > 0) sb.AppendLine(loc["VerifyCdTextHintData"]);
+            else if (d.BadCrcPacks > 0) sb.AppendLine(loc["VerifyCdTextHintRead"]);
+        }
+
+        sb.AppendLine(loc.Format("VerifyReportOffset", r.ReadOffsetSamples));
+        if (r.Sampled) sb.AppendLine(BurnMessages.QuickCoverageText(r.Coverage, loc));
+        sb.AppendLine(loc["VerifyReportColumns"]);
+        foreach (var t in r.Tracks)
+        {
+            sb.AppendLine(string.Create(inv,
+                $"{t.Number,2}  {(t.Ok ? loc["VerifyOkWord"] : loc["VerifyFailWord"]),-6}  {t.DifferingSectors,8}  {t.C2Errors,6}  {t.Crc32:X8}"));
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    /// <summary>Read-only monospace box for a report.</summary>
+    private static TextBox ReportBox(string text) => new()
+    {
+        Text = text,
+        IsReadOnly = true,
+        TextWrapping = TextWrapping.NoWrap,
+        FontFamily = new FontFamily("Consolas, Cascadia Mono, monospace"),
+        MaxHeight = 320,
+        MinWidth = 460,
+    };
 
     private static TextBlock Text(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 520 };
 

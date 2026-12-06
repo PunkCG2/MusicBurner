@@ -618,6 +618,167 @@ public sealed class BurnCoordinatorTests : IDisposable
         BurnMessages.OutcomeText(outcome, 1).Should().Be("Burn completed: 1 of 1 copies.");
     }
 
+    // ------------------------------------------------- verification error between copies
+
+    [Fact]
+    public async Task Burn_VerifyErrorOnCopy2Of3_AsksAtOnce_ContinueBurnsTheRest()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 3;
+        _verifier.FailingSectors = 4;
+        _verifier.FailOnCall = 2;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+        var lcd = new LcdViewModel(_settings) { IsOperationActive = true };
+        int? burnsWhenAsked = null;
+        LcdState? stateWhenAsked = null;
+        bool? spinningWhenAsked = null;
+        _prompts.OnVerifyErrorAsked = () =>
+        {
+            burnsWhenAsked = _burner.Calls;
+            stateWhenAsked = lcd.State;
+            spinningWhenAsked = lcd.IsDiscSpinning;
+        };
+
+        var outcome = await Create().RunAsync(Project(), _settings, new ListProgress(u => u.ApplyTo(lcd)), default, _prompts);
+
+        var asked = _prompts.VerifyErrorAsked.Should().ContainSingle().Subject;
+        (asked.Copy, asked.Copies).Should().Be((2, 3));
+        asked.Report!.Ok.Should().BeFalse();
+        asked.Warning.Should().BeNull();
+        burnsWhenAsked.Should().Be(2, "the failure is reported before the next copy is burned");
+        stateWhenAsked.Should().Be(LcdState.VerifyErr, "VERIFY ERR stays on the LCD while the question is open");
+        spinningWhenAsked.Should().BeFalse("the disc does not turn while waiting for the user");
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(3);
+        outcome.Reports.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Burn_VerifyErrorOnCopy2Of3_Stop_KeepsCopiesReportsAndEjectsWhenDone()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 3;
+        _settings.EjectWhenDone = true;
+        _verifier.FailingSectors = 4;
+        _verifier.FailOnCall = 2;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+        _prompts.ContinueAnswer = false;
+
+        var outcome = await RunAsync(Project());
+
+        _prompts.VerifyErrorAsked.Should().ContainSingle();
+        outcome.Result.Should().Be(BurnResult.Cancelled);
+        outcome.Code.Should().Be("StoppedAfterVerifyError");
+        outcome.CopiesDone.Should().Be(2);
+        outcome.Reports.Should().HaveCount(2);
+        outcome.Reports[1].Ok.Should().BeFalse();
+        outcome.VerifyOk.Should().BeFalse();
+        _burner.Calls.Should().Be(2);
+        _handling.EjectCount.Should().Be(2, "one eject between the copies, one because of Eject when done");
+        _images.Built.Should().ContainSingle().Which.Disposed.Should().BeTrue();
+        var text = BurnMessages.OutcomeText(outcome, 3);
+        text.Should().StartWith("Stopped after copy 2: its verification found errors.");
+        text.Should().EndWith("Errors found: try a lower speed or another disc.");
+        Dialogs.VerifyReportText(outcome).Should().Contain("Copy 1").And.Contain("Copy 2");
+        Localizer.Instance.Language = "es";
+        BurnMessages.OutcomeText(outcome, 3).Should().StartWith("Se detuvo tras la copia 2: su verificación encontró errores.");
+    }
+
+    [Fact]
+    public async Task Burn_VerifyErrorOnLastCopy_NoQuestion()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 3;
+        _verifier.FailingSectors = 4;
+        _verifier.FailOnCall = 3;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+
+        var outcome = await RunAsync(Project());
+
+        _prompts.VerifyErrorAsked.Should().BeEmpty("nothing is left to decide after the last copy");
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(3);
+        outcome.VerifyOk.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Burn_VerifyError_WithoutPrompts_GoesOn()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 3;
+        _verifier.FailingSectors = 4;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+
+        var outcome = await Create().RunAsync(Project(), _settings, _ui, default, prompts: null);
+
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(3);
+        outcome.Reports.Should().HaveCount(3);
+    }
+
+    [Fact]
+    public async Task Burn_VerifyCouldNotFinish_AsksWithTheWarning()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 2;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+        _verifier.ThrowOnCall = 1;
+        _verifier.Error = new OpticalException("read failed");
+        var lcd = new LcdViewModel(_settings) { IsOperationActive = true };
+        LcdState? stateWhenAsked = null;
+        _prompts.OnVerifyErrorAsked = () => stateWhenAsked = lcd.State;
+
+        var outcome = await Create().RunAsync(Project(), _settings, new ListProgress(u => u.ApplyTo(lcd)), default, _prompts);
+
+        var asked = _prompts.VerifyErrorAsked.Should().ContainSingle().Subject;
+        asked.Report.Should().BeNull();
+        asked.Warning.Should().Be("VerifyFailed:read failed");
+        (asked.Copy, asked.Copies).Should().Be((1, 2));
+        stateWhenAsked.Should().Be(LcdState.VerifyErr);
+        BurnMessages.WarningText(asked.Warning!).Should().Be("The verification could not finish: read failed");
+        outcome.Result.Should().Be(BurnResult.Success);
+        outcome.CopiesDone.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Burn_CdTextMismatchOnCopy1_AsksBeforeCopy2()
+    {
+        _settings.Verify = true;
+        _settings.Copies = 2;
+        _verifier.CdText = CdTextVerify.Mismatch;
+        _verifier.FailOnCall = 1;
+        _handling.OnEject = () => _media.Current = FakeMediaInfo.BlankCdR80;
+
+        var outcome = await RunAsync(Project());
+
+        _prompts.VerifyErrorAsked.Should().ContainSingle().Which.Report!.CdText.Should().Be(CdTextVerify.Mismatch);
+        outcome.Reports.Select(r => r.Ok).Should().Equal(false, true);
+    }
+
+    [Fact]
+    public void VerifyReportText_CdTextMismatch_ShowsReadBackDetailAndHint()
+    {
+        var tracks = new[] { new TrackVerify(1, true, 0, 0, 0x12345678) };
+        var badCrc = new VerifyReport(true, CdTextVerify.Mismatch, tracks, 6)
+        {
+            CdTextDetail = new CdTextCheck(3, 120, 118, 2, []),
+        };
+        var fields = badCrc with { CdTextDetail = new CdTextCheck(3, 120, 120, 0, ["Title/0", "Performer/3"]) };
+
+        var text = Dialogs.VerifyReportText(badCrc);
+        text.Should().Contain("CD-Text: 3 reads, 2 of 120 packs with a bad CRC" + Environment.NewLine);
+        text.Should().Contain("a disc or drive read problem");
+        Dialogs.VerifyReportText(fields).Should().Contain("CD-Text: 3 reads, 0 of 120 packs with a bad CRC; fields: Title/0, Performer/3")
+                                        .And.Contain("does not match the project's data");
+        Dialogs.VerifyReportText(badCrc with { CdText = CdTextVerify.Ok }).Should().NotContain("packs");
+        Dialogs.VerifyReportText(badCrc with { CdTextDetail = null }).Should().NotContain("packs");
+
+        Localizer.Instance.Language = "es";
+        Dialogs.VerifyReportText(fields).Should().Contain("CD-Text: 3 lecturas, 0 de 120 paquetes con CRC inválido; campos: Title/0, Performer/3")
+                                        .And.Contain("no coincide con los datos del proyecto");
+        Dialogs.VerifyReportText(badCrc).Should().Contain("problema de lectura del disco o la unidad");
+    }
+
     [Fact]
     public async Task Burn_TestWriteNotHonored_ShowsMessageAndHidesOptionForDrive()
     {
@@ -1045,6 +1206,7 @@ public sealed class BurnCoordinatorTests : IDisposable
         _burner.Calls.Should().Be(1);
         _burner.LastOptions!.TestWrite.Should().BeTrue();
         _verifier.Calls.Should().Be(0);
+        _prompts.VerifyErrorAsked.Should().BeEmpty("a simulation is a single pass without verification");
     }
 
     [Theory]
@@ -1367,6 +1529,7 @@ public sealed class BurnCoordinatorTests : IDisposable
     [InlineData("TrackTooShort")]
     [InlineData("MissingFiles")]
     [InlineData("UnlockFailed")]
+    [InlineData("StoppedAfterVerifyError")]
     public void BurnMessages_EveryCodeLocalizedInBothLanguages(string code)
     {
         foreach (var lang in new[] { "en", "es" })
@@ -1531,6 +1694,9 @@ public sealed class BurnCoordinatorTests : IDisposable
 
         public int ThrowOnCall { get; set; }
 
+        /// <summary>When set, only this verification (1-based) reports the failure; 0 = every one.</summary>
+        public int FailOnCall { get; set; }
+
         public Exception? Error { get; set; }
 
         public Action? OnVerify { get; set; }
@@ -1547,9 +1713,13 @@ public sealed class BurnCoordinatorTests : IDisposable
             if ((ThrowAlways || Calls == ThrowOnCall) && Error is not null) throw Error;
             OnVerify?.Invoke();
             p.Report(new BurnProgress(BurnPhase.Verifying, 0.5));
-            var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || FailingSectors == 0,
-                tr.Number == 1 ? FailingSectors : 0, 0, 0xDEADBEEF)).ToList();
-            return new VerifyReport(true, CdText, tracks, 6)
+            // FailOnCall: only that verification fails (with FailingSectors, or its CD-Text as a mismatch).
+            var fails = FailOnCall == 0 || Calls == FailOnCall;
+            var failing = fails ? FailingSectors : 0;
+            var tracks = layout.Tracks.Select(tr => new TrackVerify(tr.Number, tr.Number != 1 || failing == 0,
+                tr.Number == 1 ? failing : 0, 0, 0xDEADBEEF)).ToList();
+            var cdTextResult = FailOnCall != 0 && !fails && CdText == CdTextVerify.Mismatch ? CdTextVerify.Ok : CdText;
+            return new VerifyReport(true, cdTextResult, tracks, 6)
             {
                 Mode = mode,
                 TotalSectors = 1000,
@@ -1592,6 +1762,21 @@ public sealed class BurnCoordinatorTests : IDisposable
             NoCdTextAsked++;
             return Task.FromResult(NoCdTextAnswer);
         }
+
+        public bool ContinueAnswer { get; set; } = true;
+
+        public List<(VerifyReport? Report, string? Warning, int Copy, int Copies)> VerifyErrorAsked { get; } = [];
+
+        /// <summary>Called when the question is asked (e.g. to read the LCD while it is open).</summary>
+        public Action? OnVerifyErrorAsked { get; set; }
+
+        public Task<bool> ContinueAfterVerifyErrorAsync(VerifyReport? report, string? warning, int copy, int copies,
+                                                        CancellationToken ct)
+        {
+            VerifyErrorAsked.Add((report, warning, copy, copies));
+            OnVerifyErrorAsked?.Invoke();
+            return Task.FromResult(ContinueAnswer);
+        }
     }
 
     private sealed class HangingPrompts : IBurnPrompts
@@ -1601,6 +1786,9 @@ public sealed class BurnCoordinatorTests : IDisposable
         public Task<bool> ConfirmEraseAsync(bool simulation, CancellationToken ct) => new TaskCompletionSource<bool>().Task;
 
         public Task<bool> ConfirmBurnWithoutCdTextAsync(CancellationToken ct) => new TaskCompletionSource<bool>().Task;
+
+        public Task<bool> ContinueAfterVerifyErrorAsync(VerifyReport? report, string? warning, int copy, int copies,
+                                                        CancellationToken ct) => new TaskCompletionSource<bool>().Task;
 
         public Task<bool> ConfirmFirstSimulationAsync(CancellationToken ct)
         {

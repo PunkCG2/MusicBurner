@@ -99,7 +99,7 @@
           </TextBlock>
         </Grid>
         <!-- Disc operation running: a CD (rim, reflections, hub) turning in the LCD color. Hidden when idle. -->
-        <Panel Classes="cdIcon" Classes.spinning="{Binding IsOperationActive}" IsVisible="{Binding IsOperationActive}"
+        <Panel Classes="cdIcon" Classes.spinning="{Binding IsDiscSpinning}" IsVisible="{Binding IsOperationActive}"
                Width="26" Height="26" Margin="16,0,0,0" VerticalAlignment="Center">
           <Panel.RenderTransform>
             <RotateTransform />

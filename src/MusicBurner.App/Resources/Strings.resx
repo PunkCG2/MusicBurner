@@ -302,4 +302,13 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="CoverNotJpegPng" xml:space="preserve"><value>The image is not a JPEG or PNG file: some players will not show it.</value></data>
   <data name="CoverLarge" xml:space="preserve"><value>The image is large ({0:0.0} MB): it is copied into every audio file. An image under 5 MB (e.g. 1000×1000 px JPEG) is recommended.</value></data>
   <data name="CoverWarningTitle" xml:space="preserve"><value>Cover image</value></data>
+  <data name="Burn_StoppedAfterVerifyError" xml:space="preserve"><value>Stopped after copy {0}: its verification found errors. The remaining copies were not burned.</value></data>
+  <data name="VerifyErrorPromptTitle" xml:space="preserve"><value>Verification errors</value></data>
+  <data name="VerifyErrorPromptText" xml:space="preserve"><value>Copy {0} of {1} had verification errors.</value></data>
+  <data name="VerifyErrorPromptContinue" xml:space="preserve"><value>Continue with copy {0}</value></data>
+  <data name="VerifyErrorPromptStop" xml:space="preserve"><value>Stop</value></data>
+  <data name="VerifyReportCdTextDetail" xml:space="preserve"><value>CD-Text: {0} reads, {1} of {2} packs with a bad CRC</value></data>
+  <data name="VerifyReportCdTextFields" xml:space="preserve"><value>; fields: {0}</value></data>
+  <data name="VerifyCdTextHintRead" xml:space="preserve"><value>Packs with a bad CRC and no different fields: the drive could not read the disc's CD-Text cleanly (a disc or drive read problem, not the data).</value></data>
+  <data name="VerifyCdTextHintData" xml:space="preserve"><value>Different fields: the CD-Text on the disc does not match the project's data.</value></data>
 </root>

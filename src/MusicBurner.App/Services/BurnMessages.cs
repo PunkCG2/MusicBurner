@@ -95,11 +95,15 @@ public static class BurnMessages
     public static IReadOnlyList<string> Warnings(BurnOutcome o, Localizer? loc = null)
     {
         ArgumentNullException.ThrowIfNull(o);
-        return o.Warnings.Select(w =>
-        {
-            var i = w.IndexOf(':', StringComparison.Ordinal);
-            return i < 0 ? ForCode(w, null, loc) : ForCode(w[..i], w[(i + 1)..], loc);
-        }).ToList();
+        return o.Warnings.Select(w => WarningText(w, loc)).ToList();
+    }
+
+    /// <summary>Text of one warning code (it may carry a detail after ':', e.g. <c>VerifyFailed:read error</c>).</summary>
+    public static string WarningText(string warning, Localizer? loc = null)
+    {
+        ArgumentNullException.ThrowIfNull(warning);
+        var i = warning.IndexOf(':', StringComparison.Ordinal);
+        return i < 0 ? ForCode(warning, null, loc) : ForCode(warning[..i], warning[(i + 1)..], loc);
     }
 
     /// <summary>Localized reason of an audio file that cannot be used (import and burn).</summary>

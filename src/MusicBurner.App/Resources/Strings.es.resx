@@ -302,4 +302,13 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="CoverNotJpegPng" xml:space="preserve"><value>La imagen no es JPEG ni PNG: algunos reproductores no la mostrarán.</value></data>
   <data name="CoverLarge" xml:space="preserve"><value>La imagen es grande ({0:0.0} MB): se copia en cada archivo de audio. Se recomienda una imagen de menos de 5 MB (p. ej. JPEG de 1000×1000 px).</value></data>
   <data name="CoverWarningTitle" xml:space="preserve"><value>Carátula</value></data>
+  <data name="Burn_StoppedAfterVerifyError" xml:space="preserve"><value>Se detuvo tras la copia {0}: su verificación encontró errores. Las copias restantes no se quemaron.</value></data>
+  <data name="VerifyErrorPromptTitle" xml:space="preserve"><value>Errores de verificación</value></data>
+  <data name="VerifyErrorPromptText" xml:space="preserve"><value>La copia {0} de {1} tuvo errores de verificación.</value></data>
+  <data name="VerifyErrorPromptContinue" xml:space="preserve"><value>Continuar con la copia {0}</value></data>
+  <data name="VerifyErrorPromptStop" xml:space="preserve"><value>Detener</value></data>
+  <data name="VerifyReportCdTextDetail" xml:space="preserve"><value>CD-Text: {0} lecturas, {1} de {2} paquetes con CRC inválido</value></data>
+  <data name="VerifyReportCdTextFields" xml:space="preserve"><value>; campos: {0}</value></data>
+  <data name="VerifyCdTextHintRead" xml:space="preserve"><value>Paquetes con CRC inválido sin campos distintos: la unidad no pudo leer bien el CD-Text del disco (problema de lectura del disco o la unidad, no de los datos).</value></data>
+  <data name="VerifyCdTextHintData" xml:space="preserve"><value>Campos distintos: el CD-Text del disco no coincide con los datos del proyecto.</value></data>
 </root>
