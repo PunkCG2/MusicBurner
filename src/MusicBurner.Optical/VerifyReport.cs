@@ -19,6 +19,13 @@ public enum CdTextVerify
 /// how many came back with a valid CRC (after merging all reads) and how many had a bad CRC in every read, and the
 /// fields that were missing or different (e.g. <c>Title/0</c>, <c>Performer/3</c>; track 0 = disc).
 /// </summary>
+/// <remarks>
+/// Counts are over the sequence numbers (pack byte 2) of the burned block: <c>ValidPacks</c> = expected sequence
+/// numbers received with a valid CRC and a usable header in at least one read; <c>BadCrcPacks</c> = expected sequence
+/// numbers never received valid but received with a bad CRC at least once (the sequence byte of a bad pack is taken as
+/// read). <c>ExpectedPacks − ValidPacks − BadCrcPacks</c> sequence numbers never came back at all. <c>Differences</c> is
+/// empty when the text matches and holds at most 20 entries (the last one "+N more" when cut).
+/// </remarks>
 public sealed record CdTextCheck(int Reads, int ExpectedPacks, int ValidPacks, int BadCrcPacks, IReadOnlyList<string> Differences);
 
 /// <summary>Post-burn verification report (spec §9.5).</summary>

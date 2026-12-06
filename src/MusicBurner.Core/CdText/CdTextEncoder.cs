@@ -169,7 +169,7 @@ public static class CdTextEncoder
         for (int i = 0; i + PackSize <= packs.Length; i += PackSize)
         {
             var pack = packs.Slice(i, PackSize);
-            if (!CdTextCrc.IsValid(pack) || pack[0] < 0x80 || pack[0] > 0x8F || (pack[3] & 0xF0) != 0)
+            if (!CdTextPackMerger.IsUsable(pack))
             {
                 continue;
             }
