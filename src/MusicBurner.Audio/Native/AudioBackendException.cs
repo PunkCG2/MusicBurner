@@ -1,7 +1,7 @@
 namespace MusicBurner.Audio.Native;
 
 /// <summary>
-/// The native audio backend (FFmpeg) could not be found, loaded or initialized.
+/// The native audio backend (FFmpeg, or miniaudio for playback) could not be found, loaded or initialized.
 /// </summary>
 public class AudioBackendException : Exception
 {
