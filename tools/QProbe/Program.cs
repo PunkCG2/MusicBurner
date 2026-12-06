@@ -5,10 +5,14 @@
 //
 // Usage: QProbe --drive F:
 //        QProbe --read-bench [--drive F:] [--span 2000] [--budget 300]
+//        QProbe --cdtext [--drive F:] [--reads 5]
 //
 // --read-bench measures READ CD throughput (speed command x C2 x zone, verifier pattern, transfer size); see ReadBench.
 // It goes through ReadOnlyGuard, which additionally allows INQUIRY, GET CONFIGURATION, MODE SENSE, GET PERFORMANCE,
 // SET CD SPEED, SET STREAMING (performance descriptor) and READ CD/READ CD MSF with user data, and nothing that writes.
+//
+// --cdtext reads CD-Text (READ TOC format 5) several times through ReadOnlyGuard and reports per read the packs with a
+// bad CRC and the missing sequence numbers, then the merged fields and SIZE_INFO; see CdTextProbe.
 //
 // Idea: written CD-R program area carries Q sub-channel with ADR 1 and absolute MSF = LBA + 150. Unwritten groove
 // has only ATIP wobble, so Q reads fail or return garbage.
@@ -24,47 +28,22 @@ using QProbe;
 CultureInfo.DefaultThreadCurrentCulture = CultureInfo.InvariantCulture;
 CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 
-const string usage = "Usage: QProbe --drive <letter>:\n       QProbe --read-bench [--drive <letter>:] [--span <sectors>] [--budget <seconds>]";
-string? driveLetter = null;
-var readBench = false;
-var span = 2000;
-var budgetSeconds = 300;
-for (var i = 0; i < args.Length; i++)
+var options = ProbeArgs.Parse(args, out var argError);
+if (options is null)
 {
-    switch (args[i])
-    {
-        case "--drive" when i + 1 < args.Length:
-            driveLetter = args[++i];
-            break;
-        case "--read-bench":
-            readBench = true;
-            break;
-        case "--span" when i + 1 < args.Length && int.TryParse(args[i + 1], out var s) && s > 0:
-            span = s;
-            i++;
-            break;
-        case "--budget" when i + 1 < args.Length && int.TryParse(args[i + 1], out var b) && b > 0:
-            budgetSeconds = b;
-            i++;
-            break;
-        default:
-            Console.Error.WriteLine($"Unknown argument: {args[i]}");
-            Console.Error.WriteLine(usage);
-            return 2;
-    }
-}
-
-if (driveLetter is null && !readBench)
-{
-    Console.Error.WriteLine(usage);
+    Console.Error.WriteLine(argError);
+    Console.Error.WriteLine(ProbeArgs.Usage);
     return 2;
 }
+
+var driveLetter = options.Drive;
+var readBench = options.ReadBench;
 
 using var watcher = new ImapiDriveWatcher();
 DriveId? drive;
 if (driveLetter is null)
 {
-    // --read-bench without --drive: only unambiguous with a single drive.
+    // --read-bench / --cdtext without --drive: only unambiguous with a single drive.
     if (watcher.Drives.Count != 1)
     {
         Console.Error.WriteLine($"{watcher.Drives.Count} drives present; pass --drive. Present: {string.Join(", ", watcher.Drives.Select(d => d.DisplayName))}");
@@ -89,8 +68,14 @@ using var transport = watcher.Open(drive);
 
 if (readBench)
 {
-    return RunReadBench(transport, drive.DisplayName, span, TimeSpan.FromSeconds(budgetSeconds));
+    return RunReadBench(transport, drive.DisplayName, options.Span, TimeSpan.FromSeconds(options.BudgetSeconds));
 }
+
+if (options.CdText)
+{
+    return RunCdText(transport, drive.DisplayName, options.Reads);
+}
+
 Console.WriteLine($"Drive: {drive.DisplayName}");
 Console.WriteLine("Mode: read-only, no exclusive access.");
 Console.WriteLine();
@@ -319,6 +304,39 @@ static int RunReadBench(IMmcTransport transport, string driveName, int span, Tim
     {
         Console.CancelKeyPress -= onCancel;
     }
+}
+
+// READ-ONLY CD-Text read-back diagnosis; console + %TEMP%\QProbe\cdtext-<timestamp>.log.
+static int RunCdText(IMmcTransport transport, string driveName, int reads)
+{
+    var dir = Path.Combine(Path.GetTempPath(), "QProbe");
+    Directory.CreateDirectory(dir);
+    var path = Path.Combine(dir, $"cdtext-{DateTime.Now:yyyyMMdd-HHmmss}.log");
+    using var file = new StreamWriter(path) { AutoFlush = true };
+    void Log(string s)
+    {
+        Console.WriteLine(s);
+        file.WriteLine(s);
+    }
+
+    Log($"QProbe CD-Text read-back  {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+    Log($"Drive: {driveName}");
+    Log($"Mode: READ-ONLY (no exclusive access; only READ TOC format 5 through the read-only guard), {reads} reads.");
+    Log("");
+    int rc;
+    try
+    {
+        rc = new CdTextProbe(transport, Log, reads).Run();
+    }
+    catch (Exception ex) when (ex is OpticalException or InvalidOperationException)
+    {
+        Log($"*** {ex.GetType().Name}: {ex.Message} ***");
+        rc = 1;
+    }
+
+    Log("");
+    Log($"Log written to: {path}");
+    return rc;
 }
 
 static string Msf3(long frames) => $"{frames / 4500:D2}:{frames / 75 % 60:D2}:{frames % 75:D2}";
