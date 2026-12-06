@@ -111,6 +111,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Settings_clamp_player_seconds()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        new AppSettings(CultureInfo.InvariantCulture).IntroScanSeconds.Should().Be(10);
+        new AppSettings(CultureInfo.InvariantCulture).AcrossChangeSeconds.Should().Be(5);
+        File.WriteAllText(store.PortablePath, """{ "IntroScanSeconds": 99, "AcrossChangeSeconds": 0 }""");
+
+        var s = store.Load();
+
+        s.IntroScanSeconds.Should().Be(30);
+        s.AcrossChangeSeconds.Should().Be(2);
+    }
+
+    [Fact]
     public void Save_NothingWritable_ReturnsFalse_DoesNotThrow()
     {
         var blocker = Path.Combine(_root, "blocker");

@@ -343,4 +343,21 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="ReportCopyNotWritten" xml:space="preserve"><value>not completed</value></data>
   <data name="ReportCopyNotVerified" xml:space="preserve"><value>Not verified.</value></data>
   <data name="OptionsOpenReports" xml:space="preserve"><value>Open reports folder</value></data>
+  <data name="ModeBurn" xml:space="preserve"><value>Burn</value></data>
+  <data name="ModePlay" xml:space="preserve"><value>Play</value></data>
+  <data name="PlayIntroScan" xml:space="preserve"><value>Intro scan</value></data>
+  <data name="PlayAcrossChanges" xml:space="preserve"><value>Across changes</value></data>
+  <data name="LcdNotAudio" xml:space="preserve"><value>NOT AN AUDIO CD</value></data>
+  <data name="LcdReadError" xml:space="preserve"><value>READ ERR</value></data>
+  <data name="LcdSlowRead" xml:space="preserve"><value>SLOW READ</value></data>
+  <data name="LcdBuf" xml:space="preserve"><value>BUF</value></data>
+  <data name="LcdNoOutput" xml:space="preserve"><value>NO AUDIO OUTPUT</value></data>
+  <data name="LcdAudioCdHint" xml:space="preserve"><value>Audio CD · press Play</value></data>
+  <data name="PlayTrackN" xml:space="preserve"><value>Track {0}</value></data>
+  <data name="PlayDataTrack" xml:space="preserve"><value>Data</value></data>
+  <data name="ListenNowTitle" xml:space="preserve"><value>Listen now?</value></data>
+  <data name="ListenNowText" xml:space="preserve"><value>The disc is ready. Do you want to switch to Play and listen to it from track 1?</value></data>
+  <data name="OptionsPlayer" xml:space="preserve"><value>Player</value></data>
+  <data name="OptionsIntroSeconds" xml:space="preserve"><value>Intro scan (each track)</value></data>
+  <data name="OptionsAcrossSeconds" xml:space="preserve"><value>Across changes (each side)</value></data>
 </root>

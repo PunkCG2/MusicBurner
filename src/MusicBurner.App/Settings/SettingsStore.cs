@@ -161,5 +161,8 @@ public sealed class SettingsStore
         s.PauseSectors = Math.Clamp(s.PauseSectors, 0, 10 * 75);
         s.InitialSilenceSectors = Math.Clamp(s.InitialSilenceSectors, 0, 10 * 75);
         s.Copies = Math.Clamp(s.Copies, 1, 99);
+        s.IntroScanSeconds = Math.Clamp(s.IntroScanSeconds, AppSettings.MinIntroScanSeconds, AppSettings.MaxIntroScanSeconds);
+        s.AcrossChangeSeconds = Math.Clamp(s.AcrossChangeSeconds, AppSettings.MinAcrossChangeSeconds,
+                                           AppSettings.MaxAcrossChangeSeconds);
     }
 }
