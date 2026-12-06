@@ -260,5 +260,6 @@ public sealed partial class CdPlayer
 
     private void RaiseStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 
-    private sealed record Command(CommandKind Kind, long Arg = 0, TaskCompletionSource? Done = null);
+    private sealed record Command(CommandKind Kind, long Arg = 0, TaskCompletionSource? Done = null,
+                                  bool HoldsOutput = false);
 }

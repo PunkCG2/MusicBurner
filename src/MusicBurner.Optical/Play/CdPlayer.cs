@@ -70,6 +70,10 @@ public sealed partial class CdPlayer : ICdPlayer
     private int _waitingForSpace;
 
     private bool _outputRunning; // under _outputLock
+    private int _outputHolds;    // under _outputLock: posted Pause/Stop/Unload/Eject not handled yet; no restart meanwhile
+
+    // Token source of the READ CD (or CD-Text read) in progress; any posted command cancels it.
+    private CancellationTokenSource? _readCts;
 
     // Reader thread only.
     private IMmcTransport? _transport;
@@ -169,10 +173,10 @@ public sealed partial class CdPlayer : ICdPlayer
     public Task LoadAsync(CancellationToken ct) => Request(CommandKind.Load, ct);
 
     /// <inheritdoc />
-    public Task UnloadAsync() => Request(CommandKind.Unload, CancellationToken.None);
+    public Task UnloadAsync() => Request(CommandKind.Unload, CancellationToken.None, holdsOutput: true);
 
     /// <inheritdoc />
-    public Task EjectAsync() => Request(CommandKind.Eject, CancellationToken.None);
+    public Task EjectAsync() => Request(CommandKind.Eject, CancellationToken.None, holdsOutput: true);
 
     /// <summary>Completes once the reader thread has handled every command posted before.</summary>
     internal Task FlushAsync() => Request(CommandKind.Flush, CancellationToken.None);
@@ -181,10 +185,10 @@ public sealed partial class CdPlayer : ICdPlayer
     public void Play() => Post(new Command(CommandKind.Play));
 
     /// <inheritdoc />
-    public void Pause() => Post(new Command(CommandKind.Pause));
+    public void Pause() => Post(new Command(CommandKind.Pause, HoldsOutput: true));
 
     /// <inheritdoc />
-    public void Stop() => Post(new Command(CommandKind.Stop));
+    public void Stop() => Post(new Command(CommandKind.Stop, HoldsOutput: true));
 
     /// <inheritdoc />
     public void PlayTrack(int track) => Post(new Command(CommandKind.PlayTrack, track));
@@ -235,17 +239,20 @@ public sealed partial class CdPlayer : ICdPlayer
 
     private static int BufferFrames(CdPlayerOptions o) => Math.Max(o.BufferFrames, FramesPerSector);
 
-    private async Task Request(CommandKind kind, CancellationToken ct)
+    private async Task Request(CommandKind kind, CancellationToken ct, bool holdsOutput = false)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        Post(new Command(kind, Done: done));
+        Post(new Command(kind, Done: done, HoldsOutput: holdsOutput));
         using (ct.Register(() => done.TrySetCanceled(ct)))
         {
             await done.Task.ConfigureAwait(false);
         }
     }
 
+    // Queues a command for the reader thread and cancels the read in progress, so the command does not wait behind a
+    // slow READ CD (one SCSI command already sent still runs to its end: the transport cannot abort it). A command that
+    // holds the output stops it here, on the caller's thread, and keeps the reader from restarting it until handled.
     private void Post(Command command)
     {
         if (_disposed)
@@ -253,8 +260,30 @@ public sealed partial class CdPlayer : ICdPlayer
             return;
         }
 
+        if (command.HoldsOutput)
+        {
+            lock (_outputLock)
+            {
+                _outputHolds++;
+                StopOutputLocked();
+            }
+        }
+
         _commands.Writer.TryWrite(command);
+        CancelRead();
         _wake.Set();
+    }
+
+    private void CancelRead()
+    {
+        try
+        {
+            Volatile.Read(ref _readCts)?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // That read has just ended.
+        }
     }
 
     private void OnDeviceLost(object? sender, EventArgs e) => Post(new Command(CommandKind.DeviceLost));
@@ -343,7 +372,7 @@ public sealed partial class CdPlayer : ICdPlayer
         var started = false;
         lock (_outputLock)
         {
-            if (_outputRunning
+            if (_outputRunning || _outputHolds > 0
                 || Volatile.Read(ref _endOfData) == 0 && _ring.AvailableFrames < _startFrames)
             {
                 return false;
