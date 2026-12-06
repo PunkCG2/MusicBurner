@@ -67,6 +67,72 @@ public static class CoverImage
         return (null, length > LargeBytes ? loc.Format("CoverLarge", length / (1024.0 * 1024.0)) : null);
     }
 
+    /// <summary>
+    /// Largest image decoded for the thumbnail, in pixels (40 MP, far above any real cover). Covers come from the audio
+    /// files themselves, so a crafted one could declare huge dimensions and make the decoder allocate gigabytes.
+    /// </summary>
+    public const long MaxThumbnailPixels = 40_000_000;
+
+    /// <summary>Largest image file decoded for the thumbnail, in bytes.</summary>
+    public const int MaxThumbnailBytes = 32 * 1024 * 1024;
+
+    /// <summary>
+    /// True when <paramref name="data"/> is a JPEG or PNG whose declared dimensions are known and within
+    /// <see cref="MaxThumbnailPixels"/>, and whose size is within <see cref="MaxThumbnailBytes"/>: only such images are
+    /// decoded for the thumbnail.
+    /// </summary>
+    public static bool IsSafeToDecode(ReadOnlySpan<byte> data) =>
+        data.Length <= MaxThumbnailBytes
+        && TryReadDimensions(data, out var width, out var height)
+        && width > 0 && height > 0 && (long)width * height <= MaxThumbnailPixels;
+
+    /// <summary>Declared width and height of a PNG (IHDR) or JPEG (first SOF segment); false for anything else.</summary>
+    public static bool TryReadDimensions(ReadOnlySpan<byte> data, out int width, out int height)
+    {
+        width = height = 0;
+        if (data is [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ..] && data.Length >= 24
+            && data.Slice(12, 4).SequenceEqual("IHDR"u8))
+        {
+            width = (int)Math.Min(int.MaxValue, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data[16..]));
+            height = (int)Math.Min(int.MaxValue, System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(data[20..]));
+            return true;
+        }
+
+        if (data is not [0xFF, 0xD8, ..]) return false;
+        var i = 2;
+        while (i + 4 <= data.Length)
+        {
+            if (data[i] != 0xFF) return false;
+            var marker = data[i + 1];
+            if (marker == 0xFF)
+            {
+                i++; // Fill byte.
+                continue;
+            }
+
+            if (marker is 0x01 or (>= 0xD0 and <= 0xD7))
+            {
+                i += 2; // Standalone marker, no length.
+                continue;
+            }
+
+            if (marker is 0xD9 or 0xDA) return false; // End of image or start of scan before any frame header.
+            var length = (data[i + 2] << 8) | data[i + 3];
+            if (length < 2) return false;
+            if (marker is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC)
+            {
+                if (i + 9 > data.Length) return false;
+                height = (data[i + 5] << 8) | data[i + 6];
+                width = (data[i + 7] << 8) | data[i + 8];
+                return true;
+            }
+
+            i += 2 + length;
+        }
+
+        return false;
+    }
+
     /// <summary>JPEG (FF D8 FF) or PNG (89 'PNG') signature.</summary>
     public static bool IsJpegOrPng(ReadOnlySpan<byte> header) =>
         header is [0xFF, 0xD8, 0xFF, ..] || header is [0x89, 0x50, 0x4E, 0x47, ..];

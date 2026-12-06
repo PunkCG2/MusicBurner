@@ -223,7 +223,9 @@ public sealed class BurnReportStore(string folder, Func<DateTime> clock)
         try
         {
             Directory.CreateDirectory(folder);
-            using var _ = Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { folder }, UseShellExecute = false });
+            // Full path: CreateProcess searches the application folder first, so a bare name could run a planted copy.
+            var explorer = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            using var _ = Process.Start(new ProcessStartInfo(explorer) { ArgumentList = { folder }, UseShellExecute = false });
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception
                                        or InvalidOperationException or PlatformNotSupportedException)
