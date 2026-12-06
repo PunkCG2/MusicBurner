@@ -26,6 +26,18 @@ public sealed class AppSettings
     /// <summary>Default write speed in ×.</summary>
     public const int DefaultSpeedX = 16;
 
+    /// <summary>Default seconds of each track in Intro scan.</summary>
+    public const int DefaultIntroScanSeconds = 10;
+
+    /// <summary>Allowed Intro scan seconds.</summary>
+    public const int MinIntroScanSeconds = 3, MaxIntroScanSeconds = 30;
+
+    /// <summary>Default seconds on each side of a track change in Across changes.</summary>
+    public const int DefaultAcrossChangeSeconds = 5;
+
+    /// <summary>Allowed Across changes seconds (per side).</summary>
+    public const int MinAcrossChangeSeconds = 2, MaxAcrossChangeSeconds = 15;
+
     /// <summary>CD-Text language code for Spanish (EBU Tech 3264).</summary>
     public const byte CdTextLanguageSpanish = 0x0A;
 
@@ -93,6 +105,14 @@ public sealed class AppSettings
 
     /// <summary>Initial state of the "Extra" columns toggle.</summary>
     public bool ExtraDefault { get; set; }
+
+    // --- Player ---
+
+    /// <summary>Seconds of each track in Intro scan (3–30, 10 by default).</summary>
+    public int IntroScanSeconds { get; set; } = DefaultIntroScanSeconds;
+
+    /// <summary>Seconds on each side of a track change in Across changes (2–15, 5 by default).</summary>
+    public int AcrossChangeSeconds { get; set; } = DefaultAcrossChangeSeconds;
 
     // --- Drive ---
 

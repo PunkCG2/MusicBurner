@@ -21,7 +21,7 @@ public sealed partial class ColorSwatch(string hex) : ObservableObject
 
 /// <summary>
 /// Options window (spec §6.6): appearance (theme, LCD/accent colors, reset, UI language), burn defaults,
-/// CD-Text, metadata defaults and, with several recorders, the drive selector (§9.1). Every change is
+/// CD-Text, metadata defaults, player scan durations and, with several recorders, the drive selector (§9.1). Every change is
 /// written to <see cref="AppSettings"/> and saved to the portable file immediately.
 /// </summary>
 public sealed partial class OptionsViewModel : ObservableObject, IDisposable
@@ -83,6 +83,8 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
                                  ?? AddCdTextLanguage(settings.CdTextLanguage);
         AsciiOnly = settings.AsciiOnly;
         ExtraDefault = settings.ExtraDefault;
+        IntroScanSeconds = settings.IntroScanSeconds;
+        AcrossChangeSeconds = settings.AcrossChangeSeconds;
         SelectedDrive = Drives.FirstOrDefault(d => d.Id == settings.DriveId) ?? Drives.FirstOrDefault();
         foreach (var w in LcdSwatches) w.IsSelected = w.Hex == settings.LcdColor;
         foreach (var w in AccentSwatches) w.IsSelected = w.Hex == settings.AccentColor;
@@ -205,6 +207,26 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     /// <summary>Extra columns visible by default.</summary>
     [ObservableProperty]
     private bool extraDefault;
+
+    // --- Player ---
+
+    /// <summary>Seconds offered for Intro scan (design §5.4: 3–30 s).</summary>
+    public IReadOnlyList<int> IntroScanChoices { get; } =
+        Enumerable.Range(AppSettings.MinIntroScanSeconds,
+                         AppSettings.MaxIntroScanSeconds - AppSettings.MinIntroScanSeconds + 1).ToList();
+
+    /// <summary>Seconds offered for Across changes, per side (design §5.4: 2–15 s).</summary>
+    public IReadOnlyList<int> AcrossChangeChoices { get; } =
+        Enumerable.Range(AppSettings.MinAcrossChangeSeconds,
+                         AppSettings.MaxAcrossChangeSeconds - AppSettings.MinAcrossChangeSeconds + 1).ToList();
+
+    /// <summary>Seconds of each track in Intro scan.</summary>
+    [ObservableProperty]
+    private int introScanSeconds;
+
+    /// <summary>Seconds on each side of a track change in Across changes.</summary>
+    [ObservableProperty]
+    private int acrossChangeSeconds;
 
     // --- Drive ---
 
@@ -356,6 +378,20 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     {
         if (_loading) return;
         _s.ExtraDefault = value;
+        Commit();
+    }
+
+    partial void OnIntroScanSecondsChanged(int value)
+    {
+        if (_loading) return;
+        _s.IntroScanSeconds = Math.Clamp(value, AppSettings.MinIntroScanSeconds, AppSettings.MaxIntroScanSeconds);
+        Commit();
+    }
+
+    partial void OnAcrossChangeSecondsChanged(int value)
+    {
+        if (_loading) return;
+        _s.AcrossChangeSeconds = Math.Clamp(value, AppSettings.MinAcrossChangeSeconds, AppSettings.MaxAcrossChangeSeconds);
         Commit();
     }
 

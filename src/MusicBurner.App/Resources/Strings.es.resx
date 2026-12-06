@@ -343,4 +343,21 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="ReportCopyNotWritten" xml:space="preserve"><value>no completada</value></data>
   <data name="ReportCopyNotVerified" xml:space="preserve"><value>Sin verificar.</value></data>
   <data name="OptionsOpenReports" xml:space="preserve"><value>Abrir carpeta de reportes</value></data>
+  <data name="ModeBurn" xml:space="preserve"><value>Burn</value></data>
+  <data name="ModePlay" xml:space="preserve"><value>Play</value></data>
+  <data name="PlayIntroScan" xml:space="preserve"><value>Intro scan</value></data>
+  <data name="PlayAcrossChanges" xml:space="preserve"><value>Across changes</value></data>
+  <data name="LcdNotAudio" xml:space="preserve"><value>NO ES CD DE AUDIO</value></data>
+  <data name="LcdReadError" xml:space="preserve"><value>ERR LECTURA</value></data>
+  <data name="LcdSlowRead" xml:space="preserve"><value>LECTURA LENTA</value></data>
+  <data name="LcdBuf" xml:space="preserve"><value>BUF</value></data>
+  <data name="LcdNoOutput" xml:space="preserve"><value>SIN SALIDA DE AUDIO</value></data>
+  <data name="LcdAudioCdHint" xml:space="preserve"><value>CD de audio · pulsa Play</value></data>
+  <data name="PlayTrackN" xml:space="preserve"><value>Pista {0}</value></data>
+  <data name="PlayDataTrack" xml:space="preserve"><value>Datos</value></data>
+  <data name="ListenNowTitle" xml:space="preserve"><value>¿Escuchar ahora?</value></data>
+  <data name="ListenNowText" xml:space="preserve"><value>El disco está listo. ¿Quieres pasar a Play y escucharlo desde la pista 1?</value></data>
+  <data name="OptionsPlayer" xml:space="preserve"><value>Reproductor</value></data>
+  <data name="OptionsIntroSeconds" xml:space="preserve"><value>Intro scan (cada pista)</value></data>
+  <data name="OptionsAcrossSeconds" xml:space="preserve"><value>Across changes (a cada lado)</value></data>
 </root>

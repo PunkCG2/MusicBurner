@@ -212,6 +212,27 @@
           <CheckBox Grid.Column="1" Content="{loc:Loc OptionsExtraDefault}" IsChecked="{Binding ExtraDefault}" />
         </Grid>
 
+        <!-- Player (design §5.4) -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsPlayer}" />
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsIntroSeconds}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding IntroScanChoices}" SelectedItem="{Binding IntroScanSeconds}"
+                    MaxDropDownHeight="300">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0} s}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsAcrossSeconds}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding AcrossChangeChoices}" SelectedItem="{Binding AcrossChangeSeconds}"
+                    MaxDropDownHeight="300">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0} s}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+
         <!-- Save failure (neither the program folder nor ApplicationData is writable) -->
         <StackPanel IsVisible="{Binding HasSaveError}" Margin="0,14,0,0">
           <TextBlock Foreground="{DynamicResource NoticeBrush}" TextWrapping="Wrap" Text="{loc:Loc OptionsSaveError}" />
