@@ -14,8 +14,8 @@ public interface IImagePicker
 /// <summary>Outcome of choosing a cover image.</summary>
 /// <param name="Applied">The image was set.</param>
 /// <param name="Path">The chosen file (null when cancelled).</param>
-/// <param name="Error">Why it was not set (unreadable file), or null.</param>
-/// <param name="Warning">Set, but worth telling the user (large file, not JPEG/PNG), or null.</param>
+/// <param name="Error">Why it was not set (unreadable file, not a JPEG/PNG image), or null.</param>
+/// <param name="Warning">Set, but worth telling the user (large file), or null.</param>
 public sealed record CoverPickResult(bool Applied, string? Path, string? Error, string? Warning)
 {
     /// <summary>Nothing chosen.</summary>
@@ -35,8 +35,9 @@ public static class CoverImage
     public static readonly IReadOnlyList<string> Extensions = [".jpg", ".jpeg", ".png"];
 
     /// <summary>
-    /// Checks <paramref name="path"/>: (error, null) when it does not exist or cannot be read; (null, warning) when it
-    /// is larger than <see cref="LargeBytes"/> or not a JPEG/PNG image; (null, null) when fine.
+    /// Checks <paramref name="path"/>: (error, null) when it does not exist, cannot be read or is not a JPEG/PNG image
+    /// (any other file would be embedded as is, whatever it holds); (null, warning) when it is larger than
+    /// <see cref="LargeBytes"/>; (null, null) when fine.
     /// </summary>
     public static (string? Error, string? Warning) Check(string path, Localizer? loc = null)
     {
@@ -62,10 +63,8 @@ public static class CoverImage
         }
 
         if (length == 0) return (loc.Format("CoverUnreadable", Path.GetFileName(path), loc["CoverEmptyFile"]), null);
-        var warnings = new List<string>();
-        if (!IsJpegOrPng(header.AsSpan(0, read))) warnings.Add(loc["CoverNotJpegPng"]);
-        if (length > LargeBytes) warnings.Add(loc.Format("CoverLarge", length / (1024.0 * 1024.0)));
-        return (null, warnings.Count == 0 ? null : string.Join(Environment.NewLine, warnings));
+        if (!IsJpegOrPng(header.AsSpan(0, read))) return (loc.Format("CoverUnreadable", Path.GetFileName(path), loc["CoverNotJpegPng"]), null);
+        return (null, length > LargeBytes ? loc.Format("CoverLarge", length / (1024.0 * 1024.0)) : null);
     }
 
     /// <summary>JPEG (FF D8 FF) or PNG (89 'PNG') signature.</summary>

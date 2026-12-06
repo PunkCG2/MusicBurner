@@ -73,12 +73,16 @@ public sealed partial class ProjectSession : ObservableObject
     /// a worker thread, applies its burn options and replaces the table. Files that are missing or no longer decodable
     /// are marked missing (REC stays blocked until they are located).
     /// </summary>
+    /// <exception cref="ProjectNetworkPathsException">
+    /// The project refers to other computers and <paramref name="allowNetworkPaths"/> is false: ask the user, then open
+    /// again with true.
+    /// </exception>
     /// <exception cref="ProjectFileException">The file is not a valid project.</exception>
-    public async Task OpenAsync(string path)
+    public async Task OpenAsync(string path, bool allowNetworkPaths = false)
     {
         var (project, snapshot) = await Task.Run(() =>
         {
-            var loaded = ProjectFile.Load(path);
+            var loaded = ProjectFile.Load(path, allowNetworkPaths);
             foreach (var t in loaded.Project.Tracks)
             {
                 // A project saved before tag snapshots existed: the opened values are the baseline for "Save tags".
@@ -119,11 +123,11 @@ public sealed partial class ProjectSession : ObservableObject
     private void Apply(BurnSettingsSnapshot s)
     {
         if (s.SpeedX > 0) _settings.SpeedX = s.SpeedX;
-        _settings.PauseSectors = Math.Max(0, s.DefaultPauseSectors);
-        _settings.InitialSilenceSectors = Math.Max(0, s.InitialSilenceSectors);
-        _settings.ReplayGain = s.Rg;
+        _settings.PauseSectors = Math.Clamp(s.DefaultPauseSectors, 0, ProjectFile.MaxSilenceSectors);
+        _settings.InitialSilenceSectors = Math.Clamp(s.InitialSilenceSectors, 0, ProjectFile.MaxSilenceSectors);
+        _settings.ReplayGain = Enum.IsDefined(s.Rg) ? s.Rg : ReplayGainMode.Off;
         _settings.Verify = s.Verify;
-        _settings.Copies = Math.Max(1, s.Copies);
+        _settings.Copies = Math.Clamp(s.Copies, 1, ProjectFile.MaxCopies);
         _settings.CdTextLanguage = s.CdTextLanguage;
         _settings.AsciiOnly = s.AsciiOnly;
         _settings.VerifyMode = Enum.IsDefined(s.VerifyMode) ? s.VerifyMode : VerifyMode.Full;

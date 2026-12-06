@@ -297,7 +297,13 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="CoverInheritedTip" xml:space="preserve"><value>Album art: {0}</value></data>
   <data name="CoverUnreadable" xml:space="preserve"><value>The image '{0}' cannot be read: {1}</value></data>
   <data name="CoverEmptyFile" xml:space="preserve"><value>the file is empty.</value></data>
-  <data name="CoverNotJpegPng" xml:space="preserve"><value>The image is not a JPEG or PNG file: some players will not show it.</value></data>
+  <data name="CoverNotJpegPng" xml:space="preserve"><value>it is not a JPEG or PNG image.</value></data>
+  <data name="TagsCoverFrom" xml:space="preserve"><value>Cover image: {0}</value></data>
+  <data name="ProjectNetworkConfirm" xml:space="preserve"><value>This project refers to files on other computers:
+
+{0}
+
+Opening it connects to them with your Windows sign-in. Open it only if you trust the project and those computers. Continue?</value></data>
   <data name="CoverLarge" xml:space="preserve"><value>The image is large ({0:0.0} MB): it is copied into every audio file. An image under 5 MB (e.g. 1000×1000 px JPEG) is recommended.</value></data>
   <data name="CoverWarningTitle" xml:space="preserve"><value>Cover image</value></data>
   <data name="Burn_StoppedAfterVerifyError" xml:space="preserve"><value>Stopped after copy {0}: its verification found errors. The remaining copies were not burned.</value></data>

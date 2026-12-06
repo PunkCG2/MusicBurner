@@ -332,4 +332,99 @@ public sealed class ProjectFileTests : IDisposable
 
         act.Should().Throw<ProjectFileException>().WithMessage("*null track*");
     }
+
+    // ---------------------------------------------------------------- Hostile project files
+
+    private string Hand(string tracksJson, string extra = "")
+    {
+        var file = Path.Combine(_root, "hand-" + Guid.NewGuid().ToString("N") + ".mbproj");
+        File.WriteAllText(file, $$"""{ "version": 1, "settings": {{MinimalSettings}}{{extra}}, "tracks": {{tracksJson}} }""");
+        return file;
+    }
+
+    [Theory]
+    [InlineData("//evil.example/s/a.mp3")]
+    [InlineData(@"\\\\evil.example\\s\\a.mp3")] // JSON text of \\evil.example\s\a.mp3
+    public void Load_NetworkTrackPath_ThrowsWithHost_UnlessAllowed(string stored)
+    {
+        var file = Hand($$"""[ { "path": "{{stored}}" } ]""");
+
+        var act = () => ProjectFile.Load(file);
+
+        act.Should().Throw<ProjectNetworkPathsException>().Which.Hosts.Should().Equal("evil.example");
+        if (OperatingSystem.IsWindows())
+        {
+            ProjectFile.Load(file, allowNetworkPaths: true).Project.Tracks.Should().ContainSingle();
+        }
+    }
+
+    [Fact]
+    public void Load_NetworkCoverPaths_AreChecked()
+    {
+        var disc = Hand("[]", """, "discCover": "//a.example/s/c.jpg" """);
+        var track = Hand("""[ { "path": "x.mp3", "extra": { "Cover": "//b.example/s/c.jpg" } } ]""");
+
+        FluentActions.Invoking(() => ProjectFile.Load(disc)).Should().Throw<ProjectNetworkPathsException>()
+            .Which.Hosts.Should().Equal("a.example");
+        FluentActions.Invoking(() => ProjectFile.Load(track)).Should().Throw<ProjectNetworkPathsException>()
+            .Which.Hosts.Should().Equal("b.example");
+    }
+
+    [Theory]
+    [InlineData("//./PhysicalDrive0")]
+    [InlineData("//?/C:/a.mp3")]
+    public void Load_DevicePath_Throws(string stored)
+    {
+        var file = Hand($$"""[ { "path": "{{stored}}" } ]""");
+
+        FluentActions.Invoking(() => ProjectFile.Load(file, allowNetworkPaths: true))
+            .Should().Throw<ProjectFileException>().WithMessage("*device path*");
+    }
+
+    [Fact]
+    public void Load_TooManyTracks_Throws()
+    {
+        var tracks = "[" + string.Join(",", Enumerable.Range(0, ProjectFile.MaxTracks + 1).Select(i => $$"""{ "path": "t{{i}}.mp3" }""")) + "]";
+
+        FluentActions.Invoking(() => ProjectFile.Load(Hand(tracks)))
+            .Should().Throw<ProjectFileException>().WithMessage("*at most 99*");
+    }
+
+    [Fact]
+    public void Load_OutOfRangeNumbers_AreClamped()
+    {
+        var file = Path.Combine(_root, "range.mbproj");
+        File.WriteAllText(file, """
+            { "version": 1, "initialSilenceSectors": -5000,
+              "settings": { "speedX": -3, "defaultPauseSectors": 99999, "initialSilenceSectors": 0, "rg": "Off",
+                            "verify": false, "copies": 100000, "cdTextLanguage": 10, "asciiOnly": false },
+              "tracks": [ { "path": "a.mp3", "pauseBeforeSectors": -7 }, { "path": "b.mp3", "pauseBeforeSectors": 99999 } ] }
+            """);
+
+        var (p, s) = ProjectFile.Load(file);
+
+        p.InitialSilenceSectors.Should().Be(0);
+        p.Tracks.Select(t => t.PauseBeforeSectors).Should().Equal(0, ProjectFile.MaxSilenceSectors);
+        s.DefaultPauseSectors.Should().Be(ProjectFile.MaxSilenceSectors);
+        s.Copies.Should().Be(ProjectFile.MaxCopies);
+        s.SpeedX.Should().Be(0);
+    }
+
+    [Fact]
+    public void TrackCover_IsStoredRelative_AndResolvedOnLoad()
+    {
+        var (p, t1, _) = Sample();
+        var cover = Touch("music", "front.jpg");
+        t1.Extra[ProjectFile.CoverKey] = cover;
+        t1.Imported = new TagSnapshot(new Dictionary<CdTextField, string?>(),
+            new Dictionary<string, string?> { [ProjectFile.CoverKey] = cover }, new Dictionary<CdTextField, string?>());
+        var file = Path.Combine(_root, "cover.mbproj");
+
+        ProjectFile.Save(p, Settings, file);
+        File.ReadAllText(file).Should().Contain("\"Cover\": \"music/front.jpg\"");
+        var (loaded, _) = ProjectFile.Load(file);
+
+        loaded.Tracks[0].Extra[ProjectFile.CoverKey].Should().Be(cover);
+        loaded.Tracks[0].Imported!.Extra[ProjectFile.CoverKey].Should().Be(cover);
+    }
 }

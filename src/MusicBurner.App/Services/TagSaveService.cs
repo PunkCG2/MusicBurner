@@ -39,6 +39,13 @@ public sealed record TagSavePlan(IReadOnlyList<TagFileChanges> Files)
     public IReadOnlyList<DiscTagField> DiscFields =>
         TagSaveService.DiscFields.Select(d => d.Tag).Where(f => Files.Any(x => x.Disc.ContainsKey(f))).ToList();
 
+    /// <summary>Image files embedded as covers (full paths, distinct, in track order): shown so the user sees what is read.</summary>
+    public IReadOnlyList<string> CoverFiles =>
+        Files.Where(f => !f.IsEmpty && !f.Track.IsMissing)
+             .Select(f => f.Extra.TryGetValue(MusicBurner.Tags.ExtraKeys.Cover, out var c) ? c : null)
+             .OfType<string>().Where(c => c.Length > 0)
+             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>Files with at least one change.</summary>
     public int FilesToWrite => Files.Count(f => !f.IsEmpty && !f.Track.IsMissing);
 
@@ -176,6 +183,7 @@ public sealed class TagSaveService
         var lines = new List<string>();
         if (track.Count > 0) lines.Add(loc.Format("TagsKindTrack", string.Join(", ", track)));
         if (album.Count > 0) lines.Add(loc.Format("TagsKindAlbum", string.Join(", ", album)));
+        foreach (var cover in plan.CoverFiles) lines.Add(loc.Format("TagsCoverFrom", cover));
         return string.Join(Environment.NewLine, lines);
     }
 
