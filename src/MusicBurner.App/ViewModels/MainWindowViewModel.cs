@@ -22,12 +22,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="flags">Per-drive simulation flags (simulation hidden for a drive that ignored Test Write).</param>
     /// <param name="session">Project file document; null disables New/Open/Save.</param>
     /// <param name="tagSaver">"Save tags to files"; null disables it.</param>
+    /// <param name="reports">Burn reports (one file per REC run); null writes none.</param>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
                                ActionBarViewModel actionBar, ProjectSummary project,
                                IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null,
                                DriveMonitor? monitor = null, BurnCoordinator? burner = null,
                                DriveFlags? flags = null, ProjectSession? session = null,
-                               TagSaveService? tagSaver = null)
+                               TagSaveService? tagSaver = null, BurnReportStore? reports = null)
     {
         Settings = settings;
         Store = store;
@@ -42,6 +43,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Flags = flags;
         Session = session;
         TagSaver = tagSaver;
+        Reports = reports;
         _appliedSpeedX = settings.SpeedX;
         if (tracks is not null)
         {
@@ -107,6 +109,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>"Save tags to files" service.</summary>
     public TagSaveService? TagSaver { get; }
+
+    /// <summary>Burn reports; null writes none.</summary>
+    public BurnReportStore? Reports { get; }
+
+    /// <summary>Path of the report of the last REC run (null when none was written).</summary>
+    public string? LastReportPath { get; private set; }
 
     /// <summary>LCD panel.</summary>
     public LcdViewModel Lcd { get; }
@@ -271,6 +279,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
         using var cts = new CancellationTokenSource();
         _burnCts = cts;
         BurnOutcome outcome;
+        // Taken before the run: the report describes the settings and drive the run started with.
+        var reportInfo = Reports is null ? null : ReportInfo(tracks);
         try
         {
             var ui = new UiProgress<LcdUpdate>(this, u => u.ApplyTo(Lcd));
@@ -288,6 +298,20 @@ public sealed partial class MainWindowViewModel : ObservableObject
             OnPropertyChanged(nameof(IsBurning));
         }
 
+        LastReportPath = null;
+        if (Reports is not null && reportInfo is not null)
+        {
+            try
+            {
+                // A report must never break a burn: the store traces its IO errors.
+                LastReportPath = Reports.Write(outcome, reportInfo);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                System.Diagnostics.Trace.TraceWarning($"Burn report failed: {ex.Message}");
+            }
+        }
+
         try
         {
             if (outcome.Code == "MissingFiles") foreach (var r in tracks.Rows) r.NotifySourceChanged();
@@ -301,6 +325,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         return outcome;
+    }
+
+    /// <summary>Project, drive and settings of the burn report of a run starting now.</summary>
+    private BurnReportInfo ReportInfo(TrackListViewModel tracks)
+    {
+        var disc = tracks.Project.Disc.Values;
+        return BurnReportInfo.From(Settings, ActionBar.SelectedSpeedX) with
+        {
+            ProjectPath = Session?.FilePath,
+            AlbumTitle = disc.TryGetValue(CdTextField.Title, out var title) ? title : null,
+            AlbumPerformer = disc.TryGetValue(CdTextField.Performer, out var performer) ? performer : null,
+            DriveName = CurrentDrive?.DisplayName,
+        };
     }
 
     /// <summary>

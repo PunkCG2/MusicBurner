@@ -673,6 +673,8 @@ public sealed class BurnCoordinatorTests : IDisposable
         outcome.Reports.Should().HaveCount(2);
         outcome.Reports[1].Ok.Should().BeFalse();
         outcome.VerifyOk.Should().BeFalse();
+        outcome.Copies.Select(c => (c.Number, c.Total, c.Written, c.Report?.Ok)).Should()
+               .Equal((1, 3, true, (bool?)true), (2, 3, true, (bool?)false));
         _burner.Calls.Should().Be(2);
         _handling.EjectCount.Should().Be(2, "one eject between the copies, one because of Eject when done");
         _images.Built.Should().ContainSingle().Which.Disposed.Should().BeTrue();
@@ -1505,6 +1507,43 @@ public sealed class BurnCoordinatorTests : IDisposable
         vm.Lcd.State.Should().Be(LcdState.Ready);
         vm.IsBurning.Should().BeFalse();
         tracks.IsLocked.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task RecAsync_WritesBurnReport_ButNotForARunBlockedBeforeWriting()
+    {
+        SynchronizationContext.SetSynchronizationContext(null);
+        var folder = Path.Combine(Path.GetTempPath(), "mb-rep-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var now = new DateTime(2026, 12, 5, 14, 3, 22);
+            var reports = new BurnReportStore(folder, () => now);
+            _settings.Verify = true;
+            _verifier.FailingSectors = 4;
+            var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());
+            var tracks = new TrackListViewModel(Project(), _settings);
+            var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, _watcher, new LcdViewModel(_settings),
+                new ActionBarViewModel(_settings), ProjectSummary.Empty, _media, tracks, burner: Create(), reports: reports));
+            await vm.RefreshMediaAsync();
+
+            var outcome = await vm.RecAsync(_prompts);
+
+            outcome!.VerifyOk.Should().BeFalse();
+            vm.LastReportPath.Should().Be(Path.Combine(folder, "burn-20261205-140322-FAIL.txt"));
+            var text = File.ReadAllText(vm.LastReportPath!);
+            text.Should().StartWith(BurnReportStore.StatusFail).And.Contain("Noches de ruta — Los Faros")
+                .And.Contain("Drive: F: GU90N").And.Contain("Copy 1/1: written");
+
+            // Blocked before anything was written (no disc): no report.
+            _media.Current = null;
+            (await vm.RecAsync(_prompts))!.Code.Should().Be("NoDisc");
+            vm.LastReportPath.Should().BeNull();
+            Directory.GetFiles(folder).Should().ContainSingle();
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 
     // ---------------------------------------------------------------- messages

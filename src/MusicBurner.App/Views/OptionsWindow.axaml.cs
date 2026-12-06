@@ -11,4 +11,8 @@ public partial class OptionsWindow : Window
     public OptionsWindow() => AvaloniaXamlLoader.Load(this);
 
     private void OnClose(object? sender, RoutedEventArgs e) => Close();
+
+    /// <summary>Opens the burn reports folder in Explorer (created if missing).</summary>
+    private void OnOpenReports(object? sender, RoutedEventArgs e) =>
+        Services.BurnReportStore.OpenFolder(Services.AppDataPaths.Reports);
 }

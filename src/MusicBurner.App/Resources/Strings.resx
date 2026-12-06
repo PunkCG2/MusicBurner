@@ -311,4 +311,33 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="VerifyReportCdTextFields" xml:space="preserve"><value>; fields: {0}</value></data>
   <data name="VerifyCdTextHintRead" xml:space="preserve"><value>Packs with a bad CRC and no different fields: the drive could not read the disc's CD-Text cleanly (a disc or drive read problem, not the data).</value></data>
   <data name="VerifyCdTextHintData" xml:space="preserve"><value>Different fields: the CD-Text on the disc does not match the project's data.</value></data>
+  <data name="ReportTitle" xml:space="preserve"><value>MusicBurner burn report</value></data>
+  <data name="ReportDate" xml:space="preserve"><value>Date: {0}</value></data>
+  <data name="ReportVersion" xml:space="preserve"><value>App version: {0}</value></data>
+  <data name="ReportProject" xml:space="preserve"><value>Project: {0}</value></data>
+  <data name="ReportProjectUnsaved" xml:space="preserve"><value>(not saved)</value></data>
+  <data name="ReportAlbum" xml:space="preserve"><value>Album: {0} — {1}</value></data>
+  <data name="ReportDrive" xml:space="preserve"><value>Drive: {0}</value></data>
+  <data name="ReportSettings" xml:space="preserve"><value>Settings:</value></data>
+  <data name="ReportSpeed" xml:space="preserve"><value>Speed: {0}x</value></data>
+  <data name="ReportCopies" xml:space="preserve"><value>Copies: {0}</value></data>
+  <data name="ReportTestWrite" xml:space="preserve"><value>Simulation (test write): {0}</value></data>
+  <data name="ReportVerify" xml:space="preserve"><value>Verification: {0}</value></data>
+  <data name="ReportReplayGain" xml:space="preserve"><value>ReplayGain: {0}</value></data>
+  <data name="ReportCdTextLanguage" xml:space="preserve"><value>CD-Text language: {0}</value></data>
+  <data name="ReportAsciiOnly" xml:space="preserve"><value>CD-Text ASCII only: {0}</value></data>
+  <data name="ReportCdTextCompat" xml:space="preserve"><value>CD-Text car player compatibility: {0}</value></data>
+  <data name="ReportResult" xml:space="preserve"><value>Result: {0}</value></data>
+  <data name="ReportResult_Success" xml:space="preserve"><value>Success</value></data>
+  <data name="ReportResult_Blocked" xml:space="preserve"><value>Blocked</value></data>
+  <data name="ReportResult_Cancelled" xml:space="preserve"><value>Cancelled</value></data>
+  <data name="ReportResult_Failed" xml:space="preserve"><value>Failed</value></data>
+  <data name="ReportCode" xml:space="preserve"><value>Code: {0}</value></data>
+  <data name="ReportDetail" xml:space="preserve"><value>Detail: {0}</value></data>
+  <data name="ReportWarnings" xml:space="preserve"><value>Warnings:</value></data>
+  <data name="ReportCopy" xml:space="preserve"><value>Copy {0}/{1}: {2}</value></data>
+  <data name="ReportCopyWritten" xml:space="preserve"><value>written</value></data>
+  <data name="ReportCopyNotWritten" xml:space="preserve"><value>not completed</value></data>
+  <data name="ReportCopyNotVerified" xml:space="preserve"><value>Not verified.</value></data>
+  <data name="OptionsOpenReports" xml:space="preserve"><value>Open reports folder</value></data>
 </root>

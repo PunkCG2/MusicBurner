@@ -46,6 +46,8 @@ public static class Composition
             FileExists = demo ? _ => true : File.Exists,
         });
         services.AddSingleton(_ => new TagSaveService());
+        // Burn reports of real runs only: the demo burns nothing.
+        if (!demo) services.AddSingleton(_ => new BurnReportStore(AppDataPaths.Reports, () => DateTime.Now));
 
         // The LCD figures come from the track table's project.
         services.AddSingleton(ProjectSummary.Empty);
