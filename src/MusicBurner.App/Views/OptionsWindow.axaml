@@ -231,8 +231,13 @@
     </ScrollViewer>
 
     <Border Grid.Row="1" Classes="footer" Padding="18,8">
-      <Button Classes="hifi" HorizontalAlignment="Right" IsDefault="True" IsCancel="True"
-              Content="{loc:Loc OptionsClose}" Click="OnClose" />
+      <Grid ColumnDefinitions="*,Auto">
+        <!-- Burn reports: %LOCALAPPDATA%\MusicBurner\reports, one file per REC run. -->
+        <Button Classes="hifi" HorizontalAlignment="Left"
+                Content="{loc:Loc OptionsOpenReports}" Click="OnOpenReports" />
+        <Button Grid.Column="1" Classes="hifi" IsDefault="True" IsCancel="True"
+                Content="{loc:Loc OptionsClose}" Click="OnClose" />
+      </Grid>
     </Border>
   </Grid>
 </Window>

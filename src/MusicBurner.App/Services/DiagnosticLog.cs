@@ -46,8 +46,7 @@ public static class DiagnosticLog
         if (_writer is not null) return;
         try
         {
-            var dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MusicBurner", "logs");
+            var dir = AppDataPaths.Logs;
             Directory.CreateDirectory(dir);
             Prune(dir, DateTime.Now);
             var writer = new RollingLogWriter(dir, () => DateTime.Now, MaxFileBytes);

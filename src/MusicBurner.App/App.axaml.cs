@@ -26,6 +26,12 @@ public partial class App : Application
         Localizer.Instance.Language = settings.UiLanguage;
         ThemeManager.Apply(this, settings);
 
+        // Old reports without failures are deleted in the background (best effort); failed ones are kept.
+        if (_services.GetService<BurnReportStore>() is { } reports)
+        {
+            _ = Task.Run(reports.Cleanup);
+        }
+
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.MainWindow = new MainWindow { DataContext = _services.GetRequiredService<MainWindowViewModel>() };

@@ -311,4 +311,33 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="VerifyReportCdTextFields" xml:space="preserve"><value>; campos: {0}</value></data>
   <data name="VerifyCdTextHintRead" xml:space="preserve"><value>Paquetes con CRC inválido sin campos distintos: la unidad no pudo leer bien el CD-Text del disco (problema de lectura del disco o la unidad, no de los datos).</value></data>
   <data name="VerifyCdTextHintData" xml:space="preserve"><value>Campos distintos: el CD-Text del disco no coincide con los datos del proyecto.</value></data>
+  <data name="ReportTitle" xml:space="preserve"><value>Informe de grabación de MusicBurner</value></data>
+  <data name="ReportDate" xml:space="preserve"><value>Fecha: {0}</value></data>
+  <data name="ReportVersion" xml:space="preserve"><value>Versión de la aplicación: {0}</value></data>
+  <data name="ReportProject" xml:space="preserve"><value>Proyecto: {0}</value></data>
+  <data name="ReportProjectUnsaved" xml:space="preserve"><value>(sin guardar)</value></data>
+  <data name="ReportAlbum" xml:space="preserve"><value>Álbum: {0} — {1}</value></data>
+  <data name="ReportDrive" xml:space="preserve"><value>Unidad: {0}</value></data>
+  <data name="ReportSettings" xml:space="preserve"><value>Ajustes:</value></data>
+  <data name="ReportSpeed" xml:space="preserve"><value>Velocidad: {0}x</value></data>
+  <data name="ReportCopies" xml:space="preserve"><value>Copias: {0}</value></data>
+  <data name="ReportTestWrite" xml:space="preserve"><value>Simulación (test write): {0}</value></data>
+  <data name="ReportVerify" xml:space="preserve"><value>Verificación: {0}</value></data>
+  <data name="ReportReplayGain" xml:space="preserve"><value>ReplayGain: {0}</value></data>
+  <data name="ReportCdTextLanguage" xml:space="preserve"><value>Idioma del CD-Text: {0}</value></data>
+  <data name="ReportAsciiOnly" xml:space="preserve"><value>CD-Text solo ASCII: {0}</value></data>
+  <data name="ReportCdTextCompat" xml:space="preserve"><value>CD-Text compatible con radios de auto: {0}</value></data>
+  <data name="ReportResult" xml:space="preserve"><value>Resultado: {0}</value></data>
+  <data name="ReportResult_Success" xml:space="preserve"><value>Correcto</value></data>
+  <data name="ReportResult_Blocked" xml:space="preserve"><value>Bloqueado</value></data>
+  <data name="ReportResult_Cancelled" xml:space="preserve"><value>Cancelado</value></data>
+  <data name="ReportResult_Failed" xml:space="preserve"><value>Fallido</value></data>
+  <data name="ReportCode" xml:space="preserve"><value>Código: {0}</value></data>
+  <data name="ReportDetail" xml:space="preserve"><value>Detalle: {0}</value></data>
+  <data name="ReportWarnings" xml:space="preserve"><value>Avisos:</value></data>
+  <data name="ReportCopy" xml:space="preserve"><value>Copia {0}/{1}: {2}</value></data>
+  <data name="ReportCopyWritten" xml:space="preserve"><value>grabada</value></data>
+  <data name="ReportCopyNotWritten" xml:space="preserve"><value>no completada</value></data>
+  <data name="ReportCopyNotVerified" xml:space="preserve"><value>Sin verificar.</value></data>
+  <data name="OptionsOpenReports" xml:space="preserve"><value>Abrir carpeta de reportes</value></data>
 </root>

@@ -92,6 +92,9 @@ public sealed record BurnOutcome(BurnResult Result, string? Code = null, string?
     /// <summary>Copies completely written.</summary>
     public int CopiesDone { get; init; }
 
+    /// <summary>One entry per copy that was started (written or not), with its verification (burn report).</summary>
+    public IReadOnlyList<CopyResult> Copies { get; init; } = [];
+
     /// <summary>The run was a simulation (Test Write) and the disc stayed blank (checked after reloading it).</summary>
     public bool Simulated { get; init; }
 
@@ -104,6 +107,13 @@ public sealed record BurnOutcome(BurnResult Result, string? Code = null, string?
     /// <summary>True when every verification report is OK (or nothing was verified).</summary>
     public bool VerifyOk => Reports.All(r => r.Ok);
 }
+
+/// <summary>
+/// Copy <paramref name="Number"/> of <paramref name="Total"/> of a REC run: whether it was completely written, its
+/// verification report, and the warning of a verification that could not finish (<c>VerifyFailed:...</c>,
+/// <c>VerifyNoToc</c>).
+/// </summary>
+public sealed record CopyResult(int Number, int Total, bool Written, VerifyReport? Report = null, string? VerifyWarning = null);
 
 /// <summary>Questions the coordinator asks the user while it runs (always called on the caller's context).</summary>
 public interface IBurnPrompts
@@ -223,7 +233,10 @@ public sealed class BurnCoordinator
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            return new BurnOutcome(BurnResult.Cancelled) { CopiesDone = run.CopiesDone, Reports = run.Reports, Warnings = run.Warnings };
+            return new BurnOutcome(BurnResult.Cancelled)
+            {
+                CopiesDone = run.CopiesDone, Reports = run.Reports, Warnings = run.Warnings, Copies = run.Copies,
+            };
         }
     }
 
@@ -286,6 +299,7 @@ public sealed class BurnCoordinator
     {
         private readonly List<VerifyReport> _reports = [];
         private readonly List<string> _warnings = [];
+        private readonly List<CopyResult> _copies = [];
         private CdTextBlock? _cdText;
         private bool _cdTextResolved;
         private BurnOutcome? _failure;
@@ -298,12 +312,21 @@ public sealed class BurnCoordinator
 
         public IReadOnlyList<string> Warnings => _warnings;
 
+        public IReadOnlyList<CopyResult> Copies => _copies.ToList();
+
+        /// <summary>Updates the entry of the copy in progress (the last one started).</summary>
+        private void UpdateCopy(Func<CopyResult, CopyResult> change)
+        {
+            if (_copies.Count > 0) _copies[^1] = change(_copies[^1]);
+        }
+
         private BurnOutcome Outcome(BurnResult r, string? code = null, string? detail = null) =>
             new(r, code, detail)
             {
                 Reports = _reports.ToList(),
                 Warnings = _warnings.ToList(),
                 CopiesDone = CopiesDone,
+                Copies = _copies.ToList(),
                 Simulated = _testWrite && code is not ("TestWriteNotHonored" or "SimulationUnchecked" or "SimulationOtherDisc"),
             };
 
@@ -392,6 +415,7 @@ public sealed class BurnCoordinator
                 for (var copy = 1; copy <= copies; copy++)
                 {
                     ui.Report(new LcdUpdate(LcdUpdateKind.Copy, N: copy, Total: copies));
+                    _copies.Add(new CopyResult(copy, copies, Written: false));
                     if (copy > 1)
                     {
                         // 7. Next copy: eject, then wait for a blank disc.
@@ -430,6 +454,7 @@ public sealed class BurnCoordinator
                             return Task.FromResult(true);
                         }, cancellable: false).ConfigureAwait(false);
                         CopiesDone++;
+                        UpdateCopy(x => x with { Written = true });
                         try
                         {
                             await VerifyAsync(layout, image).ConfigureAwait(false);
@@ -444,6 +469,7 @@ public sealed class BurnCoordinator
                     }
 
                     CopiesDone++;
+                    UpdateCopy(x => x with { Written = true });
                     if (simulation is SimulationCheck.Unchecked or SimulationCheck.OtherDisc)
                     {
                         // The reloaded disc could not be read, or is another disc: neither confirm nor flag the drive,
@@ -720,6 +746,7 @@ public sealed class BurnCoordinator
                     if (!await RefreshAsync(t).ConfigureAwait(false))
                     {
                         _warnings.Add("VerifyNoToc");
+                        UpdateCopy(x => x with { VerifyWarning = "VerifyNoToc" });
                         return (null, "VerifyNoToc");
                     }
 
@@ -745,6 +772,7 @@ public sealed class BurnCoordinator
                     }
 
                     _reports.Add(report);
+                    UpdateCopy(x => x with { Report = report });
                     ui.Report(new LcdUpdate(LcdUpdateKind.VerifyResult, 1, Errors: ErrorCount(report),
                                             CdTextNotVerifiable: report.CdText == CdTextVerify.NotVerifiable,
                                             Sampled: report.Sampled));
@@ -756,6 +784,7 @@ public sealed class BurnCoordinator
             {
                 var warning = "VerifyFailed:" + ex.Message;
                 _warnings.Add(warning);
+                UpdateCopy(x => x with { VerifyWarning = warning });
                 return (null, warning);
             }
         }

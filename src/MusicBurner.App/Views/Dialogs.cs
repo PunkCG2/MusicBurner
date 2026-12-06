@@ -274,55 +274,11 @@ internal static class Dialogs
         return answer;
     }
 
-    /// <summary>Every verification report of <paramref name="o"/>, headed by its copy number when there are several.</summary>
-    public static string VerifyReportText(BurnOutcome o)
-    {
-        ArgumentNullException.ThrowIfNull(o);
-        var loc = Localizer.Instance;
-        var sb = new System.Text.StringBuilder();
-        for (var i = 0; i < o.Reports.Count; i++)
-        {
-            if (o.Reports.Count > 1) sb.AppendLine(loc.Format("VerifyReportCopy", i + 1));
-            sb.AppendLine(VerifyReportText(o.Reports[i]));
-            sb.AppendLine();
-        }
+    /// <summary>Every verification report of <paramref name="o"/> (see <see cref="BurnMessages.VerifyReportText(BurnOutcome, Localizer?)"/>).</summary>
+    public static string VerifyReportText(BurnOutcome o) => BurnMessages.VerifyReportText(o);
 
-        return sb.ToString().TrimEnd();
-    }
-
-    /// <summary>
-    /// One report: TOC, CD-Text (with the read-back detail on a mismatch), read offset, quick-verification coverage,
-    /// then per track: OK, differing sectors, C2 errors, CRC32.
-    /// </summary>
-    public static string VerifyReportText(VerifyReport r)
-    {
-        ArgumentNullException.ThrowIfNull(r);
-        var loc = Localizer.Instance;
-        var inv = System.Globalization.CultureInfo.InvariantCulture;
-        var sb = new System.Text.StringBuilder();
-        sb.AppendLine(loc.Format("VerifyReportToc", r.TocOk ? loc["VerifyOkWord"] : loc["VerifyFailWord"]));
-        sb.AppendLine(loc.Format("VerifyReportCdText", loc["VerifyCdText_" + r.CdText]));
-        if (r.CdText == CdTextVerify.Mismatch && r.CdTextDetail is { } d)
-        {
-            var line = loc.Format("VerifyReportCdTextDetail", d.Reads, d.BadCrcPacks, d.ExpectedPacks);
-            if (d.Differences.Count > 0) line += loc.Format("VerifyReportCdTextFields", string.Join(", ", d.Differences));
-            sb.AppendLine(line);
-            // Different fields point to the data written; bad CRCs alone point to the read (disc or drive).
-            if (d.Differences.Count > 0) sb.AppendLine(loc["VerifyCdTextHintData"]);
-            else if (d.BadCrcPacks > 0) sb.AppendLine(loc["VerifyCdTextHintRead"]);
-        }
-
-        sb.AppendLine(loc.Format("VerifyReportOffset", r.ReadOffsetSamples));
-        if (r.Sampled) sb.AppendLine(BurnMessages.QuickCoverageText(r.Coverage, loc));
-        sb.AppendLine(loc["VerifyReportColumns"]);
-        foreach (var t in r.Tracks)
-        {
-            sb.AppendLine(string.Create(inv,
-                $"{t.Number,2}  {(t.Ok ? loc["VerifyOkWord"] : loc["VerifyFailWord"]),-6}  {t.DifferingSectors,8}  {t.C2Errors,6}  {t.Crc32:X8}"));
-        }
-
-        return sb.ToString().TrimEnd();
-    }
+    /// <summary>One report (see <see cref="BurnMessages.VerifyReportText(VerifyReport, Localizer?)"/>).</summary>
+    public static string VerifyReportText(VerifyReport r) => BurnMessages.VerifyReportText(r);
 
     /// <summary>Read-only monospace box for a report.</summary>
     private static TextBox ReportBox(string text) => new()
