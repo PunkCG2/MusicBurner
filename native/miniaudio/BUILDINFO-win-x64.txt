@@ -1,0 +1,22 @@
+miniaudio 0.11.26
+source: https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz
+sha256: 838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
+miniaudio.h sha256: 6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
+mbaudio.c sha256 (LF): edab3f8044c2e60d82de06c3000c753b3b9c0f9892a71b00e7856a339fa18d2f
+SOURCE_DATE_EPOCH: 1793418231
+compiler: x86_64-w64-mingw32-gcc (GCC) 13-win32
+packages:
+    binutils-mingw-w64-x86-64	2.45.90.20260125-1ubuntu1+13.3
+    gcc-mingw-w64-x86-64-win32	13.2.0-6ubuntu1+26.1
+    mingw-w64-x86-64-dev	13.0.0-2ubuntu1
+command: x86_64-w64-mingw32-gcc -O2 -shared -static-libgcc -Wl,--no-insert-timestamp -DMA_NO_DECODING -DMA_NO_ENCODING -DMA_NO_GENERATION -o mbaudio.dll mbaudio.c
+post: x86_64-w64-mingw32-strip --strip-unneeded mbaudio.dll
+
+mbaudio.dll 329611 bytes sha256=5cdcf08fe701325083f2cfdeede3e40409e3e20717c93babdd3a7ebe6e068e89
+    exports mbp_close
+    exports mbp_open
+    exports mbp_start
+    exports mbp_stop
+    exports mbp_version
+    imports KERNEL32.dll
+    imports msvcrt.dll

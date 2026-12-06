@@ -9,8 +9,9 @@ shipped next to `MusicBurner.exe` (`LICENSE` in the source repository).
 **Source code:** <REPO_URL>
 
 **Written offer.** The complete corresponding source code of MusicBurner, including the build
-scripts used to produce `MusicBurner.exe` (`scripts/publish-win.ps1`) and the FFmpeg libraries
-(`native/ffmpeg/build-win-x64.sh`), is available at the address above. For at least three
+scripts used to produce `MusicBurner.exe` (`scripts/publish-win.ps1`), the FFmpeg libraries
+(`native/ffmpeg/build-win-x64.sh`) and the miniaudio playback shim
+(`native/miniaudio/build-win-x64.sh`), is available at the address above. For at least three
 years after the last distribution of this release, the MusicBurner contributors will also
 provide it to anyone who requests it through that address, at no charge beyond the cost of
 physically performing the transfer.
@@ -23,6 +24,7 @@ texts are reproduced in the appendices at the end of this file.
 |---|---|---|---|
 | FFmpeg (libavutil, libavcodec, libavformat, libswresample) | 9.0.3 | LGPL-2.1-or-later | https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz |
 | FFmpeg.AutoGen | 9.0.1.1 | MIT | https://github.com/Ruslan-B/FFmpeg.AutoGen |
+| miniaudio (in `mbaudio.dll`) | 0.11.26 | Public domain (Unlicense) or MIT-0, at your choice (see Appendix F) | https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz |
 | TagLib# (TagLibSharp) | 2.3.0 | LGPL-2.1-only | https://github.com/mono/taglib-sharp |
 | Avalonia (incl. Avalonia.Desktop, .Win32, .Skia, .HarfBuzz, .Themes.Fluent, .FreeDesktop, .X11, .Native, .Remote.Protocol) | 12.2.1 | MIT | https://github.com/AvaloniaUI/Avalonia |
 | Avalonia.Controls.DataGrid | 12.1.2 | MIT | https://github.com/AvaloniaUI/Avalonia.Controls.DataGrid |
@@ -149,6 +151,18 @@ libjpeg-turbo, libwebp, libmicrohttpd, piex, SDL, sfntly, SPIR-V Headers, SPIR-V
 zlib). Their notices, as published in the SkiaSharp.NativeAssets.Win32 3.119.4 and
 HarfBuzzSharp.NativeAssets.Win32 8.3.1.3 packages (identical files), are reproduced in
 Appendix E.
+
+## miniaudio
+
+`mbaudio.dll`, the CD player's audio output, is a small shim (`native/miniaudio/mbaudio.c`,
+part of MusicBurner) statically compiled with miniaudio 0.11.26, unmodified, by David Reid
+(https://miniaud.io). miniaudio is available as a choice of public domain (Unlicense) or
+MIT No Attribution; its license file is reproduced in Appendix F.
+
+- **Source:** https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz
+  (SHA-256 `838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600`).
+- **Build script:** `native/miniaudio/build-win-x64.sh`; build record in
+  `native/miniaudio/BUILDINFO-win-x64.txt`.
 
 ---
 
@@ -3540,4 +3554,59 @@ mozzconf.h is distributed under the MPL 1.1/GPL 2.0/LGPL 2.1 tri-license.
 ################################################################################
 # END: zlib
 ################################################################################
+```
+
+# Appendix F: miniaudio license
+
+Applies to miniaudio 0.11.26 (in `mbaudio.dll`), verbatim from the `LICENSE` file of the
+source tarball.
+
+```
+This software is available as a choice of the following licenses. Choose
+whichever you prefer.
+
+===============================================================================
+ALTERNATIVE 1 - Public Domain (www.unlicense.org)
+===============================================================================
+This is free and unencumbered software released into the public domain.
+
+Anyone is free to copy, modify, publish, use, compile, sell, or distribute this
+software, either in source code form or as a compiled binary, for any purpose,
+commercial or non-commercial, and by any means.
+
+In jurisdictions that recognize copyright laws, the author or authors of this
+software dedicate any and all copyright interest in the software to the public
+domain. We make this dedication for the benefit of the public at large and to
+the detriment of our heirs and successors. We intend this dedication to be an
+overt act of relinquishment in perpetuity of all present and future rights to
+this software under copyright law.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
+WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+For more information, please refer to <http://unlicense.org/>
+
+===============================================================================
+ALTERNATIVE 2 - MIT No Attribution
+===============================================================================
+Copyright 2025 David Reid
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 ```

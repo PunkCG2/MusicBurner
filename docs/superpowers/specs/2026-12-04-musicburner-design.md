@@ -83,6 +83,7 @@ Uso típico: mayormente álbumes completos, ocasionalmente compilaciones de vari
 | Avalonia + CommunityToolkit.Mvvm | ✓ | ✓ (X11; Wayland vía XWayland) | Sí, misma UI |
 | TagLib# | ✓ | ✓ | Sí, 100 % managed |
 | FFmpeg (decodificar, remuestrear) | DLL incrustada | `.so` incrustada | Sí: mismo código, otra compilación nativa |
+| Salida de audio del reproductor de CD: miniaudio con el shim `mbaudio` | DLL incrustada | `.so` incrustada | Sí: mismo código (`MiniaudioOutput`), otra compilación nativa |
 | Layout Red Book, CD-Text, cue sheet | ✓ | ✓ | Sí |
 | Motor MMC: SAO, consultas, BLANK, verificación | ✓ | ✓ | Sí |
 | Transporte MMC | IMAPI2 `IDiscRecorder2Ex.SendCommand*` | `ioctl(SG_IO)` sobre `/dev/sr*` | No (delgado) |
@@ -432,6 +433,7 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
   - TagLib# (LGPL-2.1);
   - FFmpeg: compilación LGPL-2.1+, sin `--enable-gpl` ni componentes nonfree;
   - FFmpeg.AutoGen (MIT);
+  - miniaudio (dominio público o MIT-0, a elección), compilada dentro de `mbaudio.dll` para la salida de audio del reproductor de CD;
   - SkiaSharp, HarfBuzzSharp y ANGLE (los que incluye Avalonia);
   - fuentes Inter, DSEG y la monoespaciada (OFL);
   - si se usa el Plan B, `cdrdao` (GPL-2.0-or-later).
