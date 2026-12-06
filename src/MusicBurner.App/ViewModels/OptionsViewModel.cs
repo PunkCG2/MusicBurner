@@ -82,7 +82,6 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         SelectedCdTextLanguage = CdTextLanguageChoices.FirstOrDefault(c => c.Value == settings.CdTextLanguage)
                                  ?? AddCdTextLanguage(settings.CdTextLanguage);
         AsciiOnly = settings.AsciiOnly;
-        CdTextCompat = settings.CdTextCompat;
         ExtraDefault = settings.ExtraDefault;
         SelectedDrive = Drives.FirstOrDefault(d => d.Id == settings.DriveId) ?? Drives.FirstOrDefault();
         foreach (var w in LcdSwatches) w.IsSelected = w.Hex == settings.LcdColor;
@@ -200,10 +199,6 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         get => !AsciiOnly;
         set => AsciiOnly = !value;
     }
-
-    /// <summary>Experimental CD-Text compatibility mode for car players.</summary>
-    [ObservableProperty]
-    private bool cdTextCompat;
 
     // --- Metadata ---
 
@@ -354,13 +349,6 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     {
         if (_loading) return;
         _s.AsciiOnly = value;
-        Commit();
-    }
-
-    partial void OnCdTextCompatChanged(bool value)
-    {
-        if (_loading) return;
-        _s.CdTextCompat = value;
         Commit();
     }
 

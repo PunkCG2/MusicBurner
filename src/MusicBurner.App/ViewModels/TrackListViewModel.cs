@@ -79,7 +79,7 @@ public sealed partial class TrackListViewModel : ObservableObject
     public event EventHandler? Changed;
 
     /// <summary>CD-Text options from the settings.</summary>
-    public CdTextOptions CdTextOptions => new(_settings.CdTextLanguage, _settings.AsciiOnly, _settings.CdTextCompat);
+    public CdTextOptions CdTextOptions => new(_settings.CdTextLanguage, _settings.AsciiOnly);
 
     /// <summary>Figures the LCD shows for the current project.</summary>
     public ProjectSummary Summary

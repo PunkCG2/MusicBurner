@@ -169,7 +169,7 @@ public sealed class BurnReportTests : IDisposable
             .And.Contain("Drive: F: GU90N");
         text.Should().Contain("Speed: 16x").And.Contain("Copies: 2").And.Contain("Simulation (test write): No")
             .And.Contain("Verification: Quick (sampling)").And.Contain("CD-Text language: Spanish (0x0A)")
-            .And.Contain("CD-Text ASCII only: Yes").And.Contain("CD-Text car player compatibility: No");
+            .And.Contain("CD-Text ASCII only: Yes");
         text.Should().Contain("Result: Success").And.Contain("UnlockFailed");
         text.Should().Contain("Copy 1/2: written").And.Contain("Copy 2/2: written");
         text.Should().Contain("CD-Text: 3 reads, 2 of 120 packs with a bad CRC");

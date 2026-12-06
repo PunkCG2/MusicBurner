@@ -205,10 +205,6 @@
             <RadioButton GroupName="charset" Content="{loc:Loc OptionsCharsetAscii}" IsChecked="{Binding AsciiOnly}" />
           </StackPanel>
         </Grid>
-        <Grid Classes="row" ColumnDefinitions="170,*">
-          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsCdTextCompat}" IsChecked="{Binding CdTextCompat}"
-                    ToolTip.Tip="{loc:Loc OptionsCdTextCompatTip}" />
-        </Grid>
 
         <!-- Metadata -->
         <TextBlock Classes="section" Text="{loc:Loc OptionsMetadata}" />

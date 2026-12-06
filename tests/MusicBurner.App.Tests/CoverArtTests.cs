@@ -442,7 +442,7 @@ public sealed class CoverArtTests : IDisposable
     public void CdText_IgnoresAlbumCover()
     {
         var vm = Create();
-        var options = new CdTextOptions(0x09, false, false);
+        var options = new CdTextOptions(0x09, false);
         var before = CdTextEncoder.Encode(vm.Project, options);
 
         vm.Header.SetCover(File("album.jpg", Jpeg));

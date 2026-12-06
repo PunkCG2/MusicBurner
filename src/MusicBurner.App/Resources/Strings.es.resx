@@ -89,8 +89,6 @@
   <data name="OptionsCharset" xml:space="preserve"><value>Juego de caracteres</value></data>
   <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
   <data name="OptionsCharsetAscii" xml:space="preserve"><value>Solo ASCII</value></data>
-  <data name="OptionsCdTextCompat" xml:space="preserve"><value>Compatibilidad con radios de auto (experimental)</value></data>
-  <data name="OptionsCdTextCompatTip" xml:space="preserve"><value>Escribe el texto completo en cada pista y repite el título del álbum como mensaje del disco.</value></data>
   <data name="OptionsMetadata" xml:space="preserve"><value>Metadatos</value></data>
   <data name="OptionsExtraDefault" xml:space="preserve"><value>Mostrar las columnas Extra por defecto</value></data>
   <data name="OptionsFallbackNotice" xml:space="preserve"><value>No se puede escribir en la carpeta del programa; la configuración se guarda aquí:</value></data>
@@ -326,7 +324,6 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="ReportReplayGain" xml:space="preserve"><value>ReplayGain: {0}</value></data>
   <data name="ReportCdTextLanguage" xml:space="preserve"><value>Idioma del CD-Text: {0}</value></data>
   <data name="ReportAsciiOnly" xml:space="preserve"><value>CD-Text solo ASCII: {0}</value></data>
-  <data name="ReportCdTextCompat" xml:space="preserve"><value>CD-Text compatible con radios de auto: {0}</value></data>
   <data name="ReportResult" xml:space="preserve"><value>Resultado: {0}</value></data>
   <data name="ReportResult_Success" xml:space="preserve"><value>Correcto</value></data>
   <data name="ReportResult_Blocked" xml:space="preserve"><value>Bloqueado</value></data>

@@ -51,9 +51,6 @@ public sealed record BurnReportInfo
     /// <summary>CD-Text limited to ASCII.</summary>
     public bool AsciiOnly { get; init; }
 
-    /// <summary>CD-Text car player compatibility.</summary>
-    public bool CdTextCompat { get; init; }
-
     /// <summary>Informational version of the app assembly.</summary>
     public static string CurrentAppVersion =>
         typeof(BurnReportInfo).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
@@ -73,7 +70,6 @@ public sealed record BurnReportInfo
             ReplayGain = s.ReplayGain,
             CdTextLanguage = s.CdTextLanguage,
             AsciiOnly = s.AsciiOnly,
-            CdTextCompat = s.CdTextCompat,
         };
     }
 }
@@ -266,7 +262,6 @@ public sealed class BurnReportStore(string folder, Func<DateTime> clock)
         var langCode = "0x" + info.CdTextLanguage.ToString("X2", inv);
         sb.AppendLine("  " + loc.Format("ReportCdTextLanguage", langKey is null ? langCode : $"{loc[langKey]} ({langCode})"));
         sb.AppendLine("  " + loc.Format("ReportAsciiOnly", YesNo(info.AsciiOnly)));
-        sb.AppendLine("  " + loc.Format("ReportCdTextCompat", YesNo(info.CdTextCompat)));
         sb.AppendLine();
 
         sb.AppendLine(loc.Format("ReportResult", loc["ReportResult_" + o.Result]));

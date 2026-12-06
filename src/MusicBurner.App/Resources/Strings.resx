@@ -89,8 +89,6 @@
   <data name="OptionsCharset" xml:space="preserve"><value>Character set</value></data>
   <data name="OptionsCharsetLatin1" xml:space="preserve"><value>ISO-8859-1</value></data>
   <data name="OptionsCharsetAscii" xml:space="preserve"><value>ASCII only</value></data>
-  <data name="OptionsCdTextCompat" xml:space="preserve"><value>Car player compatibility (experimental)</value></data>
-  <data name="OptionsCdTextCompatTip" xml:space="preserve"><value>Writes the full text on every track and repeats the album title as the disc message.</value></data>
   <data name="OptionsMetadata" xml:space="preserve"><value>Metadata</value></data>
   <data name="OptionsExtraDefault" xml:space="preserve"><value>Show the Extra columns by default</value></data>
   <data name="OptionsFallbackNotice" xml:space="preserve"><value>The program folder is not writable, so settings are saved here instead:</value></data>
@@ -326,7 +324,6 @@ The files are modified in place; this cannot be undone.</value></data>
   <data name="ReportReplayGain" xml:space="preserve"><value>ReplayGain: {0}</value></data>
   <data name="ReportCdTextLanguage" xml:space="preserve"><value>CD-Text language: {0}</value></data>
   <data name="ReportAsciiOnly" xml:space="preserve"><value>CD-Text ASCII only: {0}</value></data>
-  <data name="ReportCdTextCompat" xml:space="preserve"><value>CD-Text car player compatibility: {0}</value></data>
   <data name="ReportResult" xml:space="preserve"><value>Result: {0}</value></data>
   <data name="ReportResult_Success" xml:space="preserve"><value>Success</value></data>
   <data name="ReportResult_Blocked" xml:space="preserve"><value>Blocked</value></data>
