@@ -15,8 +15,11 @@ namespace MusicBurner.Optical.Verify;
 /// <list type="number">
 /// <item>TOC: READ TOC format 0; every track start (index 1), the track range and the lead-out must match the layout,
 /// and every track must be audio.</item>
-/// <item>CD-Text: READ TOC format 5; the text decoded from the read packs must equal the text decoded from the burned
-/// block (<see cref="CdTextEncoder.Decode"/>, which ignores SIZE_INFO 0x8F packs, so those are not compared). Any
+/// <item>CD-Text: READ TOC format 5, up to <see cref="MaxCdTextReads"/> times; the packs of all reads are merged per
+/// sequence number (<see cref="CdTextPackMerger"/>: first pack with a valid CRC), and the text decoded from them must
+/// equal the text decoded from the burned block (<see cref="CdTextEncoder.Decode"/>, which ignores SIZE_INFO 0x8F packs,
+/// so those are not compared). Reads stop once the text matches. <see cref="VerifyReport.CdTextDetail"/> gives the read
+/// count, pack counts and differing fields for <see cref="CdTextVerify.Ok"/> and <see cref="CdTextVerify.Mismatch"/>. Any
 /// ILLEGAL REQUEST (sense key 5) or other drive error means the drive cannot read CD-Text:
 /// <see cref="CdTextVerify.NotVerifiable"/>, not an error. An empty reply is a <see cref="CdTextVerify.Mismatch"/> only
 /// when feature 001Eh claims CD-Text read support.</item>
@@ -67,8 +70,9 @@ public sealed class DiscVerifier : IDiscVerifier
     public VerifySampling Sampling { get; init; } = VerifySampling.Default;
 
     /// <summary>
-    /// Optional diagnostic sink (one line per message): outcome of the SET CD SPEED issued before the audio comparison
-    /// and the read speed the drive then reports (page 2Ah).
+    /// Optional diagnostic sink (one line per message): each CD-Text read (packs, bad CRCs, missing sequence numbers) and
+    /// the CD-Text verdict, the outcome of the SET CD SPEED issued before the audio comparison and the read speed the
+    /// drive then reports (page 2Ah).
     /// </summary>
     public Action<string>? Diagnostics { get; init; }
 
@@ -127,7 +131,7 @@ public sealed class DiscVerifier : IDiscVerifier
 
         ct.ThrowIfCancellationRequested();
         var cdRead = CdReadFeature(dev);
-        var text = VerifyCdText(dev, cdText, cdRead);
+        var (text, textDetail) = VerifyCdText(dev, cdText, cdRead);
 
         ct.ThrowIfCancellationRequested();
         SetMaxReadSpeed(dev);
@@ -152,6 +156,7 @@ public sealed class DiscVerifier : IDiscVerifier
         return new VerifyReport(tocOk, text, tracks, offset)
         {
             Mode = mode,
+            CdTextDetail = textDetail,
             SampledSectors = sampled,
             TotalSectors = total,
         };
@@ -279,47 +284,149 @@ public sealed class DiscVerifier : IDiscVerifier
             && leadOut == layout.LeadOutLba;
     }
 
-    private static CdTextVerify VerifyCdText(MmcDevice dev, CdTextBlock? burned, byte? cdReadFeature)
+    /// <summary>Most READ TOC format 5 sent by the CD-Text check (<see cref="CdTextCheck.Reads"/>).</summary>
+    public const int MaxCdTextReads = 3;
+
+    /// <summary>Most entries of <see cref="CdTextCheck.Differences"/>; the last one says how many more were cut.</summary>
+    public const int MaxCdTextDifferences = 20;
+
+    // READ TOC format 5 up to MaxCdTextReads times. The packs of all reads are merged (CdTextPackMerger: per sequence
+    // number the first pack with a valid CRC and a sane header), so a pack the drive returned with a bad CRC once is
+    // recovered from another read. Reads stop as soon as the merged text matches, or when every expected sequence
+    // number already has a usable pack (another read cannot change the merged packs then). The first read decides
+    // NotVerifiable/Mismatch for an error or an empty reply as before; a later read that fails or comes back empty only
+    // ends the retries (a lost disc still throws).
+    private (CdTextVerify Result, CdTextCheck? Detail) VerifyCdText(MmcDevice dev, CdTextBlock? burned, byte? cdReadFeature)
     {
         if (burned is null || burned.Packs.IsEmpty)
         {
-            return CdTextVerify.Absent;
+            return (CdTextVerify.Absent, null);
         }
 
-        byte[] r;
-        try
+        var burnedPacks = burned.Packs.Span;
+        var expected = CdTextEncoder.Decode(burnedPacks);
+        var expectedSeqs = new SortedSet<int>();
+        for (var i = 0; i + CdTextEncoder.PackSize <= burnedPacks.Length; i += CdTextEncoder.PackSize)
         {
-            r = dev.ReadToc(5, 0, CdTextReadTimeout);
-        }
-        catch (OpticalException ex)
-        {
-            // ILLEGAL REQUEST (e.g. 24/00, 20/00), a timeout without sense or any other drive error: the drive cannot
-            // read CD-Text. Not an error of the burn; not retried, and the audio verification still runs. Only a lost
-            // disc ends the verification.
-            ThrowIfMediumLost(ex, "READ TOC format 5");
-            return CdTextVerify.NotVerifiable;
+            expectedSeqs.Add(burnedPacks[i + 2]);
         }
 
-        // Format 5 response: 4-byte header (data length, reserved), then the raw 18-byte packs.
-        var packs = ReadOnlySpan<byte>.Empty;
-        if (r.Length > 4)
+        var merger = new CdTextPackMerger();
+        IReadOnlyDictionary<(CdTextField, int track), string> actual = new Dictionary<(CdTextField, int), string>();
+        var matches = false;
+        for (var attempt = 1; attempt <= MaxCdTextReads; attempt++)
         {
-            var end = Math.Min(BinaryPrimitives.ReadUInt16BigEndian(r) + 2, r.Length);
-            packs = r.AsSpan(4, Math.Max(0, end - 4));
+            byte[] r;
+            try
+            {
+                r = dev.ReadToc(5, 0, CdTextReadTimeout);
+            }
+            catch (OpticalException ex)
+            {
+                // ILLEGAL REQUEST (e.g. 24/00, 20/00), a timeout without sense or any other drive error: the drive
+                // cannot read CD-Text. Not an error of the burn, and the audio verification still runs. Only a lost
+                // disc ends the verification. On a retry it only ends the retries.
+                ThrowIfMediumLost(ex, "READ TOC format 5");
+                Diagnostics?.Invoke($"Verify: CD-Text read {attempt} failed: {ex.Message}");
+                if (attempt == 1)
+                {
+                    return (CdTextVerify.NotVerifiable, null);
+                }
+
+                break;
+            }
+
+            // Format 5 response: 4-byte header (data length, reserved), then the raw 18-byte packs.
+            var packs = CdTextPackMerger.Format5Packs(r);
+            if (packs.Length < CdTextEncoder.PackSize)
+            {
+                Diagnostics?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                    $"Verify: CD-Text read {attempt}: empty reply ({r.Length} bytes)"));
+                if (attempt == 1)
+                {
+                    // Empty or header-only reply: only meaningful if the drive claims it reads CD-Text (001Eh byte 4
+                    // bit 0).
+                    if (cdReadFeature is { } f && (f & 0x01) != 0)
+                    {
+                        var empty = new CdTextCheck(1, expectedSeqs.Count, 0, 0,
+                            Differences(expected, new Dictionary<(CdTextField, int), string>()));
+                        LogCdTextVerdict(CdTextVerify.Mismatch, empty);
+                        return (CdTextVerify.Mismatch, empty);
+                    }
+
+                    Diagnostics?.Invoke("Verify: CD-Text not verifiable (empty reply, drive does not report CD-Text read support)");
+                    return (CdTextVerify.NotVerifiable, null);
+                }
+
+                break;
+            }
+
+            var stats = merger.Add(packs);
+            var missing = expectedSeqs.Except(stats.ValidSequences).ToList();
+            Diagnostics?.Invoke(string.Create(CultureInfo.InvariantCulture,
+                $"Verify: CD-Text read {attempt}: {r.Length} bytes, {stats.Packs} packs, {stats.BadCrc} bad CRC, {missing.Count} expected packs missing{SeqList(missing)}"));
+
+            actual = merger.Decode();
+            matches = SameText(expected, actual);
+            if (matches || expectedSeqs.IsSubsetOf(merger.ValidSequences))
+            {
+                break;
+            }
         }
 
-        if (packs.Length < CdTextEncoder.PackSize)
+        var valid = merger.ValidSequences.ToHashSet();
+        var badCrc = merger.BadCrcSequences.ToHashSet();
+        var check = new CdTextCheck(
+            merger.Reads,
+            expectedSeqs.Count,
+            expectedSeqs.Count(valid.Contains),
+            expectedSeqs.Count(badCrc.Contains),
+            matches ? [] : Differences(expected, actual));
+        var result = matches ? CdTextVerify.Ok : CdTextVerify.Mismatch;
+        LogCdTextVerdict(result, check);
+        return (result, check);
+    }
+
+    private void LogCdTextVerdict(CdTextVerify result, CdTextCheck c)
+    {
+        if (Diagnostics is null)
         {
-            // Empty or header-only reply: only meaningful if the drive claims it reads CD-Text (001Eh byte 4 bit 0).
-            return cdReadFeature is { } f && (f & 0x01) != 0 ? CdTextVerify.Mismatch : CdTextVerify.NotVerifiable;
+            return;
         }
 
-        var expected = CdTextEncoder.Decode(burned.Packs.Span);
-        var actual = CdTextEncoder.Decode(packs);
-        return expected.Count == actual.Count
-            && expected.All(kv => actual.TryGetValue(kv.Key, out var v) && string.Equals(v, kv.Value, StringComparison.Ordinal))
-            ? CdTextVerify.Ok
-            : CdTextVerify.Mismatch;
+        var differences = c.Differences.Count == 0 ? string.Empty : "; differing: " + string.Join(", ", c.Differences);
+        Diagnostics(string.Create(CultureInfo.InvariantCulture,
+            $"Verify: CD-Text {result} after {c.Reads} read(s): {c.ValidPacks}/{c.ExpectedPacks} expected packs valid, {c.BadCrcPacks} only with bad CRC{differences}"));
+    }
+
+    private static string SeqList(List<int> seqs) => seqs.Count == 0
+        ? string.Empty
+        : " (seq " + string.Join(",", seqs.Take(MaxCdTextDifferences)) + (seqs.Count > MaxCdTextDifferences ? ",…" : string.Empty) + ")";
+
+    private static bool SameText(IReadOnlyDictionary<(CdTextField, int track), string> expected,
+                                 IReadOnlyDictionary<(CdTextField, int track), string> actual) =>
+        expected.Count == actual.Count
+        && expected.All(kv => actual.TryGetValue(kv.Key, out var v) && string.Equals(v, kv.Value, StringComparison.Ordinal));
+
+    // Keys ("Title/0", "Performer/3"; track 0 = disc) missing from, extra in or different in `actual`, ordered by field
+    // then track; at most MaxCdTextDifferences entries, the last one "+N more" when cut.
+    internal static IReadOnlyList<string> Differences(IReadOnlyDictionary<(CdTextField, int track), string> expected,
+                                                      IReadOnlyDictionary<(CdTextField, int track), string> actual)
+    {
+        var keys = expected.Keys.Union(actual.Keys)
+            .Where(k => !expected.TryGetValue(k, out var e) || !actual.TryGetValue(k, out var a)
+                        || !string.Equals(e, a, StringComparison.Ordinal))
+            .OrderBy(k => k.Item1).ThenBy(k => k.track)
+            .Select(k => string.Create(CultureInfo.InvariantCulture, $"{k.Item1}/{k.track}"))
+            .ToList();
+        if (keys.Count <= MaxCdTextDifferences)
+        {
+            return keys;
+        }
+
+        var cut = keys.Take(MaxCdTextDifferences - 1).ToList();
+        cut.Add(string.Create(CultureInfo.InvariantCulture, $"+{keys.Count - cut.Count} more"));
+        return cut;
     }
 
     private static void ThrowIfMediumLost(OpticalException ex, string what)

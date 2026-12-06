@@ -232,6 +232,115 @@ public class DiscVerifierTests
 
         r.CdText.Should().Be(CdTextVerify.Mismatch);
         r.Ok.Should().BeFalse();
+        r.CdTextDetail.Should().NotBeNull();
+        r.CdTextDetail!.BadCrcPacks.Should().Be(0);
+        r.CdTextDetail.ValidPacks.Should().Be(r.CdTextDetail.ExpectedPacks);
+        r.CdTextDetail.Differences.Should().Equal("Title/0");
+        r.CdTextDetail.Reads.Should().Be(1, "every pack came back valid: another read cannot change the result");
+    }
+
+    // The burned block with one pack's payload byte flipped and its CRC left stale (a bad pack read).
+    private static byte[] WithBadCrc(CdTextBlock text, int pack)
+    {
+        var packs = text.Packs.ToArray();
+        packs[(pack * CdTextEncoder.PackSize) + 5] ^= 0x01;
+        return packs;
+    }
+
+    [Fact]
+    public void Verify_CdTextOkOnFirstRead_OneRead()
+    {
+        var text = Text();
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Data(Format5(text.Packs.Span)));
+
+        var r = Run(d, t, text);
+
+        r.CdText.Should().Be(CdTextVerify.Ok);
+        var c = r.CdTextDetail!;
+        c.Reads.Should().Be(1);
+        c.ExpectedPacks.Should().Be(text.Packs.Length / CdTextEncoder.PackSize);
+        c.ValidPacks.Should().Be(c.ExpectedPacks);
+        c.BadCrcPacks.Should().Be(0);
+        c.Differences.Should().BeEmpty();
+        t.Calls.Count(x => IsCdTextRead(x.Cdb)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Verify_CdTextBadCrcInFirstReadGoodInSecond_OkWithTwoReads()
+    {
+        var text = Text();
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Data(Format5(text.Packs.Span)));
+        t.Once(IsCdTextRead, FakeResponse.Data(Format5(WithBadCrc(text, 0))));
+
+        var r = Run(d, t, text);
+
+        r.CdText.Should().Be(CdTextVerify.Ok);
+        r.Ok.Should().BeTrue();
+        r.CdTextDetail!.Reads.Should().Be(2);
+        r.CdTextDetail.BadCrcPacks.Should().Be(0, "the pack came back valid in the second read");
+        r.CdTextDetail.ValidPacks.Should().Be(r.CdTextDetail.ExpectedPacks);
+        t.Calls.Count(x => IsCdTextRead(x.Cdb)).Should().Be(2);
+    }
+
+    [Fact]
+    public void Verify_CdTextPersistentBadPack_MismatchWithBadCrcPackAndDifferences()
+    {
+        var text = Text();
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Data(Format5(WithBadCrc(text, 0))));
+        var log = new List<string>();
+
+        var r = RunWith(new DiscVerifier { Diagnostics = log.Add }, d, t, text);
+
+        r.CdText.Should().Be(CdTextVerify.Mismatch);
+        var c = r.CdTextDetail!;
+        c.Reads.Should().Be(DiscVerifier.MaxCdTextReads);
+        c.BadCrcPacks.Should().Be(1);
+        c.ValidPacks.Should().Be(c.ExpectedPacks - 1);
+        c.Differences.Should().NotBeEmpty().And.Contain("Title/0");
+        log.Count(l => l.StartsWith("Verify: CD-Text read ", StringComparison.Ordinal)).Should().Be(3);
+        log.Should().Contain(l => l.Contains("1 bad CRC", StringComparison.Ordinal) && l.Contains("seq 0", StringComparison.Ordinal));
+        log.Should().Contain(l => l.StartsWith("Verify: CD-Text Mismatch after 3 read(s)", StringComparison.Ordinal)
+                                  && l.Contains("Title/0", StringComparison.Ordinal));
+        log.Should().NotContain(l => l.Contains("Noches", StringComparison.Ordinal), "only counts and keys are logged");
+    }
+
+    [Fact]
+    public void Verify_CdTextRetryFails_EndsRetriesWithMismatch()
+    {
+        var text = Text();
+        var d = Drive();
+        var t = d.Transport();
+        t.On(IsCdTextRead, _ => FakeResponse.Data(Format5(WithBadCrc(text, 0))));
+        var reads = 0;
+        t.ThrowWhen(c => IsCdTextRead(c.Cdb) && ++reads == 2, () => new OpticalException("MMC command 43h failed without sense data (timeout)."));
+
+        var r = Run(d, t, text);
+
+        r.CdText.Should().Be(CdTextVerify.Mismatch);
+        r.CdTextDetail!.Reads.Should().Be(1);
+        r.CdTextDetail.BadCrcPacks.Should().Be(1);
+        t.Calls.Count(x => IsCdTextRead(x.Cdb)).Should().Be(2);
+        r.Tracks.Should().OnlyContain(x => x.Ok);
+    }
+
+    [Fact]
+    public void Verify_CdTextRetryLosesMedium_Throws()
+    {
+        var text = Text();
+        var d = Drive();
+        var t = d.Transport();
+        var reads = 0;
+        t.On(IsCdTextRead, _ => ++reads == 1 ? FakeResponse.Data(Format5(WithBadCrc(text, 0))) : FakeResponse.Check(2, 0x3A, 0));
+
+        var act = () => Run(d, t, text);
+
+        act.Should().Throw<MediumLostException>();
     }
 
     [Fact]
