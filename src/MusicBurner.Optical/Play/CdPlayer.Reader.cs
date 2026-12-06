@@ -95,6 +95,15 @@ public sealed partial class CdPlayer
 
     private void Handle(Command c)
     {
+        if (c.HoldsOutput)
+        {
+            // Only this thread restarts the output (TryStartOutput), and not before this command is handled.
+            lock (_outputLock)
+            {
+                _outputHolds--;
+            }
+        }
+
         if (c.Done is { } done)
         {
             try
@@ -190,7 +199,7 @@ public sealed partial class CdPlayer
         _ring = new PcmRing(BufferFrames(options)); // the output is stopped: the callback does not use the ring
 
         _reader = new CdAudioReader(_dev, c2: false, _time, StallTimeout, MaxNoSense,
-                                    d => _cts.Token.WaitHandle.WaitOne(d), "Playback");
+                                    d => ReadToken().WaitHandle.WaitOne(d), "Playback");
         _chunkSectors = Math.Max(1, Math.Min(_reader.ChunkSectors, BufferFrames(options) / FramesPerSector));
         _chunkFrames = _chunkSectors * FramesPerSector;
         _startFrames = Math.Max(1, Math.Min(options.RefillFrames, BufferFrames(options) - _chunkFrames));
@@ -322,14 +331,52 @@ public sealed partial class CdPlayer
     private void ReadCdText()
     {
         _cdTextPending = false;
-        if (_dev is null)
+        if (_dev is null || BeginRead() is not { } read)
         {
+            _cdTextPending = _dev is not null;
             return;
         }
 
-        _cdText = DiscContentReader.ReadCdText(_dev, ct: _cts.Token);
+        try
+        {
+            _cdText = DiscContentReader.ReadCdText(_dev, ct: read.Token);
+        }
+        catch (OperationCanceledException) when (Abandoned(read))
+        {
+            _cdTextPending = true; // read again once idle
+            return;
+        }
+        finally
+        {
+            EndRead();
+        }
+
         CdTextLoaded?.Invoke(this, EventArgs.Empty);
     }
+
+    // Publishes the token source of the read about to start; null when a command is already waiting (the read is
+    // skipped and the command handled first). Post cancels the published source.
+    private CancellationTokenSource? BeginRead()
+    {
+        var read = CancellationTokenSource.CreateLinkedTokenSource(_cts.Token);
+        Interlocked.Exchange(ref _readCts, read); // full fence: Post either sees this source or we see its command
+        if (_commands.Reader.TryPeek(out _))
+        {
+            EndRead();
+            return null;
+        }
+
+        return read;
+    }
+
+    private void EndRead() => Interlocked.Exchange(ref _readCts, null)?.Dispose();
+
+    // A read cancelled by a posted command (not by Dispose): abandon it and handle the command.
+    private bool Abandoned(CancellationTokenSource read) =>
+        read.IsCancellationRequested && !_cts.IsCancellationRequested;
+
+    // Token of the read in progress (the reader's delays wait on it), else the player's.
+    private CancellationToken ReadToken() => Volatile.Read(ref _readCts)?.Token ?? _cts.Token;
 
     private bool CanRead()
     {
@@ -348,15 +395,25 @@ public sealed partial class CdPlayer
     {
         var segment = _plan!.Segments[_segment];
         var n = SectorsToRead();
-        BeforeRead?.Invoke(_readLba);
-        Volatile.Write(ref _readInFlight, 1);
+        if (BeginRead() is not { } read)
+        {
+            return;
+        }
+
         try
         {
-            _reader!.Read(_readLba, n, wantC2: false, _audio, default, _unreadable, _cts.Token);
+            BeforeRead?.Invoke(_readLba);
+            Volatile.Write(ref _readInFlight, 1);
+            _reader!.Read(_readLba, n, wantC2: false, _audio, default, _unreadable, read.Token);
+        }
+        catch (OperationCanceledException) when (Abandoned(read))
+        {
+            return; // nothing written: the ring, the map and _readLba are unchanged, so this chunk is read again
         }
         finally
         {
             Volatile.Write(ref _readInFlight, 0);
+            EndRead();
         }
 
         var samples = MemoryMarshal.Cast<byte, short>(_audio.AsSpan(0, n * AudioBytes));

@@ -318,6 +318,109 @@ public sealed class CdPlayerTests
     }
 
     [Fact]
+    public async Task Pause_stops_output_at_once_while_a_read_is_held()
+    {
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var readPast = new ManualResetEventSlim();
+        var t = AudioDisc();
+        t.MaxTransferBytes = 2352 * 5;
+        t.On(c => IsReadCd(c) && LbaOf(c) >= 20, call =>
+        {
+            if (LbaOf(call.Cdb) >= 25)
+            {
+                readPast.Set(); // the chunk 20..24 has been written to the ring
+            }
+
+            reached.Set();
+            release.Wait(Timeout);
+            return Sectors(call);
+        });
+        using var rig = new Rig(t, SmallBuffer);
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.Play();
+            rig.Output.WaitForStarts(1);
+            reached.Wait(Timeout).Should().BeTrue();
+
+            rig.Player.Pause();
+
+            rig.Output.IsRunning.Should().BeFalse("Pause stops the output on the caller's thread");
+            rig.Output.StopCount.Should().Be(1);
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        await rig.Player.FlushAsync();
+        rig.Player.State.Should().Be(PlayerState.Paused);
+
+        // The abandoned chunk is read again: what is heard stays continuous.
+        rig.Player.Play();
+        rig.Output.WaitForStarts(2);
+        readPast.Wait(Timeout).Should().BeTrue();
+        rig.Output.Pull(FramesPerSector * 25);
+        var samples = rig.Output.Received;
+        for (var s = 0; s < 25; s++)
+        {
+            Sector(samples, s).Should().OnlyContain(v => v == s, $"sector {s} comes {s}th");
+        }
+
+        rig.Alerts.Should().NotContain([PlayerAlert.ReadError, PlayerAlert.SlowRead, PlayerAlert.Underrun]);
+    }
+
+    [Fact]
+    public async Task Eject_cancels_a_held_read_and_ejects()
+    {
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var retries = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        var t = AudioDisc();
+        t.MaxTransferBytes = 2352 * 5;
+        // The chunk at 20 fails, so CdAudioReader retries it sector by sector; the first retry is held by the test.
+        t.On(c => IsReadCd(c) && LbaOf(c) == 20 && CountOf(c) > 1, _ => FakeResponse.Check(3, 0x11, 0));
+        t.On(c => IsReadCd(c) && LbaOf(c) >= 20 && CountOf(c) == 1, call =>
+        {
+            retries.Enqueue(LbaOf(call.Cdb));
+            if (LbaOf(call.Cdb) == 20)
+            {
+                reached.Set();
+                release.Wait(Timeout);
+            }
+
+            return Sectors(call);
+        });
+        using var rig = new Rig(t, SmallBuffer);
+        Task eject;
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.Play();
+            rig.Output.WaitForStarts(1);
+            reached.Wait(Timeout).Should().BeTrue();
+
+            eject = rig.Player.EjectAsync();
+
+            rig.Output.IsRunning.Should().BeFalse("Eject stops the output on the caller's thread");
+        }
+        finally
+        {
+            release.Set(); // the SCSI command in flight ends; the retries after it are abandoned
+        }
+
+        (await Task.WhenAny(eject, Task.Delay(Timeout))).Should().BeSameAs(eject);
+        await eject;
+        rig.Player.Dispose();
+
+        rig.Player.State.Should().Be(PlayerState.NoDisc);
+        t.CallsOf(0x1B).Should().ContainSingle().Which.Cdb[4].Should().Be(0x02);
+        retries.Should().Equal([20L], "the read was abandoned after the held sector, not retried to its end");
+        rig.Alerts.Should().NotContain([PlayerAlert.ReadError, PlayerAlert.SlowRead, PlayerAlert.Underrun]);
+    }
+
+    [Fact]
     public async Task Disc_removed_mid_play_goes_NoDisc()
     {
         var t = AudioDisc();
