@@ -453,7 +453,7 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
    - si falta un archivo, la fila se marca y se ofrece "Buscar…";
    - un `.mbproj` puede venir de otra persona, así que al abrirlo se trata como entrada no confiable:
      - las rutas se resuelven y se comprueban antes de tocar ninguna;
-     - se rechazan las rutas de dispositivo (`\.\`, `\?\`);
+     - se rechazan las rutas de dispositivo (`\\.\`, `\\?\`);
      - si hay rutas a otros equipos (UNC fuera del recurso compartido que contiene el proyecto), se pregunta antes de acceder, nombrando esos equipos, porque Windows se conecta a ellos con la sesión del usuario (hash NTLM);
      - se rechazan los proyectos con más de 99 pistas;
      - el silencio inicial, las pausas y la pausa por defecto se limitan a 0–10 s, y las copias a 1–99.
