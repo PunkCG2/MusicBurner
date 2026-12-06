@@ -9,6 +9,11 @@
     <SatelliteResourceLanguages>en;es</SatelliteResourceLanguages>
     <!-- AssemblyName stays MusicBurner.App (avares:// URIs); publish-win.ps1 renames the exe. -->
     <ApplicationIcon>Assets\MusicBurner.ico</ApplicationIcon>
+    <!-- Restored for every build, so packages.lock.json also pins the win-x64 runtime packs of the release. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <!-- On in every build, not only in the single-file publish: it adds the ILLink package, which must then be in
+         packages.lock.json for both. It also reports single-file problems (IL3000...) at build time. -->
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
   </PropertyGroup>
 
   <PropertyGroup Label="Version">
@@ -25,6 +30,12 @@
   <!-- Spec §3/§10: one self-contained MusicBurner.exe with FFmpeg embedded (scripts/publish-win.ps1).
        Native libraries self-extract on first run; no trimming and no Native AOT (Avalonia
        compiled bindings and FFmpeg.AutoGen's dynamic loader are not trim-annotated). -->
+  <!-- scripts/publish-win.ps1 passes MusicBurnerRelease=true instead of "-r win-x64" and "self-contained": command-line
+       properties flow to the referenced libraries, which would then no longer match their packages.lock.json. -->
+  <PropertyGroup Condition="'$(MusicBurnerRelease)' == 'true'">
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+  </PropertyGroup>
+
   <PropertyGroup Label="Publish" Condition="'$(RuntimeIdentifier)' != ''">
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>

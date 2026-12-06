@@ -8,4 +8,12 @@
     <!-- Platform compatibility analyzer is always an error (spec §5.3, rule 1). -->
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
   </PropertyGroup>
+  <PropertyGroup Label="Supply chain">
+    <!-- packages.lock.json pins every package, transitive ones included, with its content hash. CI (CI=true) and
+         scripts/publish-win.ps1 restore in locked mode: a changed or tampered package fails the restore. After
+         changing Directory.Packages.props, run "dotnet restore MusicBurner.sln" with the force-evaluate option and commit the
+         lock files. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
 </Project>

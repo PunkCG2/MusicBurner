@@ -483,6 +483,58 @@ public sealed class CoverArtTests : IDisposable
             .Should().Equal(CdTextEncoder.ToLeadInSectors(before), "the cover is a file tag only, never burned");
     }
 
+    // ---------------------------------------------------------------- Thumbnail decode guard
+
+    private static byte[] PngOf(uint width, uint height)
+    {
+        var b = new byte[33];
+        new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13, (byte)'I', (byte)'H', (byte)'D', (byte)'R' }.CopyTo(b, 0);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(16), width);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(b.AsSpan(20), height);
+        return b;
+    }
+
+    private static byte[] JpegOf(ushort width, ushort height) =>
+    [
+        0xFF, 0xD8,
+        0xFF, 0xE0, 0, 4, 0, 0, // APP0, skipped
+        0xFF, 0xFF, // fill byte
+        0xFF, 0xC2, 0, 11, 8, (byte)(height >> 8), (byte)height, (byte)(width >> 8), (byte)width, 3, 0, 0, 0,
+        0xFF, 0xD9,
+    ];
+
+    [Fact]
+    public void TryReadDimensions_ReadsPngAndJpegHeaders()
+    {
+        CoverImage.TryReadDimensions(PngOf(600, 500), out var w, out var h).Should().BeTrue();
+        (w, h).Should().Be((600, 500));
+        CoverImage.TryReadDimensions(JpegOf(1200, 900), out w, out h).Should().BeTrue();
+        (w, h).Should().Be((1200, 900));
+    }
+
+    [Fact]
+    public void TryReadDimensions_UnknownOrTruncated_IsFalse()
+    {
+        CoverImage.TryReadDimensions("GIF89a.."u8, out _, out _).Should().BeFalse();
+        CoverImage.TryReadDimensions(Jpeg, out _, out _).Should().BeFalse("no frame header before the end");
+        CoverImage.TryReadDimensions(Png, out _, out _).Should().BeFalse("no IHDR");
+        CoverImage.TryReadDimensions([0xFF, 0xD8, 0xFF, 0xE0, 0, 0], out _, out _).Should().BeFalse("bad segment length");
+    }
+
+    [Fact]
+    public void IsSafeToDecode_RejectsHugeOrUnknownImages()
+    {
+        CoverImage.IsSafeToDecode(PngOf(3000, 3000)).Should().BeTrue();
+        CoverImage.IsSafeToDecode(JpegOf(4000, 4000)).Should().BeTrue();
+        CoverImage.IsSafeToDecode(PngOf(50_000, 50_000)).Should().BeFalse();
+        CoverImage.IsSafeToDecode(PngOf(uint.MaxValue, uint.MaxValue)).Should().BeFalse();
+        CoverImage.IsSafeToDecode(PngOf(0, 10)).Should().BeFalse();
+        CoverImage.IsSafeToDecode("GIF89a.."u8).Should().BeFalse();
+        var big = PngOf(10, 10);
+        Array.Resize(ref big, CoverImage.MaxThumbnailBytes + 1);
+        CoverImage.IsSafeToDecode(big).Should().BeFalse();
+    }
+
     // ---------------------------------------------------------------- CoverImage.Check
 
     [Fact]

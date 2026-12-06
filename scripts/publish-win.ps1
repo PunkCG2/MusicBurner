@@ -30,9 +30,12 @@ if (Test-Path $out) {
     Remove-Item -Recurse -Force $out
 }
 
-dotnet publish (Join-Path $repo 'src/MusicBurner.App') -c Release -r win-x64 --self-contained `
-    -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $out `
-    -p:DebugType=embedded
+# MusicBurnerRelease selects win-x64 inside the project, which then turns on self-contained single-file publishing
+# (see MusicBurner.App.csproj). Those are not passed here: command-line properties would also reach the referenced
+# libraries and no longer match their packages.lock.json. Locked mode makes the restore fail if any package differs
+# from packages.lock.json (version or content hash).
+dotnet publish (Join-Path $repo 'src/MusicBurner.App') -c Release -p:MusicBurnerRelease=true -o $out `
+    -p:DebugType=embedded -p:RestoreLockedMode=true
 if ($LASTEXITCODE -ne 0) {
     throw "dotnet publish failed with exit code $LASTEXITCODE"
 }
@@ -56,3 +59,12 @@ Write-Host ("Published {0} ({1:N1} MB)" -f $exe.FullName, ($exe.Length / 1MB))
 if ($exe.Length -gt $maxBytes) {
     Write-Warning ("MusicBurner.exe is {0:N1} MB, over the 80 MB budget of spec §10." -f ($exe.Length / 1MB))
 }
+
+# The release is not Authenticode-signed (no certificate): publish SHA256SUMS.txt with it so a download can be
+# checked with "sha256sum -c SHA256SUMS.txt" or Get-FileHash.
+$sums = Join-Path $out 'SHA256SUMS.txt'
+$lines = Get-ChildItem $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name | ForEach-Object {
+    '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(), $_.Name
+}
+[IO.File]::WriteAllLines($sums, [string[]]$lines)
+Write-Host "SHA-256 of the release written to $sums"

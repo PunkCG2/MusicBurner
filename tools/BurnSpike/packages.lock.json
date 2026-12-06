@@ -1,0 +1,55 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net10.0-windows7.0": {
+      "musicburner.audio": {
+        "type": "Project",
+        "dependencies": {
+          "FFmpeg.AutoGen": "[9.0.1.1, )",
+          "MusicBurner.Core": "[1.0.0, )"
+        }
+      },
+      "musicburner.core": {
+        "type": "Project"
+      },
+      "musicburner.optical": {
+        "type": "Project",
+        "dependencies": {
+          "MusicBurner.Core": "[1.0.0, )",
+          "System.IO.Hashing": "[10.0.15, )"
+        }
+      },
+      "musicburner.platform.windows": {
+        "type": "Project",
+        "dependencies": {
+          "MusicBurner.Optical": "[1.0.0, )"
+        }
+      },
+      "musicburner.tags": {
+        "type": "Project",
+        "dependencies": {
+          "MusicBurner.Core": "[1.0.0, )",
+          "TagLibSharp": "[2.3.0, )"
+        }
+      },
+      "FFmpeg.AutoGen": {
+        "type": "CentralTransitive",
+        "requested": "[9.0.1.1, )",
+        "resolved": "9.0.1.1",
+        "contentHash": "+BLh0C8VET4aMUorxr/LMZAgmKl2PYSoY7Qm4PJ4eePx/LT2gIHkxOUnlGM91QETgfsnSZajHx9rK0d67ilpgw=="
+      },
+      "System.IO.Hashing": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.15, )",
+        "resolved": "10.0.15",
+        "contentHash": "8dyz8adVemyDILwoEFTCq2NsB6XgqOgVHbnv0XgnttQac76XUR3S5L2qcIkJJqOw97mjQttCTWccyk4DKtfm3Q=="
+      },
+      "TagLibSharp": {
+        "type": "CentralTransitive",
+        "requested": "[2.3.0, )",
+        "resolved": "2.3.0",
+        "contentHash": "Qo4z6ZjnIfbR3Us1Za5M2vQ97OWZPmODvVmepxZ8XW0UIVLGdO2T63/N3b23kCcyiwuIe0TQvMEQG8wUCCD1mA=="
+      }
+    }
+  }
+}
