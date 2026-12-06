@@ -297,7 +297,13 @@ Los archivos se modifican en el sitio; no se puede deshacer.</value></data>
   <data name="CoverInheritedTip" xml:space="preserve"><value>Arte del álbum: {0}</value></data>
   <data name="CoverUnreadable" xml:space="preserve"><value>No se puede leer la imagen '{0}': {1}</value></data>
   <data name="CoverEmptyFile" xml:space="preserve"><value>el archivo está vacío.</value></data>
-  <data name="CoverNotJpegPng" xml:space="preserve"><value>La imagen no es JPEG ni PNG: algunos reproductores no la mostrarán.</value></data>
+  <data name="CoverNotJpegPng" xml:space="preserve"><value>no es una imagen JPEG ni PNG.</value></data>
+  <data name="TagsCoverFrom" xml:space="preserve"><value>Imagen de portada: {0}</value></data>
+  <data name="ProjectNetworkConfirm" xml:space="preserve"><value>Este proyecto hace referencia a archivos en otros equipos:
+
+{0}
+
+Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías en el proyecto y en esos equipos. ¿Continuar?</value></data>
   <data name="CoverLarge" xml:space="preserve"><value>La imagen es grande ({0:0.0} MB): se copia en cada archivo de audio. Se recomienda una imagen de menos de 5 MB (p. ej. JPEG de 1000×1000 px).</value></data>
   <data name="CoverWarningTitle" xml:space="preserve"><value>Carátula</value></data>
   <data name="Burn_StoppedAfterVerifyError" xml:space="preserve"><value>Se detuvo tras la copia {0}: su verificación encontró errores. Las copias restantes no se quemaron.</value></data>

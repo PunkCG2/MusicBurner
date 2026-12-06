@@ -243,16 +243,17 @@ public sealed class CoverArtTests : IDisposable
     }
 
     [Fact]
-    public async Task Pick_NotJpegPng_SetWithWarning()
+    public async Task Pick_NotJpegPng_IsRejected()
     {
+        // Any other file would be embedded as is into every audio file, whatever it holds.
         var vm = Create();
         var gif = File("art.jpg", "GIF89a.."u8.ToArray());
 
         var r = await vm.PickAlbumCoverAsync(new FakePicker(gif));
 
-        r.Applied.Should().BeTrue();
-        r.Warning.Should().Be(Localizer.Instance["CoverNotJpegPng"]);
-        vm.Project.Disc.Cover.Should().Be(gif);
+        r.Applied.Should().BeFalse();
+        r.Error.Should().Contain(Localizer.Instance["CoverNotJpegPng"]);
+        vm.Project.Disc.Cover.Should().BeNull();
     }
 
     [Fact]
@@ -390,6 +391,36 @@ public sealed class CoverArtTests : IDisposable
         log.Calls.Should().BeEmpty();
         result.Failed.Should().HaveCount(3);
         result.Failed[0].Error.Should().Contain("album.jpg");
+    }
+
+    [Fact]
+    public void Save_CoverNotAnImage_FailsWithoutWriting()
+    {
+        // A hostile project can name any local file as the cover: it must never be embedded into the audio files.
+        var vm = Create();
+        var secret = File("secret.txt", "password=hunter2"u8.ToArray());
+        vm.Rows[0].SetExtra(ExtraKeys.Cover, secret);
+        var log = new WriteLog();
+
+        var result = log.Service().SaveAll(vm.Project);
+
+        log.Calls.Should().BeEmpty();
+        result.Failed.Should().ContainSingle().Which.Error.Should().Contain(Localizer.Instance["CoverNotJpegPng"]);
+    }
+
+    [Fact]
+    public void Plan_ListsCoverFiles_AndTheConfirmationShowsThem()
+    {
+        var vm = Create();
+        var album = File("album.jpg", Jpeg);
+        var own = File("own.png", Png);
+        vm.Header.SetCover(album);
+        vm.Rows[1].SetExtra(ExtraKeys.Cover, own);
+
+        var plan = TagSaveService.Plan(vm.Project);
+
+        plan.CoverFiles.Should().Equal(album, own);
+        TagSaveService.DescribeKinds(plan).Should().Contain(album).And.Contain(own);
     }
 
     [Fact]

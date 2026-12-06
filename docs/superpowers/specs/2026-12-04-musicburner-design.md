@@ -445,12 +445,18 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 2. **Campos "Extra"** (año, comentario, sello, carátula y otros tags que no van al CD-Text). Sirven para dos cosas:
    - **Escribir en los archivos originales**: el botón "Guardar tags en archivos" pide confirmación y nunca actúa de forma automática. Escribe los cambios de CD-Text y los Extra en el formato nativo de cada archivo: ID3v2 en la versión existente, Vorbis o ASF.
    - **Archivo de proyecto** (punto 3).
-   - **Carátula (arte)**: con Extra, la cabecera del álbum muestra una miniatura (la imagen elegida o, si no hay, la carátula incluida en la primera pista) con "Agregar arte…" (JPEG/PNG) y "Quitar". Las pistas heredan el arte del álbum salvo que tengan una propia (celda con "…" y "×"). "Guardar tags en archivos" escribe la carátula efectiva como portada frontal solo donde cambió; "Quitar" la elimina de las pistas que heredan; sin arte definido, las imágenes de los archivos no se tocan. Se avisa si la imagen pesa más de 5 MB o no es JPEG/PNG. Nunca forma parte del CD-Text ni del disco. El `.mbproj` guarda la ruta en `discCover` (opcional).
+   - **Carátula (arte)**: con Extra, la cabecera del álbum muestra una miniatura (la imagen elegida o, si no hay, la carátula incluida en la primera pista) con "Agregar arte…" (JPEG/PNG) y "Quitar". Las pistas heredan el arte del álbum salvo que tengan una propia (celda con "…" y "×"). "Guardar tags en archivos" escribe la carátula efectiva como portada frontal solo donde cambió; "Quitar" la elimina de las pistas que heredan; sin arte definido, las imágenes de los archivos no se tocan. Se avisa si la imagen pesa más de 5 MB; una imagen que no es JPEG/PNG se rechaza (al elegirla y al guardar los tags), porque se incrustaría tal cual. La confirmación de "Guardar tags en archivos" lista las imágenes que se leerán. Nunca forma parte del CD-Text ni del disco. El `.mbproj` guarda la ruta en `discCover` (opcional) y la carátula propia de cada pista en su Extra `Cover`, ambas como las rutas de origen.
    - El envío a MusicBrainz se eliminó (§2).
 3. **Archivo de proyecto `.mbproj`** (JSON):
    - guarda las rutas de los archivos (relativas al proyecto cuando es posible), el orden, los metadatos de disco y de pista (incluido qué valores son heredados y cuáles propios), las pausas por pista, las opciones de quemado del disco y la semilla del dither;
    - acciones: Nuevo, Abrir, Guardar y Guardar como;
-   - si falta un archivo, la fila se marca y se ofrece "Buscar…".
+   - si falta un archivo, la fila se marca y se ofrece "Buscar…";
+   - un `.mbproj` puede venir de otra persona, así que al abrirlo se trata como entrada no confiable:
+     - las rutas se resuelven y se comprueban antes de tocar ninguna;
+     - se rechazan las rutas de dispositivo (`\\.\`, `\\?\`);
+     - si hay rutas a otros equipos (UNC fuera del recurso compartido que contiene el proyecto), se pregunta antes de acceder, nombrando esos equipos, porque Windows se conecta a ellos con la sesión del usuario (hash NTLM);
+     - se rechazan los proyectos con más de 99 pistas;
+     - el silencio inicial, las pausas y la pausa por defecto se limitan a 0–10 s, y las copias a 1–99.
 4. **Licencia**: GPL-3.0-or-later, con `LICENSE` y `THIRD-PARTY-NOTICES` (§10).
 5. **Idioma de la UI**: español e inglés, localizable desde el inicio con `.resx` y sin textos fijos en las vistas.
    - Por defecto, español si la cultura del sistema es `es-*` e inglés en los demás casos; se puede cambiar en Opciones.

@@ -387,11 +387,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         OnPropertyChanged(nameof(IsBusy));
     }
 
-    /// <summary>Opens a project file and applies its burn options (a busy operation).</summary>
-    public Task<bool> OpenProjectAsync(string path) =>
+    /// <summary>
+    /// Opens a project file and applies its burn options (a busy operation). Throws
+    /// <see cref="Core.Project.ProjectNetworkPathsException"/> when it refers to other computers and
+    /// <paramref name="allowNetworkPaths"/> is false.
+    /// </summary>
+    public Task<bool> OpenProjectAsync(string path, bool allowNetworkPaths = false) =>
         Session is null ? Task.FromResult(false) : RunBusyAsync(async () =>
         {
-            await Session.OpenAsync(path).ConfigureAwait(true);
+            await Session.OpenAsync(path, allowNetworkPaths).ConfigureAwait(true);
             ApplySettings();
             Session.MarkClean();
         });

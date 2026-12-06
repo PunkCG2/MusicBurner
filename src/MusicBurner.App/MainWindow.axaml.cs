@@ -209,7 +209,17 @@ public partial class MainWindow : Window
         var loc = Localizer.Instance;
         try
         {
-            if (!await _vm.OpenProjectAsync(path)) return;
+            try
+            {
+                if (!await _vm.OpenProjectAsync(path)) return;
+            }
+            catch (ProjectNetworkPathsException net)
+            {
+                // Nothing was accessed yet: connecting to those computers sends the Windows sign-in, so ask first.
+                var question = loc.Format("ProjectNetworkConfirm", string.Join(Environment.NewLine, net.Hosts.Take(10)));
+                if (!await Dialogs.ConfirmAsync(this, loc["ProjectOpenTitle"], question)) return;
+                if (!await _vm.OpenProjectAsync(path, allowNetworkPaths: true)) return;
+            }
         }
         catch (Exception ex) when (ex is ProjectFileException or IOException or UnauthorizedAccessException)
         {
