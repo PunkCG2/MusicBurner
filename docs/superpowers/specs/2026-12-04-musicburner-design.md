@@ -18,6 +18,7 @@ Uso típico: mayormente álbumes completos, ocasionalmente compilaciones de vari
 - Distribuirse como **un único `.exe` portable**, sin instalación.
 - Guardar y abrir compilaciones como **archivo de proyecto**, y escribir los cambios de tags en los archivos originales cuando el usuario lo pida.
 - Interfaz en **español e inglés**.
+- **Reproductor de CD** (añadido después de v1): modo Play para escuchar discos quemados y cualquier CD de audio. Diseño en `2026-12-06-cd-player-design.md`.
 - **Verificar el disco al terminar de quemar**: releer el audio, la TOC y el CD-Text, y compararlos con lo que se envió (§9.5).
 - **v1 es solo para Windows.** El port a Linux llega después de terminar Windows, con la misma UI. En v1 solo se cuida que nada obligue a refactorizar para ese port (§5.1, §9.6).
 
@@ -502,6 +503,7 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 - **Control exclusivo:** con un CD-R en blanco el Explorador retiene el volumen; se intenta primero sin forzar y, si nadie lo posee, se fuerza.
 - **Prueba en reproductor de auto** (radio de fábrica básico, Renault Sandero 2018): suena bien y muestra al instante el intérprete y los títulos de pista del CD-Text. El álbum aparece como "Sin nombre" y otro campo como "Root". El título del álbum sí está grabado (pack 0x80, pista 0, verificado por relectura). La radio usa la misma interfaz que para CDs MP3: "Root" es el nombre de la carpeta raíz, y el álbum parece venir solo de tags ID3. Se trata como limitación del reproductor, sin cambios en el codificador. Pendiente: confirmarlo con un CD comercial con CD-Text en esa radio. Segunda ronda (2026-12-05), todas con el modo de compatibilidad experimental activo (álbum también en MESSAGE, sin TAB) y solo ASCII: idioma español, inglés y sin definir, y una con el nombre del álbum también en compositor, letrista, arreglista y mensaje. En las cuatro el álbum sale "Sin Album": la radio no muestra ningún campo de disco del CD-Text. Se confirma como limitación del reproductor. El modo de compatibilidad no aportó nada y se retiró de la app.
 - **Lentitud de READ TOC formato 5 en la GU90N** (~8 s): en el auto el CD-Text aparece sin demora, lo que apunta al firmware de la unidad y no al disco.
+- **Reproductor de CD (2026-12-06)**, prueba con el usuario presente, exe de `73df94b`: un álbum quemado y verificado (CD-Text 22/22 packs en la primera lectura) y luego reproducido en la GU90N. Según el usuario funcionó todo: "¿Escuchar ahora?", Intro scan, Across changes, transporte, atajos, CD-Text al pausar, cambio de auriculares a altavoces y expulsión con el botón físico. El log `--diag` no registra ninguna alerta del reproductor durante la escucha (sin `BUF`, `LECTURA LENTA`, `ERR LECTURA` ni `SIN SALIDA DE AUDIO`). La expulsión física se registró como `DiscLost`. Falta probar el `.exe` en una máquina Windows limpia y medir la velocidad de lectura real alcanzada con 706 kB/s.
 
 ## 15. Futuro (fuera de v1)
 
