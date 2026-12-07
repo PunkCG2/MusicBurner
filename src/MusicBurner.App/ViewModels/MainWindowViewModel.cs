@@ -205,6 +205,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Drive the player was loaded from (Play mode); a different selected drive reloads the player.</summary>
     private DriveId? _playerDrive;
 
+    /// <summary>The player holds the drive: entered and not left yet (only touched by the player sync chain).</summary>
+    private bool _playerEntered;
+
+    /// <summary>
+    /// Player operations (enter, leave, reload) run one after the other in this chain, each bringing the player in line
+    /// with <see cref="Mode"/> as it is when the operation runs. A burn waits for the whole chain (<see cref="RecCoreAsync"/>):
+    /// the player must have released the drive before the burner takes it.
+    /// </summary>
+    private Task _playerSync = Task.CompletedTask;
+
+    /// <summary>Previous snapshot delivered by the monitor (stale ones included): a disc insert is a change from it.</summary>
+    private MediaSnapshot? _previousSnapshot;
+
     /// <summary>
     /// Switches between Burn and Play (design §5.3). Entering Play loads the disc of the selected drive; leaving it
     /// stops and unloads. The Burn project is never touched. Does nothing while <see cref="CanSwitchMode"/> is false.
@@ -220,16 +233,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
 
         Mode = mode;
-        if (Player is not { } player) return;
-        if (mode == AppMode.Play)
-        {
-            _playerDrive = SelectedDrive();
-            await player.EnterAsync().ConfigureAwait(true);
-        }
-        else
-        {
-            await player.LeaveAsync().ConfigureAwait(true);
-        }
+        await SyncPlayerAsync(mediumChanged: false).ConfigureAwait(true);
     }
 
     /// <summary>Selector button: <see cref="SetModeAsync"/>.</summary>
@@ -270,38 +274,69 @@ public sealed partial class MainWindowViewModel : ObservableObject
         };
     }
 
-    /// <summary>The recorder the window and the player use: the settings choice, else the first one.</summary>
-    private DriveId? SelectedDrive()
-    {
-        var list = Drives.Drives;
-        return list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault();
-    }
+    /// <summary>
+    /// The recorder the player uses: the monitor's selection (settings choice, else the first drive); without a monitor,
+    /// the drive the window shows.
+    /// </summary>
+    private DriveId? SelectedDrive() => Monitor is { } monitor ? monitor.Source.Select(Settings) : CurrentDrive;
 
     /// <summary>
-    /// Play mode after a medium or drive change: another selected drive reloads the player from scratch (the player
-    /// keeps its transport open between loads, so the old drive must be unloaded first); the same drive only reloads
-    /// the disc when the medium changed.
+    /// Queues a player sync after the operations already queued, so overlapping switches never interleave. Completes
+    /// when the player is in line with <see cref="Mode"/> as it was when this sync ran.
     /// </summary>
-    private async Task SyncPlayerAsync(bool mediumChanged)
+    private Task SyncPlayerAsync(bool mediumChanged)
     {
-        if (Mode != AppMode.Play || Player is not { } player) return;
+        if (Player is null) return Task.CompletedTask;
+        var next = SyncAfterAsync(_playerSync, mediumChanged);
+        _playerSync = next;
+        return next;
+    }
+
+    private async Task SyncAfterAsync(Task previous, bool mediumChanged)
+    {
+        await previous.ConfigureAwait(true); // never faults: each sync catches its own errors
         try
         {
-            var drive = SelectedDrive();
-            if (drive != _playerDrive)
-            {
-                _playerDrive = drive;
-                await player.LeaveAsync().ConfigureAwait(true);
-                if (Mode == AppMode.Play) await player.EnterAsync().ConfigureAwait(true);
-            }
-            else if (mediumChanged)
-            {
-                await player.OnMediaChangedAsync().ConfigureAwait(true);
-            }
+            await SyncPlayerCoreAsync(Player!, mediumChanged).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            System.Diagnostics.Trace.TraceWarning($"Player reload failed: {ex.Message}");
+            System.Diagnostics.Trace.TraceWarning($"Player sync failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Burn mode: leaves the player (stop, unload, drive released). Play mode: enters it; another selected drive
+    /// reloads it from scratch (the player keeps its transport open between loads, so the old drive is unloaded
+    /// first); the same drive only reloads the disc when the medium changed.
+    /// </summary>
+    private async Task SyncPlayerCoreAsync(PlayerViewModel player, bool mediumChanged)
+    {
+        if (Mode == AppMode.Burn)
+        {
+            if (!_playerEntered) return;
+            _playerEntered = false;
+            await player.LeaveAsync().ConfigureAwait(true);
+            return;
+        }
+
+        var drive = SelectedDrive();
+        if (_playerEntered && drive != _playerDrive)
+        {
+            _playerEntered = false;
+            await player.LeaveAsync().ConfigureAwait(true);
+            if (Mode != AppMode.Play) return;
+        }
+
+        if (!_playerEntered)
+        {
+            _playerDrive = drive;
+            _playerEntered = true;
+            await player.EnterAsync().ConfigureAwait(true);
+        }
+        else if (mediumChanged)
+        {
+            await player.OnMediaChangedAsync().ConfigureAwait(true);
         }
     }
 
@@ -329,7 +364,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             // Intro scan / Across changes durations, and a drive chosen in Options while in Play mode.
             Player.ApplyOptions();
-            _ = SyncPlayerAsync(mediumChanged: false);
+            if (Mode == AppMode.Play) _ = SyncPlayerAsync(mediumChanged: false);
         }
 
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
@@ -367,6 +402,10 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OnMonitorChanged(MediaSnapshot snap)
     {
+        // Events arrive in publication order; every one counts as the "previous" reading of the next.
+        var previous = _previousSnapshot;
+        _previousSnapshot = snap;
+
         // While REC runs the drive belongs to the burn; the window re-reads the medium when it ends.
         // Events are delivered through the UI queue: an older snapshot that arrives late is dropped.
         if (IsBurning || !ReferenceEquals(snap, Monitor?.Last)) return;
@@ -375,12 +414,21 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             _ = SyncPlayerAsync(mediumChanged: true);
         }
-        else if (snap.Media?.ClosedAudio == true && Project.Tracks == 0 && Player is not null && CanSwitchMode)
+        else if (IsAudioCdInserted(previous, snap) && Project.Tracks == 0 && Player is not null && CanSwitchMode)
         {
-            // An audio CD with an empty project: play it (with a project the LCD only shows the hint, design §5.3).
+            // An audio CD inserted with an empty project: play it (with a project the LCD only shows the hint,
+            // design §5.3).
             _ = SetModeAsync(AppMode.Play);
         }
     }
+
+    /// <summary>
+    /// A real insert: the same drive read before without an audio CD, now with one. The first reading (app start, an
+    /// audio CD already in the drive) and a change of drive are not inserts: the app stays in Burn.
+    /// </summary>
+    private static bool IsAudioCdInserted(MediaSnapshot? previous, MediaSnapshot snap) =>
+        previous is not null && snap.Drive is not null && previous.Drive == snap.Drive
+        && previous.Media?.ClosedAudio != true && snap.Media?.ClosedAudio == true;
 
     private void Apply(MediaSnapshot snap, bool resetSpeed)
     {
@@ -442,6 +490,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var reportInfo = Reports is null ? null : ReportInfo(tracks);
         try
         {
+            // A mode switch may still be releasing the drive (player stopping, read speed restored, transport closed):
+            // nothing of the burn may reach the drive before it is done.
+            await _playerSync.ConfigureAwait(true);
             var ui = new UiProgress<LcdUpdate>(this, u => u.ApplyTo(Lcd));
             outcome = await burner.RunAsync(tracks.Project, Settings, ui, cts.Token, prompts, ActionBar.SelectedSpeedX)
                                   .ConfigureAwait(true);

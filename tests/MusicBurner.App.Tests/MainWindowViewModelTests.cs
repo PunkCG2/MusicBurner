@@ -46,7 +46,8 @@ public sealed class MainWindowViewModelTests : IDisposable
 
     private static readonly DiscToc AudioToc = new([new TocTrack(1, 0, true, 9000), new TocTrack(2, 9000, true, 18000)], 18000);
 
-    private async Task<MainWindowViewModel> CreateWithPlayerAsync(ProjectSummary? project = null)
+    private async Task<MainWindowViewModel> CreateWithPlayerAsync(ProjectSummary? project = null,
+                                                                  IDriveWatcher? watcher = null)
     {
         var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata"));
         _player.NextToc = AudioToc;
@@ -54,7 +55,7 @@ public sealed class MainWindowViewModelTests : IDisposable
         {
             var player = new PlayerViewModel(_player, _settings, () => Task.FromResult<IDisposable>(new NoScope()),
                                              Localizer.Instance, _ => { });
-            return new MainWindowViewModel(_settings, store, new FakeDriveWatcher(), new LcdViewModel(_settings),
+            return new MainWindowViewModel(_settings, store, watcher ?? new FakeDriveWatcher(), new LcdViewModel(_settings),
                 new ActionBarViewModel(_settings, new FakeDriveCommands()),
                 project ?? new ProjectSummary("Noches de ruta", "Los Faros", DemoProject.UsedSectors, 12, 41), _media,
                 player: player);
@@ -131,6 +132,57 @@ public sealed class MainWindowViewModelTests : IDisposable
         vm.Mode.Should().Be(AppMode.Play);
         _player.LoadCalls.Should().Be(1);
         vm.ShowAudioCdHint.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Audio_cd_present_at_start_stays_in_burn()
+    {
+        _media.Current = AudioCd;
+
+        var vm = await CreateWithPlayerAsync(ProjectSummary.Empty);
+        await vm.Monitor!.QueryAsync();
+        await vm.Monitor.PollOnceAsync();
+
+        vm.Mode.Should().Be(AppMode.Burn, "the first reading is not an insert: the app starts and stays in Burn");
+        _player.LoadCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Drive_change_to_an_audio_cd_does_not_switch()
+    {
+        var a = new DriveId("drive-a", "E: Writer A");
+        var b = new DriveId("drive-b", "F: Writer B");
+        _settings.DriveId = a.Id;
+        var vm = await CreateWithPlayerAsync(ProjectSummary.Empty, new FakeDriveWatcher(a, b));
+        vm.CurrentDrive.Should().Be(a);
+
+        _media.Current = AudioCd;
+        _settings.DriveId = b.Id;
+        await vm.Monitor!.QueryAsync();
+
+        vm.CurrentDrive.Should().Be(b);
+        vm.Mode.Should().Be(AppMode.Burn, "choosing another drive is not inserting a disc");
+        _player.LoadCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Rapid_switches_end_in_burn_with_the_player_unloaded()
+    {
+        var vm = await CreateWithPlayerAsync();
+        var gate = new TaskCompletionSource();
+        _player.UnloadGate = gate.Task;
+
+        var t1 = vm.SetModeAsync(AppMode.Play);
+        var t2 = vm.SetModeAsync(AppMode.Burn); // leave held: the player is still releasing the drive
+        var t3 = vm.SetModeAsync(AppMode.Play);
+        var t4 = vm.SetModeAsync(AppMode.Burn);
+        t2.IsCompleted.Should().BeFalse();
+        gate.SetResult();
+        await Task.WhenAll(t1, t2, t3, t4);
+
+        vm.Mode.Should().Be(AppMode.Burn);
+        _player.HoldsDrive.Should().BeFalse("the player is never left loaded in Burn mode");
+        _player.State.Should().Be(PlayerState.NoDisc);
     }
 
     [Fact]

@@ -88,13 +88,19 @@ internal sealed class FakeCdPlayer : ICdPlayer
 
     public void StartScan(PlayMode mode) => Scans.Add(mode);
 
-    public Task UnloadAsync()
+    /// <summary>When set, an unload completes only once this task completes (the reader thread still releasing the drive).</summary>
+    public Task? UnloadGate { get; set; }
+
+    /// <summary>Loaded and not unloaded since: the player holds the drive.</summary>
+    public bool HoldsDrive => !Unloaded && LoadCalls > 0;
+
+    public async Task UnloadAsync()
     {
+        if (UnloadGate is { } gate) await gate;
         Unloaded = true;
         Toc = null;
         Position = null;
         SetState(PlayerState.NoDisc);
-        return Task.CompletedTask;
     }
 
     public Task EjectAsync() => UnloadAsync();
