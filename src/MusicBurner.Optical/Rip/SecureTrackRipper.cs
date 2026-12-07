@@ -67,6 +67,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
             throw new ArgumentException("The PCM stream must be seekable, readable and writable.", nameof(pcmOut));
         }
 
+        ArgumentOutOfRangeException.ThrowIfNegative(options.MaxRereads, nameof(options));
+        ArgumentOutOfRangeException.ThrowIfNegative(options.CacheBustSectors, nameof(options));
         if (!track.IsAudio || track.EndLba < track.StartLba)
         {
             throw new ArgumentException($"Track {track.Number} is not an audio track.", nameof(track));

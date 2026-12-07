@@ -244,15 +244,21 @@ public class SecureTrackRipperTests
     [Fact]
     public void Incomplete_flush_with_cached_garbage_is_suspect()
     {
-        // Read 1 garbage stays in the 1500-sector cache: the flush before read 2 (1500 sectors, not 2000 at 2000
-        // away) is incomplete, so even a "match" cannot clear the track.
+        // The 2500-sector cache outlives the flush before read 2 (only 1500 sectors fit, not 2000 at 2000 away):
+        // read 2 is served read 1's cached garbage, the CRCs match and no block differs. Only the incomplete flush
+        // can make the track suspect.
         var toc = new DiscToc([new TocTrack(1, 0, true, 1000), new TocTrack(2, 1000, true, 2500)], 2500);
-        var disc = new FakeAudioDisc(2500) { CacheSectors = 1500 }.Corrupt(500, n => n == 1);
+        var disc = new FakeAudioDisc(2500) { CacheSectors = 2500 }.Corrupt(500, n => n == 1);
 
-        var (result, _) = Rip(disc, toc, toc.Tracks[0]);
+        var (result, pcm) = Rip(disc, toc, toc.Tracks[0]);
 
+        result.ResolvedBlocks.Should().Be(0);
+        result.UnresolvedBlocks.Should().Be(0);
+        result.Rereads.Should().Be(0);
         result.CacheFlushIncomplete.Should().BeTrue();
         result.Suspect.Should().BeTrue();
+        pcm.AsSpan(500 * 2352, 2352).SequenceEqual(Expected(toc.Tracks[0], 0, 2500).AsSpan(500 * 2352, 2352))
+           .Should().BeFalse("the cached garbage was kept");
     }
 
     [Fact]
@@ -317,6 +323,22 @@ public class SecureTrackRipperTests
         pcm.Should().Equal(Expected(toc.Tracks[1], -30, 9000));
         disc.RequestsCovering(2999).Should().Be(2, "the sector before the track is read in both passes");
         disc.RequestsCovering(4000).Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(-1, 3)]
+    [InlineData(2000, -1)]
+    public void Negative_options_are_rejected(int cacheBust, int maxRereads)
+    {
+        var disc = new FakeAudioDisc(9000);
+        var toc = Disc();
+        var ripper = new SecureTrackRipper(Reader(disc), new RipReadOptions(0, maxRereads, cacheBust));
+        using var pcm = new MemoryStream();
+
+        var act = () => ripper.Rip(toc, toc.Tracks[0], pcm, null, CancellationToken.None);
+
+        act.Should().Throw<ArgumentOutOfRangeException>();
+        disc.Requests.Should().BeEmpty();
     }
 
     [Fact]

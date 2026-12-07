@@ -4,10 +4,12 @@ namespace MusicBurner.Optical.Rip;
 /// <param name="OffsetSamples">
 /// Drive read offset in samples, AccurateRip/EAC convention: file sample <c>i</c> = drive sample <c>i + offset</c>.
 /// </param>
-/// <param name="MaxRereads">Rereads per differing block before it is left unresolved.</param>
+/// <param name="MaxRereads">Rereads per differing block before it is left unresolved (≥ 0).</param>
 /// <param name="CacheBustSectors">
 /// Sectors read and discarded to flush the drive cache, at a zone at least this many sectors away from the block
-/// about to be read again (0 disables the flush).
+/// about to be read again (≥ 0). 0 disables the flush: a reread or the second pass of a short track may then be served
+/// from the drive cache, so the cache guarantee is dropped, and this is not flagged
+/// (<see cref="RipTrackResult.CacheFlushIncomplete"/> stays false).
 /// </param>
 public sealed record RipReadOptions(int OffsetSamples, int MaxRereads = 3, int CacheBustSectors = 2000);
 
