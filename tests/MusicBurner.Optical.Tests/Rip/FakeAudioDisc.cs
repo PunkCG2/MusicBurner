@@ -16,7 +16,9 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
     private const int Audio = CdAudioReader.AudioBytes;
     private const int C2 = CdAudioReader.C2Bytes;
 
-    private readonly HashSet<long> _failing = [];
+    private readonly Dictionary<long, Func<int, bool>> _failing = [];
+    private readonly Dictionary<long, int> _attempts = [];
+    private readonly Dictionary<long, Func<int, bool>> _silent = [];
     private readonly Dictionary<long, Func<int, bool>> _corrupt = [];
     private readonly Dictionary<long, Func<int, bool>> _c2 = [];
     private readonly Dictionary<long, int> _discReads = [];
@@ -46,9 +48,21 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
     }
 
     /// <summary>Makes every READ CD touching <paramref name="lba"/> fail.</summary>
-    public FakeAudioDisc FailAlways(long lba)
+    public FakeAudioDisc FailAlways(long lba) => FailOn(lba, _ => true);
+
+    /// <summary>Makes the READ CDs touching <paramref name="lba"/> fail on the attempts (1-based count of READ CDs
+    /// covering that sector, failed ones included) where <paramref name="onAttempt"/> holds.</summary>
+    public FakeAudioDisc FailOn(long lba, Func<int, bool> onAttempt)
     {
-        _failing.Add(lba);
+        _failing[lba] = onAttempt;
+        return this;
+    }
+
+    /// <summary>Returns silence (all zeros, no error) for <paramref name="lba"/> on the disc reads where
+    /// <paramref name="onRead"/> holds.</summary>
+    public FakeAudioDisc Silence(long lba, Func<int, bool> onRead)
+    {
+        _silent[lba] = onRead;
         return this;
     }
 
@@ -105,12 +119,19 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
             return new MmcResult(false, new MmcSense(5, 0x21, 0x00), 0);
         }
 
+        var fail = false;
         for (var s = lba; s < lba + n; s++)
         {
-            if (_failing.Contains(s))
+            if (_failing.TryGetValue(s, out var when))
             {
-                return new MmcResult(false, new MmcSense(3, 0x11, 0x00), 0);
+                var attempt = _attempts[s] = _attempts.GetValueOrDefault(s) + 1;
+                fail |= when(attempt);
             }
+        }
+
+        if (fail)
+        {
+            return new MmcResult(false, new MmcSense(3, 0x11, 0x00), 0);
         }
 
         var size = Audio + (withC2 ? C2 : 0);
@@ -133,7 +154,11 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
 
         var read = _discReads[lba] = _discReads.GetValueOrDefault(lba) + 1;
         var data = new byte[Audio + C2];
-        if (_corrupt.TryGetValue(lba, out var corrupt) && corrupt(read))
+        if (_silent.TryGetValue(lba, out var silent) && silent(read))
+        {
+            // Zeros: data stays all zero.
+        }
+        else if (_corrupt.TryGetValue(lba, out var corrupt) && corrupt(read))
         {
             var x = (uint)(lba * 7919 + read * 104729 + 1);
             for (var i = 0; i < Audio; i++)

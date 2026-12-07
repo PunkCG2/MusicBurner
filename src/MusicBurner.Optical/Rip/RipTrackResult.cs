@@ -32,7 +32,10 @@ public readonly record struct RipTrackProgress(RipPhase Phase, int Attempt, doub
 
 /// <summary>Outcome of a secure track read.</summary>
 /// <param name="Track">Track number.</param>
-/// <param name="Suspect">True when a block stayed unresolved (no two equal clean reads), unreadable sectors included.</param>
+/// <param name="Suspect">
+/// True when a block stayed unresolved (no two equal clean reads), unreadable sectors included, or when a needed cache
+/// flush was incomplete (<paramref name="CacheFlushIncomplete"/>).
+/// </param>
 /// <param name="ResolvedBlocks">Differing blocks settled by a reread matching an earlier read.</param>
 /// <param name="UnresolvedBlocks">Differing blocks left with their last reread.</param>
 /// <param name="UnreadableSectors">Unreadable sectors (written as silence) in the audio kept.</param>
@@ -43,6 +46,11 @@ public readonly record struct RipTrackProgress(RipPhase Phase, int Attempt, doub
 /// </param>
 /// <param name="Crc32">CRC32 of the PCM written (the offset-corrected track).</param>
 /// <param name="Rereads">Rereads done, all blocks together.</param>
+/// <param name="CacheFlushIncomplete">
+/// True when a cache flush the track needed (before read 2 of a short track, or before a reread round) could not read
+/// <see cref="RipReadOptions.CacheBustSectors"/> sectors at that distance (disc too small): a match may have come from
+/// the drive cache, so the track is suspect.
+/// </param>
 public sealed record RipTrackResult(int Track, bool Suspect, int ResolvedBlocks, int UnresolvedBlocks,
                                     int UnreadableSectors, int C2Sectors, IReadOnlyList<long> SuspectLbas, uint Crc32,
-                                    int Rereads);
+                                    int Rereads, bool CacheFlushIncomplete = false);

@@ -22,7 +22,14 @@ namespace MusicBurner.Optical.Rip;
 /// least as many sectors away from every block about to be read. When the disc is too small for such a zone, the
 /// flush reads the larger of the two stretches outside the blocks at the ends of the audio area ([0, first block) or
 /// [last block end, end of audio)), at most CacheBustSectors long, as far from the blocks as possible; when both are
-/// empty there is no flush.
+/// empty there is no flush. Either way the flush is incomplete: the cache may still hold the blocks, so a match could
+/// come from it, and the track is marked suspect (<see cref="RipTrackResult.CacheFlushIncomplete"/>). Flush reads go
+/// through the reader like any block (with C2 when enabled); their data, flags and unreadable sectors are discarded.
+/// CacheBustSectors = 0 disables the flush and is not reported as incomplete.
+/// </para>
+/// <para>
+/// Match partners: a read with unreadable sectors (zero-filled by <see cref="CdAudioReader"/>) is never a match partner,
+/// so a later clean read of zeros cannot confirm fabricated silence. A read with C2 flags but identical bytes can be.
 /// </para>
 /// <para>
 /// Offset: file sample <c>i</c> = drive sample <c>StartLba·588 + i + offset</c>. Drive samples outside [0, end of
@@ -46,7 +53,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
     /// exactly (EndLba − StartLba)·2352 bytes of offset-corrected audio, leaving the stream at their end.
     /// <paramref name="pcmOut"/> must be seekable, readable and writable (resolved blocks are rewritten in place and the
     /// final CRC32 is computed from the stream when any was). <see cref="MediumLostException"/> and the reader's stall
-    /// errors propagate; cancellation throws <see cref="OperationCanceledException"/>.
+    /// errors propagate; cancellation throws <see cref="OperationCanceledException"/>. After an exception or a
+    /// cancellation <paramref name="pcmOut"/> is partly written (and its position undefined): the caller must discard it.
     /// </summary>
     public RipTrackResult Rip(DiscToc toc, TocTrack track, Stream pcmOut, IProgress<RipTrackProgress>? progress,
                               CancellationToken ct)
@@ -75,6 +83,7 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
         // Read 1: CRC32 per block only.
         var crc1 = new uint[blocks];
         var flagged1 = new bool[blocks];
+        var unreadable1 = new bool[blocks];
         for (var b = 0; b < blocks; b++)
         {
             ct.ThrowIfCancellationRequested();
@@ -82,13 +91,16 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
             ReadBlock(lba, n, ct);
             crc1[b] = Crc32.HashToUInt32(_audio.AsSpan(0, n * Audio));
             flagged1[b] = Flagged(n);
+            unreadable1[b] = AnyUnreadable(n);
             progress?.Report(new RipTrackProgress(RipPhase.Read1, 0, (b + 1.0) / blocks));
         }
+
+        var flushIncomplete = false;
 
         // Read 2: written and compared. A short track could still be in the drive cache from read 1.
         if (blocks > 0 && track.EndLba - track.StartLba < options.CacheBustSectors)
         {
-            BustCache([(plan.FirstSector, plan.LastSector)], audioEnd, ct);
+            flushIncomplete |= !BustCache([(plan.FirstSector, plan.LastSector)], audioEnd, ct);
         }
 
         var crc = new Crc32();
@@ -108,8 +120,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
             if (crc2 != crc1[b] || flagged1[b] || flagged2)
             {
                 var state = new BlockState(b, lba, n);
-                state.Hashes.Add(crc1[b]);
-                state.Add(crc2, SectorCrcs(n), _unreadable, _c2);
+                state.Add(crc1[b], unreadable1[b]);
+                state.Add(crc2, AnyUnreadable(n), SectorCrcs(n), _unreadable, _c2);
                 differing.Add(state);
             }
 
@@ -128,7 +140,7 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
                 break;
             }
 
-            BustCache(pending.Select(s => (s.Lba, s.Lba + s.Sectors)).ToList(), audioEnd, ct);
+            flushIncomplete |= !BustCache(pending.Select(s => (s.Lba, s.Lba + s.Sectors)).ToList(), audioEnd, ct);
             for (var i = 0; i < pending.Count; i++)
             {
                 ct.ThrowIfCancellationRequested();
@@ -137,8 +149,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
                 rereads++;
                 var bytes = _audio.AsSpan(0, s.Sectors * Audio);
                 var h = Crc32.HashToUInt32(bytes);
-                var match = !Flagged(s.Sectors) && s.Hashes.Contains(h);
-                s.Add(h, SectorCrcs(s.Sectors), _unreadable, _c2);
+                var match = !Flagged(s.Sectors) && s.Partners.Contains(h);
+                s.Add(h, AnyUnreadable(s.Sectors), SectorCrcs(s.Sectors), _unreadable, _c2);
                 if (match || attempt == options.MaxRereads)
                 {
                     var (src, len) = plan.Clip(s.Index);
@@ -168,14 +180,15 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
         var unresolved = differing.Where(s => !s.Resolved).ToList();
         return new RipTrackResult(
             track.Number,
-            Suspect: unresolved.Count > 0,
+            Suspect: unresolved.Count > 0 || flushIncomplete,
             ResolvedBlocks: differing.Count - unresolved.Count,
             UnresolvedBlocks: unresolved.Count,
             UnreadableSectors: unresolved.Sum(s => s.LastUnreadable.Count(u => u)),
             C2Sectors: unresolved.Sum(s => s.LastC2.Count(c => c)),
             SuspectLbas: unresolved.SelectMany(s => s.SuspectLbas()).Order().ToList(),
             Crc32: final,
-            Rereads: rereads);
+            Rereads: rereads,
+            CacheFlushIncomplete: flushIncomplete);
     }
 
     /// <summary>
@@ -183,12 +196,13 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
     /// sectors inside [0, <paramref name="audioEnd"/>) at least <paramref name="length"/> sectors away from every block,
     /// the nearest such zone; else the larger of [0, first block) and [last block end, end of audio), at most
     /// <paramref name="length"/> long and as far from the blocks as possible; empty when neither exists.
+    /// <c>Full</c> is true when the zone meets the guarantee (length and distance), or when the flush is disabled.
     /// </summary>
-    internal static (long Start, long End) FarZone(IReadOnlyList<(long Start, long End)> blocks, long audioEnd, int length)
+    internal static (long Start, long End, bool Full) FarZone(IReadOnlyList<(long Start, long End)> blocks, long audioEnd, int length)
     {
         if (length <= 0 || blocks.Count == 0)
         {
-            return (0, 0);
+            return (0, 0, true);
         }
 
         var gap = length;
@@ -224,7 +238,7 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
 
         if (best is { } start)
         {
-            return (start, start + length);
+            return (start, start + length, true);
         }
 
         var first = blocks.Min(b => b.Start);
@@ -233,21 +247,25 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
         var back = (Start: Math.Max(last, audioEnd - length), End: audioEnd);
         if (back.End - back.Start <= 0 && front.End <= 0)
         {
-            return (0, 0);
+            return (0, 0, false);
         }
 
-        return back.End - back.Start >= front.End - front.Start ? back : front;
+        var zone = back.End - back.Start >= front.End - front.Start ? back : front;
+        return (zone.Start, zone.End, false);
     }
 
-    // Reads and discards the flush zone for `blocks`; its errors (unreadable sectors) are ignored.
-    private void BustCache(IReadOnlyList<(long Start, long End)> blocks, long audioEnd, CancellationToken ct)
+    // Reads and discards the flush zone for `blocks` (read like any block, C2 included; flags and unreadable sectors
+    // ignored). Returns false when no zone meeting the length and distance guarantee fit.
+    private bool BustCache(IReadOnlyList<(long Start, long End)> blocks, long audioEnd, CancellationToken ct)
     {
-        var (start, end) = FarZone(blocks, audioEnd, options.CacheBustSectors);
+        var (start, end, full) = FarZone(blocks, audioEnd, options.CacheBustSectors);
         for (var lba = start; lba < end; lba += _chunk)
         {
             ct.ThrowIfCancellationRequested();
             ReadBlock(lba, (int)Math.Min(_chunk, end - lba), ct);
         }
+
+        return full;
     }
 
     private void ReadBlock(long lba, int n, CancellationToken ct) =>
@@ -266,6 +284,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
 
         return false;
     }
+
+    private bool AnyUnreadable(int n) => _unreadable.AsSpan(0, n).Contains(true);
 
     private static bool HasC2(byte[] c2, int sector) => c2.AsSpan(sector * C2Bytes, C2Bytes).ContainsAnyExcept((byte)0);
 
@@ -384,7 +404,8 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
 
         public int Sectors { get; } = sectors;
 
-        public List<uint> Hashes { get; } = [];
+        // CRC32s of earlier reads without unreadable sectors: the reads a clean reread may match.
+        public List<uint> Partners { get; } = [];
 
         public bool[] LastUnreadable { get; private set; } = [];
 
@@ -394,9 +415,18 @@ public sealed class SecureTrackRipper(CdAudioReader reader, RipReadOptions optio
 
         public bool Rewritten { get; set; }
 
-        public void Add(uint hash, uint[] sectorCrcs, bool[] unreadable, byte[] c2)
+        // Read 1: only its CRC32 is known.
+        public void Add(uint hash, bool hadUnreadable)
         {
-            Hashes.Add(hash);
+            if (!hadUnreadable)
+            {
+                Partners.Add(hash);
+            }
+        }
+
+        public void Add(uint hash, bool hadUnreadable, uint[] sectorCrcs, bool[] unreadable, byte[] c2)
+        {
+            Add(hash, hadUnreadable);
             _sectorCrcs.Add(sectorCrcs);
             LastUnreadable = unreadable.AsSpan(0, Sectors).ToArray();
             LastC2 = Enumerable.Range(0, Sectors).Select(s => HasC2(c2, s)).ToArray();

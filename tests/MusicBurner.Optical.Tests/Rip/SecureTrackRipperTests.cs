@@ -75,6 +75,7 @@ public class SecureTrackRipperTests
         result.ResolvedBlocks.Should().Be(0);
         result.UnresolvedBlocks.Should().Be(0);
         result.SuspectLbas.Should().BeEmpty();
+        result.CacheFlushIncomplete.Should().BeFalse();
         pcm.Should().Equal(Expected(toc.Tracks[0], 0, 9000));
         result.Crc32.Should().Be(System.IO.Hashing.Crc32.HashToUInt32(pcm));
         for (var s = 0; s < 3000; s++)
@@ -181,6 +182,7 @@ public class SecureTrackRipperTests
         var (r1, pcm1) = Rip(disc, toc, toc.Tracks[0]);
         r1.ResolvedBlocks.Should().Be(1);
         r1.Suspect.Should().BeFalse();
+        r1.CacheFlushIncomplete.Should().BeFalse();
         pcm1.Should().Equal(Expected(toc.Tracks[0], 0, 9000));
         var visits = RequestsStartingAt(disc, b0);
         visits.Should().HaveCount(3);
@@ -201,6 +203,7 @@ public class SecureTrackRipperTests
         var (r2, pcm2) = Rip(shortDisc, toc, toc.Tracks[1]);
         r2.ResolvedBlocks.Should().Be(1);
         r2.Suspect.Should().BeFalse();
+        r2.CacheFlushIncomplete.Should().BeFalse();
         pcm2.Should().Equal(Expected(toc.Tracks[1], 0, 9000));
         var starts = RequestsStartingAt(shortDisc, 3000);
         starts.Should().HaveCountGreaterThanOrEqualTo(2);
@@ -208,30 +211,112 @@ public class SecureTrackRipperTests
     }
 
     [Fact]
-    public void Tiny_disc_cache_bust_reads_farthest_available_sectors()
+    public void Tiny_disc_cache_bust_reads_farthest_available_sectors_and_marks_suspect()
     {
         // No zone of 2000 sectors fits 2000 sectors away: the bust reads what remains outside the block, at the far
-        // end of the audio area, and never leaves [0, end of audio).
+        // end of the audio area, never leaves [0, end of audio), and the track is suspect because the cache may still
+        // hold read 1 (here the fake's 1500-sector cache is flushed, so the audio itself comes out right).
         var toc = new DiscToc([new TocTrack(1, 0, true, 1000), new TocTrack(2, 1000, true, 2500)], 2500);
         var disc = new FakeAudioDisc(2500) { CacheSectors = 1500 }.Corrupt(500, n => n == 1);
 
         var (result, pcm) = Rip(disc, toc, toc.Tracks[0]);
 
         result.ResolvedBlocks.Should().Be(1);
-        result.Suspect.Should().BeFalse();
+        result.CacheFlushIncomplete.Should().BeTrue();
+        result.Suspect.Should().BeTrue();
+        result.UnresolvedBlocks.Should().Be(0);
         pcm.Should().Equal(Expected(toc.Tracks[0], 0, 2500));
         disc.Requests.Should().OnlyContain(r => r.Lba >= 0 && r.Lba + r.Count <= 2500);
         var read2 = RequestsStartingAt(disc, 0)[1];
         var before = disc.Requests.Take(read2).Where(r => r.Lba >= 1000).Sum(r => r.Count);
         before.Should().Be(1500, "sectors 1000–2499 are read before read 2");
 
-        // A single short track filling the disc: nothing to bust with; the rip still completes.
+        // A single short track filling the disc: nothing to bust with; the rip completes, suspect.
         var alone = new FakeAudioDisc(1000);
         var toc1 = new DiscToc([new TocTrack(1, 0, true, 1000)], 1000);
         var (r1, pcm1) = Rip(alone, toc1, toc1.Tracks[0]);
-        r1.Suspect.Should().BeFalse();
+        r1.CacheFlushIncomplete.Should().BeTrue();
+        r1.Suspect.Should().BeTrue();
         pcm1.Should().Equal(Expected(toc1.Tracks[0], 0, 1000));
         alone.Requests.Should().OnlyContain(r => r.Lba >= 0 && r.Lba + r.Count <= 1000);
+    }
+
+    [Fact]
+    public void Incomplete_flush_with_cached_garbage_is_suspect()
+    {
+        // Read 1 garbage stays in the 1500-sector cache: the flush before read 2 (1500 sectors, not 2000 at 2000
+        // away) is incomplete, so even a "match" cannot clear the track.
+        var toc = new DiscToc([new TocTrack(1, 0, true, 1000), new TocTrack(2, 1000, true, 2500)], 2500);
+        var disc = new FakeAudioDisc(2500) { CacheSectors = 1500 }.Corrupt(500, n => n == 1);
+
+        var (result, _) = Rip(disc, toc, toc.Tracks[0]);
+
+        result.CacheFlushIncomplete.Should().BeTrue();
+        result.Suspect.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Zero_filled_reads_are_not_match_partners()
+    {
+        // Sector 100 is unreadable in reads 1 and 2 (chunk + per-sector retry each: attempts 1–4), then reads back
+        // as clean silence. The zero-filled reads must not confirm it.
+        var disc = new FakeAudioDisc(9000).FailOn(100, a => a <= 4).Silence(100, _ => true);
+        var toc = Disc();
+
+        var (result, pcm) = Rip(disc, toc, toc.Tracks[0], maxRereads: 1);
+
+        result.Rereads.Should().Be(1);
+        result.ResolvedBlocks.Should().Be(0);
+        result.UnresolvedBlocks.Should().Be(1);
+        result.Suspect.Should().BeTrue();
+        result.UnreadableSectors.Should().Be(0, "the kept reread read every sector");
+        pcm.AsSpan(100 * 2352, 2352).ToArray().Should().OnlyContain(b => b == 0);
+    }
+
+    [Fact]
+    public void C2_on_read_one_only_forces_reread()
+    {
+        var disc = new FakeAudioDisc(9000).C2Errors(100, n => n == 1);
+        var toc = Disc();
+
+        var (result, pcm) = Rip(disc, toc, toc.Tracks[0], c2: true);
+
+        result.Rereads.Should().Be(1, "read 2 matches by CRC but read 1 had C2 flags");
+        result.ResolvedBlocks.Should().Be(1);
+        result.Suspect.Should().BeFalse();
+        pcm.Should().Equal(Expected(toc.Tracks[0], 0, 9000));
+    }
+
+    [Fact]
+    public void MaxRereads_zero_leaves_differing_block_suspect()
+    {
+        var disc = new FakeAudioDisc(9000).Corrupt(100, n => n == 2);
+        var toc = Disc();
+
+        var (result, pcm) = Rip(disc, toc, toc.Tracks[0], maxRereads: 0);
+
+        result.Rereads.Should().Be(0);
+        result.UnresolvedBlocks.Should().Be(1);
+        result.Suspect.Should().BeTrue();
+        result.SuspectLbas.Should().NotBeEmpty();
+        result.Crc32.Should().Be(System.IO.Hashing.Crc32.HashToUInt32(pcm));
+        pcm.AsSpan(100 * 2352, 2352).SequenceEqual(Expected(toc.Tracks[0], 0, 9000).AsSpan(100 * 2352, 2352))
+           .Should().BeFalse("read 2 (garbage) is kept");
+    }
+
+    [Fact]
+    public void Offset_negative_on_later_track_reads_previous_track_sector()
+    {
+        var disc = new FakeAudioDisc(9000);
+        var toc = Disc();
+
+        var (result, pcm) = Rip(disc, toc, toc.Tracks[1], offset: -30);
+
+        result.Suspect.Should().BeFalse();
+        pcm.Should().HaveCount(1000 * 2352);
+        pcm.Should().Equal(Expected(toc.Tracks[1], -30, 9000));
+        disc.RequestsCovering(2999).Should().Be(2, "the sector before the track is read in both passes");
+        disc.RequestsCovering(4000).Should().Be(0);
     }
 
     [Fact]
