@@ -1,0 +1,31 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="using:MusicBurner.App.Localization"
+        xmlns:v="using:MusicBurner.App.Views"
+        x:Class="MusicBurner.App.Views.ReleasePickerDialog"
+        x:DataType="v:ReleasePickerDialog"
+        Title="{loc:Loc RipPickerTitle}"
+        SizeToContent="WidthAndHeight"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource DialogBrush}"
+        Foreground="{DynamicResource DialogForegroundBrush}">
+  <!-- CD rip design §5.1: one line per edition (album — artist · country · year · format · label · cover ✓) and
+       "None (type the names)". OK applies the selected line; Cancel or closing the window is "None". -->
+  <StackPanel Margin="16" Spacing="10" MinWidth="460" MaxWidth="640">
+    <TextBlock Text="{loc:Loc RipPickerText}" TextWrapping="Wrap" />
+    <ListBox x:Name="List" ItemsSource="{Binding Options}" SelectedIndex="0" MaxHeight="320"
+             DoubleTapped="OnDoubleTapped">
+      <ListBox.ItemTemplate>
+        <DataTemplate x:DataType="v:ReleaseOption">
+          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+      <Button Classes="hifi" Content="{loc:Loc PromptOk}" IsDefault="True" Click="OnOk" />
+      <Button Classes="hifi" Content="{loc:Loc PromptCancel}" IsCancel="True" Click="OnCancel" />
+    </StackPanel>
+  </StackPanel>
+</Window>

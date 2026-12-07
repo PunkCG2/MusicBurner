@@ -1,0 +1,107 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             xmlns:v="using:MusicBurner.App.Views"
+             x:Class="MusicBurner.App.Views.RipHeader"
+             x:DataType="vm:RipViewModel">
+  <!-- CD rip design §5.1: the cover (click: choose an image or remove it), album artist, album, year, genre, the
+       Compilation box and "Disc N of M", all editable (not while ripping: the rip uses the names as they were at RIP).
+       Below, where the names come from, "Change…" (the release picker again) and the one-line notice. -->
+  <UserControl.Styles>
+    <Style Selector="TextBox.field">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+      <Setter Property="CornerRadius" Value="3" />
+      <Setter Property="Padding" Value="6,3" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.field:pointerover /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource ButtonFaceHoverBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
+    </Style>
+    <Style Selector="TextBox.field:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="TextBox.field:pointerover, TextBox.field:focus">
+      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
+    </Style>
+    <Style Selector="TextBlock.label">
+      <Setter Property="Margin" Value="0,0,6,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Border.source">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource PanelBorderBrush}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="8,2" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+  </UserControl.Styles>
+
+  <Grid Margin="0,0,0,8" ColumnDefinitions="Auto,*">
+    <!-- Cover: a click opens the menu (choose an image, remove it). -->
+    <Button Grid.Column="0" Classes="flat" Padding="0" Margin="0,0,12,0" VerticalAlignment="Center"
+            ToolTip.Tip="{loc:Loc RipCoverTip}" IsEnabled="{Binding IsEditable}">
+      <Border Width="62" Height="62" CornerRadius="3" ClipToBounds="True"
+              Background="{DynamicResource ButtonFaceBrush}" BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1">
+        <Panel>
+          <TextBlock Text="{loc:Loc HeaderCover}" FontSize="10" Foreground="{DynamicResource MutedBrush}"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" IsVisible="{Binding !HasCover}" />
+          <Image Stretch="UniformToFill"
+                 Source="{Binding CoverBytes, Converter={x:Static v:ImageBytesConverter.Instance}}" />
+        </Panel>
+      </Border>
+      <Button.Flyout>
+        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+          <MenuItem Header="{loc:Loc RipCoverChoose}" Command="{Binding PickCoverCommand}" />
+          <MenuItem Header="{loc:Loc CoverRemove}" Command="{Binding RemoveCoverCommand}" IsEnabled="{Binding HasCover}" />
+        </MenuFlyout>
+      </Button.Flyout>
+    </Button>
+
+    <Grid Grid.Column="1" RowDefinitions="Auto,Auto,Auto" RowSpacing="6" VerticalAlignment="Center">
+      <Grid Grid.Row="0" Grid.RowSpan="2" RowDefinitions="Auto,Auto" RowSpacing="6" IsEnabled="{Binding IsEditable}"
+            ColumnDefinitions="Auto,2*,Auto,1*,Auto,Auto,Auto,Auto">
+        <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" Text="{loc:Loc RipHeaderAlbumArtist}" />
+        <TextBox Grid.Row="0" Grid.Column="1" Classes="field" Text="{Binding AlbumArtist}" />
+        <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" Margin="10,0,6,0" Text="{loc:Loc RipHeaderYear}" />
+        <TextBox Grid.Row="0" Grid.Column="3" Classes="field" MaxLength="10" Text="{Binding Year}" />
+        <CheckBox Grid.Row="0" Grid.Column="4" Grid.ColumnSpan="4" Margin="10,0,0,0" FontSize="12"
+                  Content="{loc:Loc RipCompilation}" ToolTip.Tip="{loc:Loc RipCompilationTip}"
+                  IsChecked="{Binding IsCompilation}" />
+
+        <TextBlock Grid.Row="1" Grid.Column="0" Classes="label" Text="{loc:Loc HeaderAlbum}" />
+        <TextBox Grid.Row="1" Grid.Column="1" Classes="field" Text="{Binding Album}" />
+        <TextBlock Grid.Row="1" Grid.Column="2" Classes="label" Margin="10,0,6,0" Text="{loc:Loc HeaderGenre}" />
+        <TextBox Grid.Row="1" Grid.Column="3" Classes="field" Text="{Binding Genre}" />
+        <TextBlock Grid.Row="1" Grid.Column="4" Classes="label" Margin="10,0,6,0" Text="{loc:Loc RipDisc}"
+                   ToolTip.Tip="{loc:Loc RipDiscTip}" />
+        <TextBox Grid.Row="1" Grid.Column="5" Classes="field" Width="38" MaxLength="3" Text="{Binding DiscNumberText}"
+                 ToolTip.Tip="{loc:Loc RipDiscTip}" />
+        <TextBlock Grid.Row="1" Grid.Column="6" Classes="label" Margin="6,0,6,0" Text="{loc:Loc RipDiscOf}" />
+        <TextBox Grid.Row="1" Grid.Column="7" Classes="field" Width="38" MaxLength="3" Text="{Binding DiscCountText}"
+                 ToolTip.Tip="{loc:Loc RipDiscTip}" />
+      </Grid>
+
+      <!-- Where the names come from, "Change…" and the notice (no space, invalid folder, missing disc number...). -->
+      <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="8">
+        <Border Classes="source" IsVisible="{Binding SourceLabel, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+          <TextBlock FontSize="11" Text="{Binding SourceLabel}" />
+        </Border>
+        <Button Classes="flat" Content="{loc:Loc RipChangeRelease}" ToolTip.Tip="{loc:Loc RipChangeReleaseTip}"
+                Command="{Binding ChangeReleaseCommand}" IsVisible="{Binding HasReleases}" />
+        <TextBlock FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource WarningBrush}" Text="{Binding Notice}"
+                   ToolTip.Tip="{Binding Notice}"
+                   IsVisible="{Binding Notice, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+      </StackPanel>
+    </Grid>
+  </Grid>
+</UserControl>

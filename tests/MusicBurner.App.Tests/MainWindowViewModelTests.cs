@@ -5,8 +5,10 @@ using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using Avalonia.Input;
+using MusicBurner.Core.Model;
 using MusicBurner.Optical;
 using MusicBurner.Optical.Play;
+using MusicBurner.Optical.Rip;
 
 namespace MusicBurner.App.Tests;
 
@@ -17,6 +19,9 @@ public sealed class MainWindowViewModelTests : IDisposable
     private readonly AppSettings _settings = new(CultureInfo.InvariantCulture);
     private readonly FakeMediaInfo _media = new();
     private readonly FakeCdPlayer _player = new();
+    private readonly FakeRipEngine _ripEngine = new();
+    private readonly FakeReleaseLookup _lookup = new();
+    private RipViewModel? _rip;
 
     public MainWindowViewModelTests()
     {
@@ -26,6 +31,7 @@ public sealed class MainWindowViewModelTests : IDisposable
 
     public void Dispose()
     {
+        _rip?.Dispose();
         Localizer.Instance.Language = _previousLanguage;
         Directory.Delete(_root, recursive: true);
     }
@@ -67,6 +73,187 @@ public sealed class MainWindowViewModelTests : IDisposable
     private sealed class NoScope : IDisposable
     {
         public void Dispose() { }
+    }
+
+    /// <summary>A window with Play and Rip modes; with <paramref name="withBurner"/>, a project and a burner too.</summary>
+    private async Task<MainWindowViewModel> CreateWithRipAsync(ProjectSummary? project = null, bool withBurner = false)
+    {
+        var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata"));
+        _player.NextToc = AudioToc;
+        _ripEngine.NextInfo = new RipDiscInfo(AudioToc, "VENDOR PRODUCT", "1.00", "VENDOR|PRODUCT");
+        _settings.RipFolder = Path.Combine(_root, "Music");
+        _settings.EjectWhenDone = false;
+        var watcher = new FakeDriveWatcher();
+        var vm = NoUiContext.Create(() =>
+        {
+            var player = new PlayerViewModel(_player, _settings, () => Task.FromResult<IDisposable>(new NoScope()),
+                                             Localizer.Instance, _ => { });
+            _rip = new RipViewModel(_ripEngine, _lookup, _settings,
+                                    new RipLogFolder(Path.Combine(_root, "exe"), Path.Combine(_root, "appdata")),
+                                    () => Task.FromResult<IDisposable>(new NoScope()), Localizer.Instance, _ => { },
+                                    freeSpace: _ => long.MaxValue);
+            TrackListViewModel? tracks = null;
+            BurnCoordinator? burner = null;
+            if (withBurner)
+            {
+                tracks = new TrackListViewModel(new BurnProject(), _settings, new ImportService(new NoProbe()));
+                burner = new BurnCoordinator(new DriveMediaSource(watcher, _media), new FakeBurner { Duration = TimeSpan.Zero },
+                    new FakeEraser { Duration = TimeSpan.Zero }, new FakeVerifier { Duration = TimeSpan.Zero },
+                    new FakeImageFactory(), new FakeDiscHandling(), new DriveFlags(_settings))
+                {
+                    FileExists = _ => true,
+                };
+            }
+
+            return new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
+                new ActionBarViewModel(_settings, new FakeDriveCommands()),
+                project ?? new ProjectSummary("Noches de ruta", "Los Faros", DemoProject.UsedSectors, 12, 41), _media,
+                tracks, burner: burner, player: player, rip: _rip);
+        });
+        await vm.RefreshMediaAsync();
+        return vm;
+    }
+
+    private sealed class NoProbe : IAudioProbe
+    {
+        public AudioInfo Probe(string path) => throw new InvalidDataException("no audio in this test");
+    }
+
+    /// <summary>The next rip waits until the test completes it, or until it is cancelled (then: Cancelled).</summary>
+    private TaskCompletionSource<RipResult> HoldNextRip()
+    {
+        var done = new TaskCompletionSource<RipResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ripEngine.Rip = (job, _, ct) =>
+        {
+            ct.Register(() => done.TrySetResult(new RipResult(RipOutcome.Cancelled, [], job.LogPath, null)));
+            return done.Task;
+        };
+        return done;
+    }
+
+    [Fact]
+    public async Task Entering_rip_leaves_player_first()
+    {
+        var vm = await CreateWithRipAsync();
+        await vm.SetModeAsync(AppMode.Play);
+        _player.HoldsDrive.Should().BeTrue();
+        var unloadGate = new TaskCompletionSource();
+        _player.UnloadGate = unloadGate.Task;
+        bool? playerUnloadedAtRipLoad = null;
+        _ripEngine.OnLoad = () => playerUnloadedAtRipLoad = _player.Unloaded;
+
+        var enter = vm.SetModeAsync(AppMode.Rip);
+
+        vm.Mode.Should().Be(AppMode.Rip);
+        vm.IsRipMode.Should().BeTrue();
+        vm.IsPlayMode.Should().BeFalse();
+        _ripEngine.LoadCalls.Should().Be(0, "the player still holds the drive");
+        unloadGate.SetResult();
+        await enter;
+
+        playerUnloadedAtRipLoad.Should().BeTrue("the player is stopped and unloaded before the rip reads the disc");
+        _ripEngine.LoadCalls.Should().Be(1);
+        vm.Rip!.HasAudio.Should().BeTrue();
+        vm.Lcd.IsRipFace.Should().BeTrue();
+        vm.Lcd.IsPlayFace.Should().BeFalse();
+        vm.Lcd.RipFace.Should().BeSameAs(vm.Rip);
+        vm.ShowAudioCdHint.Should().BeFalse();
+
+        await vm.SetModeAsync(AppMode.Play);
+        vm.Lcd.IsRipFace.Should().BeFalse();
+        _player.LoadCalls.Should().Be(2, "Play loads the disc again after Rip");
+    }
+
+    [Fact]
+    public async Task Mode_switch_and_rec_blocked_while_ripping()
+    {
+        var vm = await CreateWithRipAsync(withBurner: true);
+        await vm.SetModeAsync(AppMode.Rip);
+
+        (await vm.RecAsync(null)).Should().BeNull("REC is blocked in Rip mode, even with no rip running");
+        vm.CanSwitchMode.Should().BeTrue();
+
+        var done = HoldNextRip();
+        var rip = vm.Rip!.RipCommand.ExecuteAsync(null);
+
+        vm.IsRipping.Should().BeTrue();
+        vm.CanSwitchMode.Should().BeFalse();
+        await vm.SetModeAsync(AppMode.Burn);
+        vm.Mode.Should().Be(AppMode.Rip, "the mode selector is locked while ripping");
+        (await vm.RecAsync(null)).Should().BeNull();
+        vm.Rip.EjectCommand.CanExecute(null).Should().BeFalse("Eject comes back with Stop");
+
+        done.SetResult(FakeRipEngine.AllMatched(_ripEngine.LastJob!));
+        await rip;
+
+        vm.IsRipping.Should().BeFalse();
+        vm.CanSwitchMode.Should().BeTrue();
+        await vm.SetModeAsync(AppMode.Burn);
+        vm.Mode.Should().Be(AppMode.Burn);
+        (await vm.RecAsync(null)).Should().NotBeNull("in Burn mode the same window can burn");
+    }
+
+    [Fact]
+    public async Task Insert_in_burn_still_switches_to_play_not_rip()
+    {
+        var vm = await CreateWithRipAsync(ProjectSummary.Empty);
+
+        _media.Current = AudioCd;
+        await vm.Monitor!.QueryAsync();
+
+        vm.Mode.Should().Be(AppMode.Play, "the player's auto-switch rule is unchanged");
+        _player.LoadCalls.Should().Be(1);
+        _ripEngine.LoadCalls.Should().Be(0, "Rip is only entered by hand");
+    }
+
+    [Fact]
+    public async Task Insert_in_rip_reloads_rip()
+    {
+        var vm = await CreateWithRipAsync(ProjectSummary.Empty);
+        await vm.SetModeAsync(AppMode.Rip);
+        _ripEngine.LoadCalls.Should().Be(1);
+
+        _media.Current = AudioCd;
+        await vm.Monitor!.QueryAsync();
+
+        vm.Mode.Should().Be(AppMode.Rip);
+        _ripEngine.LoadCalls.Should().Be(2, "a medium change in Rip mode reads the disc again");
+        _player.LoadCalls.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Closing_while_ripping_asks()
+    {
+        var vm = await CreateWithRipAsync();
+        await vm.SetModeAsync(AppMode.Rip);
+        vm.CloseConfirmTextKey.Should().BeNull("nothing runs: the window closes without asking");
+
+        var done = HoldNextRip();
+        var rip = vm.Rip!.RipCommand.ExecuteAsync(null);
+
+        vm.CloseConfirmTextKey.Should().Be(vm.CloseRippingTextKey);
+        vm.CloseRippingTextKey.Should().Be("CloseRippingText");
+        Localizer.Instance[vm.CloseRippingTextKey].Should().Contain("rip");
+        Localizer.Instance.Language = "es";
+        Localizer.Instance[vm.CloseRippingTextKey].Should().Contain("ripeo");
+        Localizer.Instance.Language = "en";
+
+        await vm.StopRipAsync(); // "Yes": the rip is stopped and has ended before the window closes
+
+        _ripEngine.RipToken.IsCancellationRequested.Should().BeTrue();
+        rip.IsCompleted.Should().BeTrue();
+        vm.IsRipping.Should().BeFalse();
+        vm.CloseConfirmTextKey.Should().BeNull();
+        (await done.Task).Outcome.Should().Be(RipOutcome.Cancelled);
+    }
+
+    [Fact]
+    public async Task Closing_while_burning_asks_with_the_burn_text()
+    {
+        var vm = await CreateWithRipAsync();
+        vm.ActionBar.IsBurning = true;
+
+        vm.CloseConfirmTextKey.Should().Be(vm.CloseBurningTextKey);
     }
 
     [Fact]

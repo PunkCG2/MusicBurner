@@ -314,6 +314,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         _entered = false;
         _generation++;
         _loc.LanguageChanged -= OnLanguageChanged;
+        foreach (var choice in _qualityChoices ?? []) choice.Dispose();
         var load = _loadCts;
         _loadCts = null;
         load?.Cancel();
@@ -868,6 +869,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private void OnRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!_applying && e.PropertyName is nameof(RipTrackRow.Title) or nameof(RipTrackRow.Artist)) UpdateNameSource();
+        if (sender is RipTrackRow row && row.Number == CurrentTrack) NotifyLcd(); // its pass, percentage or names
     }
 
     partial void OnAlbumArtistChanged(string value) => MarkEdited(nameof(AlbumArtist));
@@ -1127,6 +1129,8 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(RipBlockedReason));
+        NotifyLcd();
+        Raise(nameof(SourceLabel)); // the quality labels follow the language themselves
     }));
 
     // --- Monitor coordination (design §6.5) ---

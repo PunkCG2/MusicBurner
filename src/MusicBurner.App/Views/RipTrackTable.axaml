@@ -1,0 +1,109 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             xmlns:v="using:MusicBurner.App.Views"
+             x:Class="MusicBurner.App.Views.RipTrackTable"
+             x:Name="Root"
+             x:DataType="vm:RipViewModel">
+  <!-- CD rip design §5.1: #, title, artist, length and state. Title and artist are edited in place (not while ripping);
+       data tracks are dimmed, labelled "Data" and never ripped (row class "data", set by the code-behind). A suspect
+       track's state is in the warning color, with the doubtful sectors as its tooltip. -->
+  <UserControl.Styles>
+    <Style Selector="DataGrid">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="RowHeight" Value="26" />
+      <Setter Property="ColumnHeaderHeight" Value="24" />
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Padding" Value="8,0,4,0" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="SeparatorBrush" Value="{DynamicResource TableHeaderBorderBrush}" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Margin" Value="8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.dim">
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+    </Style>
+    <Style Selector="TextBlock.suspect">
+      <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
+    </Style>
+    <!-- Editable cell: looks like text until it is focused. -->
+    <Style Selector="TextBox.cell">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="8,0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="TextBox.cell:pointerover /template/ Border#PART_BorderElement, TextBox.cell:focus /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="{DynamicResource PanelBrush}" />
+    </Style>
+    <Style Selector="TextBox.cell:disabled /template/ Border#PART_BorderElement">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="DataGridRow.data">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+  </UserControl.Styles>
+
+  <DataGrid x:Name="Table"
+            ItemsSource="{Binding Rows}"
+            IsReadOnly="True"
+            SelectionMode="Single"
+            CanUserSortColumns="False"
+            CanUserReorderColumns="False"
+            CanUserResizeColumns="True"
+            GridLinesVisibility="Horizontal"
+            HeadersVisibility="Column"
+            LoadingRow="OnLoadingRow"
+            UnloadingRow="OnUnloadingRow">
+    <DataGrid.Columns>
+      <DataGridTemplateColumn Header="{loc:Loc ColNumber}" Width="48" MinWidth="48" CanUserResize="False">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:RipTrackRow">
+            <TextBlock Classes="cell dim" Text="{Binding Number}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColTitle}" Width="2*" MinWidth="140">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:RipTrackRow">
+            <TextBox Classes="cell" Text="{Binding Title}" IsReadOnly="{Binding IsData}"
+                     IsEnabled="{Binding #Root.((vm:RipViewModel)DataContext).IsEditable, FallbackValue=False}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColArtist}" Width="1.5*" MinWidth="110">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:RipTrackRow">
+            <TextBox Classes="cell" Text="{Binding Artist}" IsReadOnly="{Binding IsData}"
+                     IsEnabled="{Binding #Root.((vm:RipViewModel)DataContext).IsEditable, FallbackValue=False}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColDuration}" Width="80" MinWidth="70">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:RipTrackRow">
+            <TextBlock Classes="cell dim" Text="{Binding Length}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColStatus}" Width="1.2*" MinWidth="120">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:RipTrackRow">
+            <TextBlock Classes="cell" Classes.suspect="{Binding IsSuspect}" Text="{Binding StateText}"
+                       ToolTip.Tip="{Binding Detail}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+    </DataGrid.Columns>
+  </DataGrid>
+</UserControl>

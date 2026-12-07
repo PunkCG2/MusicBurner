@@ -30,7 +30,11 @@ public sealed partial class RipTrackRow : ObservableObject
 
     /// <summary>Rip state of the track.</summary>
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsSuspect))]
     private RipTrackState state;
+
+    /// <summary>The last rip of this track is suspect (the table shows its state in the warning color).</summary>
+    public bool IsSuspect => State == RipTrackState.Suspect;
 
     /// <summary>Localized state: empty before the first rip, then "waiting", "read 2 · 62%", "⚠ suspect"...</summary>
     [ObservableProperty]
