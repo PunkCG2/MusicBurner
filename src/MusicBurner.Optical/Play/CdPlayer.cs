@@ -158,8 +158,9 @@ public sealed partial class CdPlayer : ICdPlayer
     public TimeSpan SlowReadElapsed => TimeSpan.FromTicks(Volatile.Read(ref _slowReadElapsed));
 
     /// <summary>
-    /// Time without commands, while stopped or paused, before the CD-Text is read: an immediate command (the Play of
-    /// "Listen now?" right after loading) always comes first.
+    /// Time without commands, while stopped or paused, before the CD-Text is read. It counts from the end of the last
+    /// command handled (a Load can take seconds), so a command posted right after another one completes, such as the
+    /// Play of "Listen now?" right after loading, comes before the CD-Text read.
     /// </summary>
     internal static TimeSpan CdTextIdleGrace { get; } = TimeSpan.FromMilliseconds(500);
 

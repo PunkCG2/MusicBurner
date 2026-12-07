@@ -58,8 +58,16 @@ public sealed partial class CdPlayer
                 return false;
             }
 
-            _lastCommand = _time.GetTimestamp(); // before handling: a failing command still counts
-            Handle(command);
+            // The idle grace counts from the end of a command: Load can take seconds (READ TOC, NOT READY retries),
+            // and the Play posted right after it must still come before the CD-Text read. A failing command counts too.
+            try
+            {
+                Handle(command);
+            }
+            finally
+            {
+                _lastCommand = _time.GetTimestamp();
+            }
         }
 
         if (Interlocked.Exchange(ref _drained, 0) != 0)

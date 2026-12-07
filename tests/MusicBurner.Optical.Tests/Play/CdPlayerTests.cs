@@ -728,6 +728,38 @@ public sealed class CdPlayerTests
     }
 
     [Fact]
+    public async Task Play_right_after_a_slow_load_does_not_wait_for_cd_text()
+    {
+        // The TOC read (with NOT READY retries on real drives) takes longer than the idle grace: the clock moves 1 s
+        // while it runs. The grace must count from the end of Load, so the PlayTrack(1) of "Listen now?" posted right
+        // after LoadAsync completes comes before any CD-Text read.
+        var time = new ManualTime();
+        var format5 = new int[1];
+        using var release = new ManualResetEventSlim();
+        var t = SlowCdTextDisc(format5, release);
+        t.On(IsReadToc0, _ =>
+        {
+            time.Advance(TimeSpan.FromSeconds(1));
+            return FakeResponse.Data(ThreeTracks);
+        });
+        using var rig = new Rig(t, time: time);
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.PlayTrack(1);
+
+            rig.Output.WaitForStarts(1);
+            Volatile.Read(ref format5[0]).Should().Be(0, "no CD-Text read may start before the audio");
+            rig.Output.Pull(FramesPerSector * 10).Should().BeTrue();
+            rig.Alerts.Should().BeEmpty();
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
     public async Task Cd_text_is_read_once_stopped_for_the_idle_grace()
     {
         var t = AudioDisc();
@@ -1098,16 +1130,28 @@ public sealed class CdPlayerTests
         rig.Alerts.Should().BeEmpty();
     }
 
+    /// <summary>Clock moved only by the test.</summary>
+    private sealed class ManualTime : TimeProvider
+    {
+        private long _ticks;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+
+        public override long GetTimestamp() => Interlocked.Read(ref _ticks);
+
+        public void Advance(TimeSpan by) => Interlocked.Add(ref _ticks, by.Ticks);
+    }
+
     /// <summary>A player on a fake transport and output, recording alerts.</summary>
     private sealed class Rig : IDisposable
     {
         private readonly object _lock = new();
         private readonly List<PlayerAlert> _alerts = [];
 
-        public Rig(FakeTransport transport, CdPlayerOptions? options = null)
+        public Rig(FakeTransport transport, CdPlayerOptions? options = null, TimeProvider? time = null)
         {
             Transport = transport;
-            Player = new CdPlayer(() => transport, Output, options ?? new CdPlayerOptions());
+            Player = new CdPlayer(() => transport, Output, options ?? new CdPlayerOptions(), time);
             Player.Alert += (_, a) =>
             {
                 lock (_lock)
