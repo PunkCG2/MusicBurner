@@ -1,5 +1,4 @@
 using System.Buffers.Binary;
-using System.Text;
 using MusicBurner.Core.Rip;
 using MusicBurner.Optical.Mmc;
 using MusicBurner.Optical.Play;
@@ -54,9 +53,9 @@ public sealed class RipSessionTests : IDisposable
             File.ReadAllBytes(job.Tracks[i].Path).Should().Equal(Expected(Toc.Tracks[i]), "track {0}", i + 1);
         }
 
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
-        tagger.Calls.Select(c => c.Path).Should().Equal(job.Tracks.Select(t => t.Path));
+        OnlyFinished(job, 3);
+        tagger.Calls.Select(c => c.Path).Should().Equal(job.Tracks.Select(t => RipSession.PartPath(t.Path)),
+                                                        "tags are written to the part file, before the rename");
         tagger.Calls.Select(c => c.Tags).Should().Equal(job.Tracks.Select(t => t.Tags));
         tagger.Calls.Should().OnlyContain(c => c.Existed);
 
@@ -72,21 +71,47 @@ public sealed class RipSessionTests : IDisposable
     }
 
     [Fact]
+    public void Part_path_keeps_the_audio_extension()
+    {
+        RipSession.PartPath(Path.Combine("D:", "Music", "01 - Song.flac"))
+                  .Should().Be(Path.Combine("D:", "Music", "01 - Song.part.flac"));
+        RipSession.PartPath("02 - A.b.mp3").Should().Be("02 - A.b.part.mp3");
+    }
+
+    [Fact]
+    public void Progress_never_goes_backwards()
+    {
+        // A sector garbled on its second disc read: track 1 goes through a reread round.
+        var disc = new FakeAudioDisc(Toc.LeadOutLba).Corrupt(1000, r => r == 2);
+        var progress = new SyncProgress();
+
+        var result = Session(disc).Run(Job(), progress, CancellationToken.None);
+
+        result.Outcome.Should().Be(RipOutcome.Completed);
+        result.Tracks[0].Rereads.Should().BeGreaterThan(0);
+        progress.Reports.Should().Contain(r => r.State == RipTrackState.Rereading);
+        progress.Reports.Select(r => r.DiscFraction).Should().BeInAscendingOrder();
+        foreach (var track in progress.Reports.GroupBy(r => r.Track))
+        {
+            track.Select(r => r.TrackFraction).Should().BeInAscendingOrder("track {0}", track.Key);
+        }
+    }
+
+    [Fact]
     public void Stop_mid_track_keeps_finished_and_removes_part()
     {
         using var cts = new CancellationTokenSource();
         var disc = new FakeAudioDisc(Toc.LeadOutLba) { OnRead = lba => { if (lba >= 3500) cts.Cancel(); } };
         var job = Job();
+        var progress = new SyncProgress();
 
-        var result = Session(disc).Run(job, null, cts.Token);
+        var result = Session(disc).Run(job, progress, cts.Token);
 
         result.Outcome.Should().Be(RipOutcome.Cancelled);
         result.Tracks.Select(t => t.Track).Should().Equal(1);
         File.ReadAllBytes(job.Tracks[0].Path).Should().Equal(Expected(Toc.Tracks[0]));
-        File.Exists(job.Tracks[1].Path).Should().BeFalse();
-        File.Exists(job.Tracks[2].Path).Should().BeFalse();
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        OnlyFinished(job, 1);
+        progress.Reports[^1].Should().Match<RipProgress>(r => r.Track == 2 && r.State == RipTrackState.Cancelled);
         File.ReadAllText(_logPath).Should().Contain("Cancelled");
     }
 
@@ -96,17 +121,64 @@ public sealed class RipSessionTests : IDisposable
         using var cts = new CancellationTokenSource();
         var disc = new FakeAudioDisc(Toc.LeadOutLba);
         var job = Job();
-        var encoders = new FakeEncoderFactory { OnWrite = path => { if (path.StartsWith(job.Tracks[1].Path, StringComparison.Ordinal)) cts.Cancel(); } };
+        var encoders = new FakeEncoderFactory { OnWrite = path => { if (IsTrack(path, 2)) cts.Cancel(); } };
+        bool? partWhenReported = null;
+        var progress = new SyncProgress
+        {
+            OnReport = r =>
+            {
+                if (r.State == RipTrackState.Cancelled)
+                {
+                    partWhenReported = File.Exists(RipSession.PartPath(job.Tracks[1].Path))
+                                       || Directory.GetFiles(_temp).Length > 0;
+                }
+            },
+        };
 
-        var result = Session(disc, encoders).Run(job, null, cts.Token);
+        var result = Session(disc, encoders).Run(job, progress, cts.Token);
+
+        encoders.Created.Should().Contain(RipSession.PartPath(job.Tracks[1].Path), "track 2 reached the encoder");
+        partWhenReported.Should().BeFalse("Cancelled is reported once the part and temp files are gone");
+        result.Outcome.Should().Be(RipOutcome.Cancelled);
+        result.Tracks.Select(t => t.Track).Should().Equal(1);
+        OnlyFinished(job, 1);
+        File.ReadAllText(_logPath).Should().Contain("Cancelled");
+    }
+
+    [Fact]
+    public void Stop_between_tracks_reads_no_more()
+    {
+        using var cts = new CancellationTokenSource();
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+        var job = Job();
+        var progress = new SyncProgress
+        {
+            OnReport = r => { if (r is { Track: 1, State: RipTrackState.Matched }) cts.Cancel(); },
+        };
+
+        var result = Session(disc).Run(job, progress, cts.Token);
 
         result.Outcome.Should().Be(RipOutcome.Cancelled);
         result.Tracks.Select(t => t.Track).Should().Equal(1);
-        File.Exists(job.Tracks[0].Path).Should().BeTrue();
-        File.Exists(job.Tracks[1].Path).Should().BeFalse();
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        disc.Requests.Should().OnlyContain(r => r.Lba + r.Count <= 3000, "nothing of track 2 is read");
+        OnlyFinished(job, 1);
         File.ReadAllText(_logPath).Should().Contain("Cancelled");
+    }
+
+    [Fact]
+    public void Already_cancelled_reads_nothing_and_logs()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+
+        var result = Session(disc).Run(Job(), null, cts.Token);
+
+        result.Outcome.Should().Be(RipOutcome.Cancelled);
+        result.Tracks.Should().BeEmpty();
+        disc.Requests.Should().BeEmpty();
+        Directory.Exists(_album).Should().BeFalse();
+        File.ReadAllText(_logPath).Should().Contain("Cancelled").And.Contain("3 not ripped");
     }
 
     [Fact]
@@ -120,11 +192,22 @@ public sealed class RipSessionTests : IDisposable
         result.Outcome.Should().Be(RipOutcome.DiscLost);
         result.Tracks.Select(t => t.Track).Should().Equal(1);
         File.ReadAllBytes(job.Tracks[0].Path).Should().Equal(Expected(Toc.Tracks[0]));
-        File.Exists(job.Tracks[1].Path).Should().BeFalse();
-        File.Exists(job.Tracks[2].Path).Should().BeFalse();
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        OnlyFinished(job, 1);
         File.ReadAllText(_logPath).Should().Contain("Disc lost");
+    }
+
+    [Fact]
+    public void Disc_lost_at_first_read_writes_only_the_log()
+    {
+        var disc = new FakeAudioDisc(Toc.LeadOutLba) { RemovedAtLba = 0 };
+
+        var result = Session(disc).Run(Job(), null, CancellationToken.None);
+
+        result.Outcome.Should().Be(RipOutcome.DiscLost);
+        result.Tracks.Should().BeEmpty();
+        Directory.Exists(_album).Should().BeFalse("nothing was written");
+        Directory.GetFiles(_temp).Should().BeEmpty();
+        File.Exists(_logPath).Should().BeTrue();
     }
 
     [Fact]
@@ -136,7 +219,7 @@ public sealed class RipSessionTests : IDisposable
         {
             OnWrite = path =>
             {
-                if (path.StartsWith(job.Tracks[1].Path, StringComparison.Ordinal))
+                if (IsTrack(path, 2))
                 {
                     throw new IOException("disk full");
                 }
@@ -145,29 +228,42 @@ public sealed class RipSessionTests : IDisposable
 
         var result = Session(disc, encoders).Run(job, null, CancellationToken.None);
 
+        encoders.Created.Should().Contain(RipSession.PartPath(job.Tracks[1].Path), "track 2 reached the encoder");
         result.Outcome.Should().Be(RipOutcome.Failed);
         result.Error.Should().Contain("disk full");
-        File.Exists(job.Tracks[0].Path).Should().BeTrue();
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        OnlyFinished(job, 1);
         File.ReadAllText(_logPath).Should().Contain("Failed").And.Contain("disk full");
     }
 
     [Fact]
-    public void Tag_error_fails_and_removes_the_track_file()
+    public void Encoder_create_error_fails_and_removes_temp()
     {
         var disc = new FakeAudioDisc(Toc.LeadOutLba);
         var job = Job();
+        var encoders = new FakeEncoderFactory { CreateFailsOnTrack = 2 };
 
-        var result = Session(disc, tagger: new FakeTagger { FailOnTrack = 2 }).Run(job, null, CancellationToken.None);
+        var result = Session(disc, encoders).Run(job, null, CancellationToken.None);
 
+        result.Outcome.Should().Be(RipOutcome.Failed);
+        result.Error.Should().Contain("cannot create encoder");
+        OnlyFinished(job, 1);
+        File.ReadAllText(_logPath).Should().Contain("cannot create encoder");
+    }
+
+    [Fact]
+    public void Tag_error_fails_and_removes_the_part_file()
+    {
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+        var job = Job();
+        var tagger = new FakeTagger { FailOnTrack = 2 };
+
+        var result = Session(disc, tagger: tagger).Run(job, null, CancellationToken.None);
+
+        tagger.Calls.Should().Contain(c => c.Path == RipSession.PartPath(job.Tracks[1].Path) && c.Existed);
         result.Outcome.Should().Be(RipOutcome.Failed);
         result.Error.Should().Contain("tag write failed");
         result.Tracks.Select(t => t.Track).Should().Equal(1);
-        File.Exists(job.Tracks[0].Path).Should().BeTrue();
-        File.Exists(job.Tracks[1].Path).Should().BeFalse();
-        Directory.GetFiles(_album, "*.part").Should().BeEmpty();
-        Directory.GetFiles(_temp).Should().BeEmpty();
+        OnlyFinished(job, 1);
     }
 
     [Fact]
@@ -182,6 +278,35 @@ public sealed class RipSessionTests : IDisposable
 
         result.Outcome.Should().Be(RipOutcome.Completed);
         File.ReadAllBytes(job.Tracks[0].Path).Should().Equal(Expected(Toc.Tracks[0]));
+    }
+
+    [Fact]
+    public void Data_track_in_job_fails_with_a_log_and_no_drive_command()
+    {
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+        var job = Job();
+        job = job with { Tracks = [job.Tracks[0] with { Track = new TocTrack(1, 0, false, 3000) }] };
+
+        var result = Session(disc).Run(job, null, CancellationToken.None);
+
+        result.Outcome.Should().Be(RipOutcome.Failed);
+        result.Error.Should().Contain("audio track");
+        disc.Commands.Should().BeEmpty();
+        File.ReadAllText(_logPath).Should().Contain("Failed").And.Contain("audio track");
+    }
+
+    [Fact]
+    public void Invalid_encode_settings_fail_with_a_log()
+    {
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+        var job = Job() with { Encode = new EncodeSettings(RipFormat.Flac, FlacLevel: 9) };
+
+        var result = Session(disc).Run(job, null, CancellationToken.None);
+
+        result.Outcome.Should().Be(RipOutcome.Failed);
+        result.Error.Should().Contain("FLAC compression level");
+        disc.Commands.Should().BeEmpty();
+        File.Exists(_logPath).Should().BeTrue();
     }
 
     [Fact]
@@ -214,15 +339,17 @@ public sealed class RipSessionTests : IDisposable
     }
 
     [Fact]
-    public void Disc_lost_at_first_read_writes_only_the_log()
+    public void Final_speed_restore_never_throws()
     {
-        var disc = new FakeAudioDisc(Toc.LeadOutLba) { RemovedAtLba = 0 };
+        var disc = new FakeAudioDisc(Toc.LeadOutLba);
+        var t = new RejectingTransport(disc, 0xBB) { ThrowAfterReads = true };
 
-        var result = Session(disc).Run(Job(), null, CancellationToken.None);
+        var result = new RipSession(new MmcDevice(t), new FakeEncoderFactory(), new FakeTagger())
+        {
+            CreateTempFile = TempFile,
+        }.Run(Job(), null, CancellationToken.None);
 
-        result.Outcome.Should().Be(RipOutcome.DiscLost);
-        result.Tracks.Should().BeEmpty();
-        Directory.Exists(_album).Should().BeFalse("nothing was written");
+        result.Outcome.Should().Be(RipOutcome.Completed);
         File.Exists(_logPath).Should().BeTrue();
     }
 
@@ -245,25 +372,13 @@ public sealed class RipSessionTests : IDisposable
         var job = Job();
         Directory.CreateDirectory(_album);
         File.WriteAllText(job.Tracks[1].Path, "x");
-        File.WriteAllText(job.Tracks[1].Path + ".part", "x");
+        File.WriteAllText(RipSession.PartPath(job.Tracks[2].Path), "x");
 
         RipSession.ExistingFiles(job).Should().Equal(job.Tracks[1].Path);
     }
 
-    [Fact]
-    public void Drive_key_and_names_come_from_inquiry()
-    {
-        var inq = new byte[36];
-        Encoding.ASCII.GetBytes("HL-DT-ST").CopyTo(inq, 8);
-        Encoding.ASCII.GetBytes("DVDRAM GU90N    ").CopyTo(inq, 16);
-        Encoding.ASCII.GetBytes("1.00").CopyTo(inq, 32);
-
-        var (drive, firmware, key) = RipEngine.DriveIdentity(inq);
-
-        drive.Should().Be("HL-DT-ST DVDRAM GU90N");
-        firmware.Should().Be("1.00");
-        key.Should().Be("HL-DT-ST|DVDRAM GU90N");
-    }
+    private static bool IsTrack(string path, int n) =>
+        Path.GetFileName(path).StartsWith($"{n:D2} - ", StringComparison.Ordinal);
 
     private static bool IsMaxReadSpeed(byte[] cdb) =>
         cdb[0] == 0xBB && BinaryPrimitives.ReadUInt16BigEndian(cdb.AsSpan(2)) == 0xFFFF;
@@ -278,6 +393,13 @@ public sealed class RipSessionTests : IDisposable
         }
 
         return r;
+    }
+
+    // The album folder holds exactly the final files of the first `finished` tracks; no temporary PCM is left.
+    private void OnlyFinished(RipJob job, int finished)
+    {
+        Directory.GetFiles(_album).Should().BeEquivalentTo(job.Tracks.Take(finished).Select(t => t.Path));
+        Directory.GetFiles(_temp).Should().BeEmpty();
     }
 
     private RipSession Session(FakeAudioDisc disc, FakeEncoderFactory? encoders = null, FakeTagger? tagger = null) =>
@@ -308,7 +430,13 @@ public sealed class RipSessionTests : IDisposable
     {
         public List<RipProgress> Reports { get; } = [];
 
-        public void Report(RipProgress value) => Reports.Add(value);
+        public Action<RipProgress>? OnReport { get; init; }
+
+        public void Report(RipProgress value)
+        {
+            Reports.Add(value);
+            OnReport?.Invoke(value);
+        }
     }
 
     private sealed class FakeTagger : IRipTagger
@@ -332,7 +460,20 @@ public sealed class RipSessionTests : IDisposable
     {
         public Action<string>? OnWrite { get; init; }
 
-        public IAudioEncoder Create(string path, EncodeSettings settings) => new Encoder(path, OnWrite);
+        public int? CreateFailsOnTrack { get; init; }
+
+        public List<string> Created { get; } = [];
+
+        public IAudioEncoder Create(string path, EncodeSettings settings)
+        {
+            if (CreateFailsOnTrack is { } n && IsTrack(path, n))
+            {
+                throw new IOException("cannot create encoder");
+            }
+
+            Created.Add(path);
+            return new Encoder(path, OnWrite);
+        }
 
         private sealed class Encoder(string path, Action<string>? onWrite) : IAudioEncoder
         {
@@ -351,10 +492,15 @@ public sealed class RipSessionTests : IDisposable
         }
     }
 
-    // Fails every command with opcode `op` with ILLEGAL REQUEST 05/20/00.
+    // Fails every command with opcode `op` with ILLEGAL REQUEST 05/20/00, or, with ThrowAfterReads, throws a
+    // non-optical exception for it once a READ CD was issued (a device lost under the transport).
     private sealed class RejectingTransport(IMmcTransport inner, byte op) : IMmcTransport
     {
+        private bool _read;
+
         public int Rejected { get; private set; }
+
+        public bool ThrowAfterReads { get; init; }
 
         public int MaxTransferBytes => inner.MaxTransferBytes;
 
@@ -366,9 +512,15 @@ public sealed class RipSessionTests : IDisposable
 
         public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
         {
+            _read |= cdb[0] == 0xBE;
             if (cdb[0] == op)
             {
                 Rejected++;
+                if (ThrowAfterReads && _read)
+                {
+                    throw new InvalidOperationException("device gone");
+                }
+
                 return new MmcResult(false, new MmcSense(5, 0x20, 0x00), 0);
             }
 

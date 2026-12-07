@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using MusicBurner.Core.Model;
 using MusicBurner.Core.Rip;
@@ -26,8 +27,10 @@ public sealed class RipEngine(Func<IMmcTransport> open, IAudioEncoderFactory enc
     /// <inheritdoc />
     /// <remarks>
     /// READ TOC is retried (at most 3 attempts) after a unit attention or NOT READY 02/04h, waiting for the drive
-    /// (<see cref="ReadyWaiter"/>). No disc (02/3Ah) throws <see cref="MediumLostException"/>; any other drive error
-    /// gives an empty TOC (not an audio CD). A drive without INQUIRY data gives empty names and key.
+    /// (<see cref="ReadyWaiter"/>); still not ready after the last attempt throws <see cref="OpticalException"/>. No
+    /// disc (02/3Ah) throws <see cref="MediumLostException"/>. Only a genuine absence of TOC (ILLEGAL REQUEST, or a
+    /// reply without tracks or lead-out) gives an empty TOC (not an audio CD); any other drive error propagates. A drive
+    /// whose INQUIRY fails gives empty names and key.
     /// </remarks>
     public Task<RipDiscInfo> LoadAsync(CancellationToken ct) => Task.Run(() =>
     {
@@ -132,15 +135,22 @@ public sealed class RipEngine(Func<IMmcTransport> open, IAudioEncoderFactory enc
             {
                 throw lost;
             }
-            catch (OpticalException ex) when (attempt < TocAttempts && ex.Sense is { Key: 6 } or { Key: 2, Asc: 0x04 })
+            catch (OpticalException ex) when (ex.Sense is { Key: 6 } or { Key: 2, Asc: 0x04 })
             {
+                if (attempt >= TocAttempts)
+                {
+                    throw new OpticalException(string.Create(CultureInfo.InvariantCulture,
+                        $"The drive is not ready to read the TOC after {TocAttempts} attempts: {ex.Message}"), ex.Sense);
+                }
+
                 if (ex.Sense is { Key: 2 } && ReadyWaiter.Wait(dev, d => ct.WaitHandle.WaitOne(d), ct) == ReadyState.NoMedium)
                 {
                     throw new MediumLostException(MediumLostException.NoMedium, "No disc in the drive (READ TOC).");
                 }
             }
-            catch (OpticalException)
+            catch (OpticalException ex) when (ex.Sense is { Key: 5 })
             {
+                // ILLEGAL REQUEST: the medium has no TOC to read (e.g. blank). Not an audio CD.
                 return new DiscToc([], 0);
             }
         }

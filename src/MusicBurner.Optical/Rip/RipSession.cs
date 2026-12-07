@@ -9,8 +9,9 @@ namespace MusicBurner.Optical.Rip;
 
 /// <summary>
 /// Rips a disc (CD rip design §5.2 steps 3–5, §6.1): the job's tracks in order, each read securely
-/// (<see cref="SecureTrackRipper"/>) to a temporary PCM file, encoded to <c>Path + ".part"</c>, renamed to its final
-/// path (overwriting: the UI asked first) and tagged. Writes the log (<see cref="RipLog"/>) whatever the outcome.
+/// (<see cref="SecureTrackRipper"/>) to a temporary PCM file, encoded to its <see cref="PartPath"/>
+/// (<c>&lt;stem&gt;.part&lt;ext&gt;</c> in the same folder, e.g. <c>01 - Song.part.flac</c>), tagged there and renamed
+/// to its final path (overwriting: the UI asked first). Writes the log (<see cref="RipLog"/>) whatever the outcome.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,15 +20,17 @@ namespace MusicBurner.Optical.Rip;
 /// is taken.
 /// </para>
 /// <para>
-/// Tagging happens after the rename: the tagger (TagLib#) picks the file type by its extension, which <c>.part</c>
-/// hides. A tagging failure deletes the renamed file, like any failure of the track in progress.
+/// The temporary file keeps the audio extension because the tagger (TagLib#) picks the file type by extension. So a
+/// crash (process killed, power loss) can leave <c>*.part.flac</c> / <c>*.part.mp3</c> files that look like audio:
+/// they are incomplete or untagged and are never renamed.
 /// </para>
 /// <para>
 /// Stop (cancellation) gives <see cref="RipOutcome.Cancelled"/>, a lost disc (<see cref="MediumLostException"/>)
-/// <see cref="RipOutcome.DiscLost"/>, any other error <see cref="RipOutcome.Failed"/> with its message. In all three the
-/// track in progress leaves nothing behind (its temporary PCM file, its <c>.part</c> and, if tagging failed, its final
-/// file are deleted) and the tracks already finished are kept. Encoding is not overlapped with the next track's reads
-/// (design §9: FLAC and LAME encode far faster than the secure read), so nothing else is ever in progress.
+/// <see cref="RipOutcome.DiscLost"/>, any other error <see cref="RipOutcome.Failed"/> with its message; an invalid job
+/// (a data track, invalid encoding settings) is <see cref="RipOutcome.Failed"/> before any drive command. In all cases
+/// the track in progress leaves nothing behind (its temporary PCM file and its part file are deleted), the tracks
+/// already finished are kept and the log is written. Encoding is not overlapped with the next track's reads (design §9:
+/// FLAC and LAME encode far faster than the secure read), so nothing else is ever in progress.
 /// </para>
 /// </remarks>
 public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRipTagger tagger, TimeProvider? time = null)
@@ -60,21 +63,29 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
         return job.Tracks.Select(t => t.Path).Where(File.Exists).ToList();
     }
 
-    /// <summary>Rips <paramref name="job"/>; never throws for drive, disc or file errors (see the outcome).</summary>
-    /// <exception cref="ArgumentException">The job has a data track or invalid encoding settings.</exception>
+    /// <summary>
+    /// Temporary name of a track file while it is encoded and tagged: <c>&lt;stem&gt;.part&lt;ext&gt;</c> in the same
+    /// folder (<c>01 - Song.flac</c> → <c>01 - Song.part.flac</c>), so the tagger still sees the audio extension.
+    /// </summary>
+    public static string PartPath(string path)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        var name = Path.GetFileNameWithoutExtension(path) + ".part" + Path.GetExtension(path);
+        var dir = Path.GetDirectoryName(path);
+        return string.IsNullOrEmpty(dir) ? name : Path.Combine(dir, name);
+    }
+
+    /// <summary>Rips <paramref name="job"/>; never throws except for a null argument (see the outcome).</summary>
     public RipResult Run(RipJob job, IProgress<RipProgress>? progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(job);
-        ArgumentNullException.ThrowIfNull(job.Toc);
-        ArgumentNullException.ThrowIfNull(job.Tracks);
-        if (job.Tracks.Any(t => !t.Track.IsAudio || t.Track.EndLba < t.Track.StartLba))
+        var start = _time.GetLocalNow().DateTime;
+        if (Invalid(job) is { } invalid)
         {
-            throw new ArgumentException("Every track of a rip must be an audio track.", nameof(job));
+            var error0 = WriteLog(job, [], RipOutcome.Failed, start, _time.GetLocalNow().DateTime, null, invalid);
+            return new RipResult(RipOutcome.Failed, [], job.LogPath, error0);
         }
 
-        job.Encode.Validated();
-
-        var start = _time.GetLocalNow().DateTime;
         var results = new List<RipTrackResult>();
         RipOutcome outcome;
         string? error = null;
@@ -113,7 +124,7 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
             error = ex.Message;
         }
 
-        SetMaxSpeed();
+        RestoreSpeed();
         if (reader is not null)
         {
             c2 = reader.C2; // false when the drive rejected READ CD with C2 and the reader turned it off
@@ -155,17 +166,17 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
                                     CancellationToken ct)
     {
         var n = track.Track.Number;
-        var part = track.Path + ".part";
-        var renamed = false;
+        var part = PartPath(track.Path);
         string? temp = null;
         FileStream? pcm = null;
+        RipTrackResult result;
         try
         {
             meter.Report(n, RipTrackState.Reading1, 0);
             temp = CreateTempFile();
             pcm = new FileStream(temp, FileMode.Create, FileAccess.ReadWrite, FileShare.None, EncodeBufferBytes,
                                  FileOptions.DeleteOnClose);
-            var result = ripper.Rip(job.Toc, track.Track, pcm, new TrackProgress(meter, n), ct);
+            result = ripper.Rip(job.Toc, track.Track, pcm, new TrackProgress(meter, n), ct);
             ct.ThrowIfCancellationRequested();
 
             meter.Report(n, RipTrackState.Encoding, Read1Share + Read2Share);
@@ -176,32 +187,25 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
             DeleteQuietly(temp);
             temp = null;
 
+            _tagger.Write(part, track.Tags);
             File.Move(part, track.Path, overwrite: true);
-            renamed = true;
-            _tagger.Write(track.Path, track.Tags);
-
-            meter.Done(n, track.Track, result.Suspect);
-            return result;
         }
         catch
         {
-            meter.Report(n, RipTrackState.Cancelled, meter.LastFraction(n));
-            DeleteQuietly(part);
-            if (renamed)
-            {
-                DeleteQuietly(track.Path);
-            }
-
-            throw;
-        }
-        finally
-        {
+            // Nothing of the track in progress is left behind; only then is it reported stopped.
             pcm?.Dispose();
             if (temp is not null)
             {
                 DeleteQuietly(temp);
             }
+
+            DeleteQuietly(part);
+            meter.Report(n, RipTrackState.Cancelled, meter.LastFraction(n));
+            throw;
         }
+
+        meter.Done(n, track.Track, result.Suspect);
+        return result;
     }
 
     // Encodes the whole PCM file to `part`; the encoder is disposed (its file closed) before any exception leaves.
@@ -236,6 +240,39 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
         catch (OpticalException)
         {
             // Best effort: a drive that rejects SET CD SPEED reads at its own speed; a lost disc shows in the reads.
+        }
+    }
+
+    // SET CD SPEED after the work is done: nothing may escape (a lost device can throw other than OpticalException).
+    private void RestoreSpeed()
+    {
+        try
+        {
+            _dev.SetCdSpeed(MaxSpeed, MaxSpeed);
+        }
+#pragma warning disable CA1031 // best effort: the rip's outcome is already decided
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
+    }
+
+    // Why the job cannot be ripped, or null.
+    private static string? Invalid(RipJob job)
+    {
+        if (job.Tracks.Any(t => !t.Track.IsAudio || t.Track.EndLba < t.Track.StartLba))
+        {
+            return "Every track of a rip must be an audio track.";
+        }
+
+        try
+        {
+            job.Encode.Validated();
+            return null;
+        }
+        catch (ArgumentOutOfRangeException ex)
+        {
+            return ex.Message;
         }
     }
 
@@ -295,6 +332,12 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
 
         public void Report(int track, RipTrackState state, double fraction)
         {
+            // Never backwards within a track (the disc fraction follows: finished sectors only grow).
+            if (track == _lastTrack)
+            {
+                fraction = Math.Max(fraction, _lastFraction);
+            }
+
             if (track == _lastTrack && state == _lastState && fraction < 1 && fraction - _lastFraction < MinStep)
             {
                 return;

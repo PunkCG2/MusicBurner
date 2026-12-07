@@ -5,7 +5,10 @@ namespace MusicBurner.Optical.Rip;
 
 /// <summary>One track to rip.</summary>
 /// <param name="Track">The audio track of the TOC.</param>
-/// <param name="Path">Final path of the encoded file (written as <c>Path + ".part"</c> and renamed when done).</param>
+/// <param name="Path">
+/// Final path of the encoded file. It is encoded and tagged as <c>&lt;stem&gt;.part&lt;ext&gt;</c> in the same folder
+/// (<see cref="RipSession.PartPath"/>) and renamed to this path when done.
+/// </param>
 /// <param name="Tags">Tags written to the file.</param>
 public sealed record RipTrackJob(TocTrack Track, string Path, RipTags Tags);
 
