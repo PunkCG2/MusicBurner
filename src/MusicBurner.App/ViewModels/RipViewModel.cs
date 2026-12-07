@@ -314,8 +314,11 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         _entered = false;
         _generation++;
         _loc.LanguageChanged -= OnLanguageChanged;
-        _loadCts?.Cancel();
-        _ripCts?.Cancel();
+        var load = _loadCts;
+        _loadCts = null;
+        load?.Cancel();
+        load?.Dispose();
+        _ripCts?.Cancel(); // the rip disposes its own source when the engine returns
         _wantSuspended = false; // a pending acquire releases its scope when it completes
         var scope = _monitorScope;
         _monitorScope = null;
@@ -404,6 +407,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         {
             DeleteQuietly(coverPath);
             _ripCts = null;
+            cts.Dispose(); // the engine has returned: nothing holds its token any more
             _driveOps--;
             IsRipping = false;
             SyncMonitor();
@@ -450,10 +454,10 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private bool CanLookUp() => HasAudio && !IsRipping && !IsLoading;
 
     /// <summary>Applies <paramref name="release"/> (from the picker); null is "None": back to the CD-Text names.</summary>
-    [RelayCommand(CanExecute = nameof(CanEditNames))]
+    [RelayCommand(CanExecute = nameof(CanChooseRelease))]
     private async Task ChooseReleaseAsync(MbRelease? release)
     {
-        if (!HasAudio || IsRipping || _loadCts is not { } cts) return;
+        if (!CanChooseRelease() || _loadCts is not { } cts) return;
         Note = release is null ? LookupNote.UserNone : LookupNote.None;
         await ApplyReleaseAsync(release, _generation, cts.Token);
     }
@@ -469,7 +473,10 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         await ChooseReleaseAsync(chosen);
     }
 
-    private bool CanChangeRelease() => CanEditNames() && Releases.Count > 0;
+    private bool CanChangeRelease() => CanChooseRelease() && Releases.Count > 0;
+
+    /// <summary>Not while loading: the automatic lookup may have its own picker open.</summary>
+    private bool CanChooseRelease() => CanEditNames() && !IsLoading;
 
     /// <summary>Chooses a cover image file (JPEG or PNG).</summary>
     [RelayCommand(CanExecute = nameof(CanEditNames))]
@@ -520,8 +527,11 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
 
     private async Task LoadAsync()
     {
-        // A newer load supersedes an older one; the older one's results are ignored (generation).
-        _loadCts?.Cancel();
+        // A newer load supersedes an older one; the older one's results are ignored (generation). The old source is
+        // cancelled before it is disposed, so its token (still held by the old load's calls) stays cancelled.
+        var old = _loadCts;
+        old?.Cancel();
+        old?.Dispose();
         var cts = _loadCts = new CancellationTokenSource();
         var ct = cts.Token;
         var gen = ++_generation;
@@ -627,6 +637,13 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         if (gen != _generation || _disposed) return;
+        if (result.Releases.Count == 0 && _release is not null)
+        {
+            // A manual lookup that found nothing (offline, no match) keeps the release already applied and its cover.
+            Note = result.Status == LookupStatus.Offline ? LookupNote.Offline : LookupNote.NoMatch;
+            return;
+        }
+
         Releases = result.Releases;
         MbRelease? chosen = null;
         var note = LookupNote.None;
@@ -753,12 +770,16 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         var audio = toc.AudioTracks;
         if (audio.Count > 0)
         {
-            // Audio tracks only; the lead-out is the end of the last audio track, which on a CD-Extra is already the
+            // Tracks from the first one through the last audio track: trailing data tracks (CD-Extra) are excluded
+            // (MusicBrainz "Disc ID Calculation"); a leading data track (mixed mode, data track 1) stays in with its
+            // own offset. The lead-out is the end of the last audio track: the disc lead-out, or on a CD-Extra the
             // data track start minus 11 400 (TocTrack.EndLba).
-            var first = audio[0].Number;
-            var last = audio[^1].Number;
-            var leadOut = audio[^1].EndLba;
-            var starts = audio.Select(t => t.StartLba).ToList();
+            var lastAudio = audio[^1];
+            var included = toc.Tracks.TakeWhile(t => t.Number <= lastAudio.Number).ToList();
+            var first = included[0].Number;
+            var last = lastAudio.Number;
+            var leadOut = lastAudio.EndLba;
+            var starts = included.Select(t => t.StartLba).ToList();
             try
             {
                 _discId = DiscId.Compute(first, last, leadOut, starts);
@@ -793,7 +814,8 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
             if (!_edited.Contains(nameof(AlbumArtist))) AlbumArtist = r is null ? Cd(CdTextField.Performer, 0) : r.Artist;
             if (!_edited.Contains(nameof(Album))) Album = r is null ? Cd(CdTextField.Title, 0) : r.Title;
             if (!_edited.Contains(nameof(Year))) Year = r is null ? "" : YearOf(r.Date) ?? "";
-            if (!_edited.Contains(nameof(Genre))) Genre = r is null ? Cd(CdTextField.Genre, 0) : "";
+            // MusicBrainz releases carry no genre: the CD-Text one is used under either source.
+            if (!_edited.Contains(nameof(Genre))) Genre = Cd(CdTextField.Genre, 0);
             if (!_edited.Contains(nameof(IsCompilation))) IsCompilation = r?.IsVariousArtists ?? false;
             if (!_edited.Contains(nameof(DiscCount))) DiscCount = r is { DiscCount: > 1 } ? r.DiscCount : null;
             if (!_edited.Contains(nameof(DiscNumber))) DiscNumber = r is { DiscCount: > 1 } ? r.DiscNumber : null;
@@ -1021,6 +1043,16 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         CurrentTrack = 0;
         Remaining = null;
         if (result.Outcome == RipOutcome.Completed) DiscFraction = 1;
+
+        if (result.Outcome == RipOutcome.DiscLost)
+        {
+            // The disc is gone (design §6.5): no disc until the monitor reports the next one (OnMediaChangedAsync).
+            _generation++;
+            _loadCts?.Cancel();
+            ResetDisc();
+            DiscState = RipDiscState.NoDisc;
+            Summary = _loc["LcdNoDisc"];
+        }
     }
 
     private void OnProgress(int ripId, RipProgress p)

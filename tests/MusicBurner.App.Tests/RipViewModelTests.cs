@@ -336,19 +336,30 @@ public sealed class RipViewModelTests : IDisposable
         vm.CanRip.Should().BeTrue();
         _openScopes.Should().Be(0);
 
-        // MusicBrainz first, CD-Text late: nothing changes.
+        // MusicBrainz first, CD-Text late: no MusicBrainz field changes; only the genre (MusicBrainz has none) is filled.
         vm.Dispose();
         _lookup.Next = new LookupResult(LookupStatus.Found, [Release()]);
         var lateCdText = new TaskCompletionSource<IReadOnlyDictionary<(CdTextField, int), string>>();
         _engine.CdTextSource = lateCdText;
         var vm2 = await EnteredAsync();
-        var before = (vm2.AlbumArtist, vm2.Album, vm2.Year, vm2.Genre, Titles: string.Join("|", vm2.Rows.Select(r => r.Title + "/" + r.Artist)));
+        vm2.Genre.Should().BeEmpty();
+        var before = (vm2.AlbumArtist, vm2.Album, vm2.Year, Titles: string.Join("|", vm2.Rows.Select(r => r.Title + "/" + r.Artist)));
 
         lateCdText.SetResult(CdText());
 
-        (vm2.AlbumArtist, vm2.Album, vm2.Year, vm2.Genre, Titles: string.Join("|", vm2.Rows.Select(r => r.Title + "/" + r.Artist)))
+        (vm2.AlbumArtist, vm2.Album, vm2.Year, Titles: string.Join("|", vm2.Rows.Select(r => r.Title + "/" + r.Artist)))
             .Should().Be(before);
+        vm2.Genre.Should().Be("Rock", "MusicBrainz gives no genre: the CD-Text one is the fallback");
         vm2.NameSource.Should().Be(RipNameSource.MusicBrainz);
+
+        // A genre the user typed is never replaced by the late CD-Text.
+        vm2.Dispose();
+        var lateAgain = new TaskCompletionSource<IReadOnlyDictionary<(CdTextField, int), string>>();
+        _engine.CdTextSource = lateAgain;
+        var vm3 = await EnteredAsync();
+        vm3.Genre = "Britpop";
+        lateAgain.SetResult(CdText());
+        vm3.Genre.Should().Be("Britpop");
     }
 
     [Fact]
@@ -655,7 +666,81 @@ public sealed class RipViewModelTests : IDisposable
 
         vm.Summary.Should().Be("NO DISC");
         vm.IsRipping.Should().BeFalse();
+        vm.DiscState.Should().Be(RipDiscState.NoDisc);
+        vm.HasAudio.Should().BeFalse();
+        vm.CanRip.Should().BeFalse();
+        vm.RipCommand.CanExecute(null).Should().BeFalse();
+        vm.Rows.Should().BeEmpty();
         _openScopes.Should().Be(0);
+
+        // The next disc reported by the monitor loads normally.
+        await vm.OnMediaChangedAsync();
+        vm.HasAudio.Should().BeTrue();
+        vm.CanRip.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Manual_lookup_without_result_keeps_applied_release()
+    {
+        _lookup.Next = new LookupResult(LookupStatus.Found, [Release()]);
+        _lookup.Cover = [0xFF, 0xD8, 0xFF];
+        var vm = await EnteredAsync();
+
+        foreach (var status in new[] { LookupStatus.Offline, LookupStatus.NoMatch })
+        {
+            _lookup.Next = new LookupResult(status, []);
+            await vm.LookUpAgainCommand.ExecuteAsync(null);
+
+            vm.SelectedRelease!.Id.Should().Be("rel-1");
+            vm.Album.Should().Be("MB Album");
+            vm.Rows[0].Title.Should().Be("MB One");
+            vm.CoverBytes.Should().Equal(0xFF, 0xD8, 0xFF);
+            vm.MatchCount.Should().Be(1, "the releases of the last successful lookup stay for Change…");
+            vm.NameSource.Should().Be(RipNameSource.MusicBrainz);
+            vm.Note.Should().Be(status == LookupStatus.Offline ? LookupNote.Offline : LookupNote.NoMatch);
+        }
+    }
+
+    [Fact]
+    public async Task Release_cannot_be_changed_while_the_automatic_picker_is_open()
+    {
+        _lookup.Next = new LookupResult(LookupStatus.Found, [Release("rel-a"), Release("rel-b")]);
+        var picker = new TaskCompletionSource<MbRelease?>();
+        var vm = Create();
+        vm.PickRelease += _ => picker.Task;
+
+        var enter = vm.EnterAsync();
+        vm.IsLoading.Should().BeTrue();
+        vm.ChangeReleaseCommand.CanExecute(null).Should().BeFalse();
+        vm.ChooseReleaseCommand.CanExecute(null).Should().BeFalse();
+
+        picker.SetResult(null);
+        await enter;
+        vm.ChangeReleaseCommand.CanExecute(null).Should().BeTrue();
+        vm.ChooseReleaseCommand.CanExecute(null).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Data_first_mixed_mode_disc_id_keeps_the_data_track()
+    {
+        // Mixed mode: data track 1, audio 2-3. Controller ruling: a leading data track stays in the Disc ID.
+        _engine.NextInfo = _engine.NextInfo with
+        {
+            Toc = new DiscToc(
+            [
+                new TocTrack(1, 0, false, 12000),
+                new TocTrack(2, 12000, true, 21000),
+                new TocTrack(3, 21000, true, 30000),
+            ], 30000),
+        };
+
+        var vm = await EnteredAsync();
+
+        _lookup.Calls.Should().ContainSingle().Which.Should().Be(
+            (DiscId.Compute(1, 3, 30000, [0, 12000, 21000]), DiscId.TocQuery(1, 3, 30000, [0, 12000, 21000])));
+        vm.Rows[0].IsData.Should().BeTrue();
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.LastJob!.Tracks.Select(t => t.Track.Number).Should().Equal(2, 3);
     }
 
     [Fact]
