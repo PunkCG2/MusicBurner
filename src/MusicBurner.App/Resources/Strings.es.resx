@@ -403,4 +403,25 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="OptionsMusicBrainzLookup" xml:space="preserve"><value>Buscar en MusicBrainz automáticamente</value></data>
   <data name="OptionsRipLogs" xml:space="preserve"><value>Logs del ripeo</value></data>
   <data name="OptionsOpenFolder" xml:space="preserve"><value>Abrir carpeta</value></data>
+  <data name="RipUnknownArtist" xml:space="preserve"><value>Artista desconocido</value></data>
+  <data name="RipUnknownAlbum" xml:space="preserve"><value>Álbum desconocido</value></data>
+  <data name="RipTrackN" xml:space="preserve"><value>Pista {0}</value></data>
+  <data name="RipStateWaiting" xml:space="preserve"><value>en espera</value></data>
+  <data name="RipStateRead" xml:space="preserve"><value>lectura {0} · {1}%</value></data>
+  <data name="RipStateReread" xml:space="preserve"><value>relectura · {0}%</value></data>
+  <data name="RipStateEncoding" xml:space="preserve"><value>codificando</value></data>
+  <data name="RipStateMatched" xml:space="preserve"><value>✓ lecturas coinciden</value></data>
+  <data name="RipStateSuspect" xml:space="preserve"><value>⚠ sospechosa</value></data>
+  <data name="RipStateCancelled" xml:space="preserve"><value>cancelada</value></data>
+  <data name="RipMatchedDetail" xml:space="preserve"><value>Las lecturas coinciden</value></data>
+  <data name="RipSuspectSectors" xml:space="preserve"><value>{0} sectores difieren o son ilegibles ({1} ilegibles)</value></data>
+  <data name="RipSuspectCacheFlush" xml:space="preserve"><value>No se pudo vaciar la caché de la unidad (el disco es demasiado pequeño): una coincidencia puede venir de la caché.</value></data>
+  <data name="RipSummaryOk" xml:space="preserve"><value>RIP OK · {0}/{1}</value></data>
+  <data name="RipSummarySuspect" xml:space="preserve"><value>RIP · {0} OK · {1} ⚠</value></data>
+  <data name="RipSummaryCancelled" xml:space="preserve"><value>RIP CANCELADO</value></data>
+  <data name="RipSummaryFailed" xml:space="preserve"><value>ERROR DE RIPEO</value></data>
+  <data name="RipDiscNumberRequired" xml:space="preserve"><value>Escribe el número de disco, del 1 al {0}.</value></data>
+  <data name="RipNoSpace" xml:space="preserve"><value>No hay espacio libre suficiente: hacen falta {0} y hay {1}.</value></data>
+  <data name="RipFolderInvalid" xml:space="preserve"><value>La carpeta base no es válida o su ruta es demasiado larga.</value></data>
+  <data name="RipFailed" xml:space="preserve"><value>El ripeo falló: {0}</value></data>
 </root>

@@ -403,4 +403,25 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="OptionsMusicBrainzLookup" xml:space="preserve"><value>Look up the disc in MusicBrainz automatically</value></data>
   <data name="OptionsRipLogs" xml:space="preserve"><value>Rip logs</value></data>
   <data name="OptionsOpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="RipUnknownArtist" xml:space="preserve"><value>Unknown Artist</value></data>
+  <data name="RipUnknownAlbum" xml:space="preserve"><value>Unknown Album</value></data>
+  <data name="RipTrackN" xml:space="preserve"><value>Track {0}</value></data>
+  <data name="RipStateWaiting" xml:space="preserve"><value>waiting</value></data>
+  <data name="RipStateRead" xml:space="preserve"><value>read {0} · {1}%</value></data>
+  <data name="RipStateReread" xml:space="preserve"><value>reread · {0}%</value></data>
+  <data name="RipStateEncoding" xml:space="preserve"><value>encoding</value></data>
+  <data name="RipStateMatched" xml:space="preserve"><value>✓ reads match</value></data>
+  <data name="RipStateSuspect" xml:space="preserve"><value>⚠ suspect</value></data>
+  <data name="RipStateCancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="RipMatchedDetail" xml:space="preserve"><value>Reads match</value></data>
+  <data name="RipSuspectSectors" xml:space="preserve"><value>{0} sectors differ or are unreadable ({1} unreadable)</value></data>
+  <data name="RipSuspectCacheFlush" xml:space="preserve"><value>The drive cache could not be flushed (the disc is too small): a match may have come from the cache.</value></data>
+  <data name="RipSummaryOk" xml:space="preserve"><value>RIP OK · {0}/{1}</value></data>
+  <data name="RipSummarySuspect" xml:space="preserve"><value>RIP · {0} OK · {1} ⚠</value></data>
+  <data name="RipSummaryCancelled" xml:space="preserve"><value>RIP CANCELLED</value></data>
+  <data name="RipSummaryFailed" xml:space="preserve"><value>RIP ERROR</value></data>
+  <data name="RipDiscNumberRequired" xml:space="preserve"><value>Enter the disc number, from 1 to {0}.</value></data>
+  <data name="RipNoSpace" xml:space="preserve"><value>Not enough free space: {0} needed, {1} free.</value></data>
+  <data name="RipFolderInvalid" xml:space="preserve"><value>The base folder is not valid or its path is too long.</value></data>
+  <data name="RipFailed" xml:space="preserve"><value>Rip failed: {0}</value></data>
 </root>
