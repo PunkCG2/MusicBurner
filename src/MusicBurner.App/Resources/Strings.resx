@@ -383,4 +383,24 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="PlayNextTip" xml:space="preserve"><value>Next track (Ctrl+Right)</value></data>
   <data name="PlayIntroScanTip" xml:space="preserve"><value>Plays the start of each track</value></data>
   <data name="PlayAcrossChangesTip" xml:space="preserve"><value>Plays each change from one track to the next</value></data>
+  <data name="OptionsRip" xml:space="preserve"><value>Rip</value></data>
+  <data name="OptionsRipFolder" xml:space="preserve"><value>Base folder</value></data>
+  <data name="OptionsRipFolderChange" xml:space="preserve"><value>Change…</value></data>
+  <data name="OptionsRipFolderPickTitle" xml:space="preserve"><value>Choose the base folder for rips</value></data>
+  <data name="OptionsRipFormat" xml:space="preserve"><value>Format</value></data>
+  <data name="RipFormatFlac" xml:space="preserve"><value>FLAC</value></data>
+  <data name="RipFormatMp3" xml:space="preserve"><value>MP3</value></data>
+  <data name="OptionsFlacLevel" xml:space="preserve"><value>FLAC level</value></data>
+  <data name="OptionsFlacLevelHint" xml:space="preserve"><value>Every level is lossless: only the file size and the encoding time change.</value></data>
+  <data name="OptionsMp3Mode" xml:space="preserve"><value>MP3 mode</value></data>
+  <data name="Mp3ModeVbr" xml:space="preserve"><value>VBR (variable bit rate)</value></data>
+  <data name="Mp3ModeCbr" xml:space="preserve"><value>CBR (constant bit rate)</value></data>
+  <data name="OptionsMp3VbrQuality" xml:space="preserve"><value>VBR quality</value></data>
+  <data name="OptionsMp3CbrBitrate" xml:space="preserve"><value>Bit rate</value></data>
+  <data name="OptionsReadOffset" xml:space="preserve"><value>Read offset (samples)</value></data>
+  <data name="OptionsReadOffsetHint" xml:space="preserve"><value>Look up your drive in the AccurateRip drive offset list. One value per drive model.</value></data>
+  <data name="OptionsReadOffsetUnknown" xml:space="preserve"><value>Insert a disc in this drive to identify it; then its read offset can be set.</value></data>
+  <data name="OptionsMusicBrainzLookup" xml:space="preserve"><value>Look up the disc in MusicBrainz automatically</value></data>
+  <data name="OptionsRipLogs" xml:space="preserve"><value>Rip logs</value></data>
+  <data name="OptionsOpenFolder" xml:space="preserve"><value>Open folder</value></data>
 </root>

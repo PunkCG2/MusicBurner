@@ -1,6 +1,7 @@
 using System.Globalization;
 using MusicBurner.App.Settings;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.Rip;
 
 namespace MusicBurner.App.Tests;
 
@@ -146,5 +147,77 @@ public sealed class SettingsStoreTests : IDisposable
         store.Save(store.Load()).Should().BeTrue();
 
         Directory.GetFiles(_exeDir).Select(Path.GetFileName).Should().Equal(SettingsStore.FileName);
+    }
+
+    [Fact]
+    public void Rip_settings_roundtrip()
+    {
+        var defaults = new AppSettings(CultureInfo.InvariantCulture);
+        defaults.RipFolder.Should().BeNull();
+        defaults.RipFormat.Should().Be(RipFormat.Flac);
+        defaults.FlacLevel.Should().Be(8);
+        defaults.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        defaults.Mp3VbrQuality.Should().Be(0);
+        defaults.Mp3CbrKbps.Should().Be(320);
+        defaults.ReadOffsets.Should().BeEmpty();
+        defaults.MusicBrainzLookup.Should().BeTrue();
+        defaults.Encode.Should().Be(new EncodeSettings(RipFormat.Flac, 8, Mp3Mode.Vbr, 0, 320));
+        defaults.ReadOffsetFor("HL-DT-ST|DVDRAM GU90N").Should().Be(0);
+
+        var store = new SettingsStore(_exeDir, _appData);
+        var s = store.Load();
+        s.RipFolder = @"D:\Rips";
+        s.RipFormat = RipFormat.Mp3;
+        s.FlacLevel = 5;
+        s.Mp3Mode = Mp3Mode.Cbr;
+        s.Mp3VbrQuality = 4;
+        s.Mp3CbrKbps = 192;
+        s.ReadOffsets["HL-DT-ST|DVDRAM GU90N"] = 6;
+        s.MusicBrainzLookup = false;
+        store.Save(s).Should().BeTrue();
+
+        var loaded = new SettingsStore(_exeDir, _appData).Load();
+        loaded.RipFolder.Should().Be(@"D:\Rips");
+        loaded.RipFormat.Should().Be(RipFormat.Mp3);
+        loaded.FlacLevel.Should().Be(5);
+        loaded.Mp3Mode.Should().Be(Mp3Mode.Cbr);
+        loaded.Mp3VbrQuality.Should().Be(4);
+        loaded.Mp3CbrKbps.Should().Be(192);
+        loaded.ReadOffsets.Should().Equal(new Dictionary<string, int> { ["HL-DT-ST|DVDRAM GU90N"] = 6 });
+        loaded.ReadOffsetFor("HL-DT-ST|DVDRAM GU90N").Should().Be(6);
+        loaded.MusicBrainzLookup.Should().BeFalse();
+        loaded.Encode.Should().Be(new EncodeSettings(RipFormat.Mp3, 5, Mp3Mode.Cbr, 4, 192));
+
+        // A settings file written before the rip feature: every rip value takes its default.
+        File.WriteAllText(store.PortablePath, """{ "Theme": "Light", "Copies": 2 }""");
+        var old = new SettingsStore(_exeDir, _appData).Load();
+        old.Copies.Should().Be(2);
+        old.RipFolder.Should().BeNull();
+        old.RipFormat.Should().Be(RipFormat.Flac);
+        old.FlacLevel.Should().Be(8);
+        old.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        old.Mp3VbrQuality.Should().Be(0);
+        old.Mp3CbrKbps.Should().Be(320);
+        old.ReadOffsets.Should().BeEmpty();
+        old.MusicBrainzLookup.Should().BeTrue();
+    }
+
+    [Fact]
+    public void Rip_settings_out_of_range_are_sanitized()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        File.WriteAllText(store.PortablePath,
+            """{ "RipFolder": "  ", "RipFormat": 9, "FlacLevel": 12, "Mp3Mode": 5, "Mp3VbrQuality": -1, "Mp3CbrKbps": 200, "ReadOffsets": { "A|B": 5000, "C|D": -4000, "": 3 } }""");
+
+        var s = store.Load();
+
+        s.RipFolder.Should().BeNull();
+        s.RipFormat.Should().Be(RipFormat.Flac);
+        s.FlacLevel.Should().Be(8);
+        s.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        s.Mp3VbrQuality.Should().Be(0);
+        s.Mp3CbrKbps.Should().Be(320);
+        s.ReadOffsets.Should().Equal(new Dictionary<string, int> { ["A|B"] = 3000, ["C|D"] = -3000 });
+        s.Encode.Validated().Should().NotBeNull();
     }
 }
