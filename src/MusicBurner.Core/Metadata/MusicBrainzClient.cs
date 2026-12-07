@@ -39,9 +39,15 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
 
     /// <summary>
     /// The one place the <c>User-Agent</c> is built. No contact on purpose (design §6.4): when the project has a public
-    /// URL, it is added here as <c>MusicBurner/&lt;version&gt; ( &lt;url&gt; )</c>.
+    /// URL, it is added here as <c>MusicBurner/&lt;version&gt; ( &lt;url&gt; )</c>. Build metadata (the
+    /// <c>+&lt;commit&gt;</c> suffix of the informational version) is dropped: MusicBrainz only gets the version.
     /// </summary>
-    public static string UserAgent(string appVersion) => $"MusicBurner/{appVersion}";
+    public static string UserAgent(string appVersion)
+    {
+        ArgumentNullException.ThrowIfNull(appVersion);
+        var plus = appVersion.IndexOf('+', StringComparison.Ordinal);
+        return $"MusicBurner/{(plus >= 0 ? appVersion[..plus] : appVersion)}";
+    }
 
     /// <inheritdoc />
     public async Task<LookupResult> LookupAsync(string discId, string tocQuery, CancellationToken ct)
@@ -221,10 +227,11 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
 
             var hasFront = Prop(Prop(rel, "cover-art-archive"), "front").ValueKind == JsonValueKind.True;
 
-            var media = Items(rel, "media").ToList();
+            // Only CD media count as discs ("Disc N of M"): a CD + DVD or Blu-ray edition is still one CD.
+            var media = Items(rel, "media").Where(m => IsCdFormat(Str(m, "format"))).ToList();
             var index = ChooseMedium(media, discId, trackCount);
             var medium = index >= 0 ? media[index] : default;
-            var discNumber = index >= 0 ? Int(medium, "position") ?? index + 1 : 1;
+            var discNumber = index >= 0 ? index + 1 : 1;
 
             result.Add(new MbRelease(
                 id,
@@ -241,6 +248,28 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
                 ParseTracks(medium, artist)));
         }
         return result;
+    }
+
+    /// <summary>
+    /// A CD medium (CD, Enhanced CD, HDCD, SHM-CD, CD-R, 8cm CD...), or a medium of unknown format. Video CDs, CD-ROMs
+    /// and non-CD formats (DVD, Blu-ray, vinyl, digital...) are not.
+    /// </summary>
+    private static bool IsCdFormat(string? format)
+    {
+        if (string.IsNullOrWhiteSpace(format))
+        {
+            return true;
+        }
+        var f = format.Trim();
+        if (!f.Contains("CD", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        return !(f.Contains("Video", StringComparison.OrdinalIgnoreCase)
+                 || f.Contains("CD-ROM", StringComparison.OrdinalIgnoreCase)
+                 || f.Equals("VCD", StringComparison.OrdinalIgnoreCase)
+                 || f.Equals("SVCD", StringComparison.OrdinalIgnoreCase)
+                 || f.Equals("CDV", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Index of the medium whose <c>discs[].id</c> is <paramref name="discId"/>; otherwise the first medium

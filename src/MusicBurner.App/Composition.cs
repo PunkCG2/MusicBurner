@@ -103,13 +103,15 @@ public static class Composition
     /// <summary>
     /// Rip mode (CD rip design §6.1): the rip engine over the selected drive (opened like the player's: at each read,
     /// the drive selected now; the demo drive has no disc, so the demo shows NO DISC), FFmpeg encoders, the tagger,
-    /// MusicBrainz over one shared <see cref="HttpClient"/>, the log folder beside the app and the view model, which
+    /// MusicBrainz over one shared <see cref="HttpClient"/> (no cookies; the <c>User-Agent</c> carries the version without
+    /// its <c>+&lt;commit&gt;</c> build metadata, see <see cref="MusicBrainzClient.UserAgent"/>), the log folder beside the app and the view model, which
     /// suspends the drive monitor while it reads and saves the settings it changes. The view model is resolved with
     /// the window model, on the UI thread, and disposed with the provider.
     /// </summary>
     private static void RegisterRip(IServiceCollection services, bool demo)
     {
-        services.AddSingleton(_ => new HttpClient());
+        // No cookie jar: MusicBrainz and the Cover Art Archive need none, and nothing is kept between requests.
+        services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler { UseCookies = false }));
         services.AddSingleton<IReleaseLookup>(sp =>
             new MusicBrainzClient(sp.GetRequiredService<HttpClient>(), BurnReportInfo.CurrentAppVersion));
         services.AddSingleton<IRipEngine>(sp =>

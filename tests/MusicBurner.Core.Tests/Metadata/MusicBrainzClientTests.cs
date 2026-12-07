@@ -227,6 +227,42 @@ public class MusicBrainzClientTests
     }
 
     [Fact]
+    public void User_agent_drops_the_build_metadata()
+    {
+        // The informational version carries "+<commit>" (SourceLink): MusicBrainz only gets the version.
+        MusicBrainzClient.UserAgent("1.2.3+0123abcd").Should().Be("MusicBurner/1.2.3");
+        MusicBrainzClient.UserAgent("1.2.3-beta.1+0123abcd").Should().Be("MusicBurner/1.2.3-beta.1");
+        MusicBrainzClient.UserAgent("1.2.3").Should().Be("MusicBurner/1.2.3");
+    }
+
+    [Fact]
+    public async Task Disc_count_counts_only_cd_media()
+    {
+        // A CD + DVD + Blu-ray edition: DVD-Video (position 1), CD (2), CD with this Disc ID (3), Blu-ray (4).
+        var doc = System.Text.Json.Nodes.JsonNode.Parse(Fixture("discid-found.json"))!;
+        var media = doc["releases"]![0]!["media"]!.AsArray();
+        var dvd = media[0]!.DeepClone();
+        dvd["format"] = "DVD-Video";
+        dvd["discs"] = new System.Text.Json.Nodes.JsonArray();
+        var bluRay = dvd.DeepClone();
+        bluRay["format"] = "Blu-ray";
+        media.Insert(0, dvd);
+        media.Add(bluRay);
+        for (var i = 0; i < media.Count; i++)
+        {
+            media[i]!["position"] = i + 1;
+        }
+
+        var (client, _, time) = Create(_ => Json(doc.ToJsonString()));
+        var result = await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None));
+
+        var release = result.Releases.Should().ContainSingle().Subject;
+        release.DiscCount.Should().Be(2, "only the CD media of the release are discs this app can rip");
+        release.DiscNumber.Should().Be(2, "the disc is the second CD, whatever its medium position");
+        release.Tracks.Select(t => t.Title).Should().Equal("First Song", "Second Song", "Third Song");
+    }
+
+    [Fact]
     public async Task Rate_limited_to_one_per_second()
     {
         var (client, handler, time) = Create(_ => Json(Fixture("discid-found.json")));

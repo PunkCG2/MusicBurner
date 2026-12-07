@@ -6,6 +6,7 @@ using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using Avalonia.Input;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.Rip;
 using MusicBurner.Optical;
 using MusicBurner.Optical.Play;
 using MusicBurner.Optical.Rip;
@@ -162,6 +163,21 @@ public sealed class MainWindowViewModelTests : IDisposable
         await vm.SetModeAsync(AppMode.Play);
         vm.Lcd.IsRipFace.Should().BeFalse();
         _player.LoadCalls.Should().Be(2, "Play loads the disc again after Rip");
+    }
+
+    [Fact]
+    public async Task Options_changed_in_rip_mode_reach_the_rip_bar()
+    {
+        var vm = await CreateWithRipAsync();
+        await vm.SetModeAsync(AppMode.Rip);
+        var raised = new List<string?>();
+        vm.Rip!.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        _settings.RipFormat = RipFormat.Mp3;
+        vm.ApplySettings();
+
+        raised.Should().Contain(string.Empty, "format, quality and folder are read again");
+        vm.Rip.IsMp3.Should().BeTrue();
     }
 
     [Fact]

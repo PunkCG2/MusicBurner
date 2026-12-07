@@ -35,6 +35,9 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
 {
     private const int SectorsPerSecond = 75;
 
+    /// <summary>Bytes of PCM in one CD-DA sector.</summary>
+    private const long RawSectorBytes = 2352;
+
     private static readonly IReadOnlyDictionary<(CdTextField, int), string> NoCdText =
         new Dictionary<(CdTextField, int), string>();
 
@@ -60,6 +63,15 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private string _discId = "";
     private string _tocQuery = "";
     private bool _applying;
+    private bool _releasesAreSuggestions;
+
+    /// <summary>
+    /// The rows and summary on screen are the result of the last rip: a reload that finds no disc (the eject after the
+    /// rip, a lost disc) keeps them, read-only; the next disc's TOC or leaving Rip mode clears them.
+    /// </summary>
+    private bool _keepRipResult;
+
+    private bool _driveBusy;
     private bool _entered;
     private bool _disposed;
     private int _generation;
@@ -106,8 +118,11 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     /// <summary>Asks whether to overwrite the listed files (once per rip); false cancels the rip.</summary>
     public event Func<IReadOnlyList<string>, Task<bool>>? ConfirmOverwrite;
 
-    /// <summary>Asks the user to pick one of the releases; null is "None (type the names)".</summary>
-    public event Func<IReadOnlyList<MbRelease>, Task<MbRelease?>>? PickRelease;
+    /// <summary>
+    /// Asks the user to pick one of the releases: the chosen line (an edition, or "None (type the names)"), or null for
+    /// Cancel.
+    /// </summary>
+    public event Func<ReleasePickRequest, Task<ReleasePick?>>? PickRelease;
 
     /// <summary>Asks the user for a cover image file (JPEG or PNG); null when cancelled.</summary>
     public event Func<Task<string?>>? PickCoverFile;
@@ -244,8 +259,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
             ? _loc.Format("RipDiscNumberRequired", DiscCount)
             : null;
 
-    /// <summary>RIP is enabled: audio disc loaded, nothing reading it, names valid.</summary>
-    public bool CanRip => HasAudio && !IsLoading && !IsReadingCdText && !IsRipping && RipBlockedReason is null;
+    /// <summary>
+    /// RIP is enabled: audio disc loaded, nothing reading it (a superseded TOC or CD-Text read that cannot be cancelled
+    /// included), names valid.
+    /// </summary>
+    public bool CanRip =>
+        HasAudio && !IsLoading && !IsReadingCdText && !IsRipping && !_driveBusy && RipBlockedReason is null;
 
     /// <summary>Fraction of the whole rip done, 0–1.</summary>
     [ObservableProperty]
@@ -272,8 +291,18 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     {
         if (_disposed) return;
         _entered = true;
-        OnPropertyChanged(string.Empty); // the options may have changed folder and format
+        ApplyOptions(); // the options may have changed folder and format
         await LoadAsync();
+    }
+
+    /// <summary>
+    /// The settings changed in Options (folder, format, quality): the Rip bar reads them again. The window calls it
+    /// whenever the settings change, in Rip mode or not.
+    /// </summary>
+    public void ApplyOptions()
+    {
+        if (_disposed) return;
+        OnPropertyChanged(string.Empty);
     }
 
     /// <summary>Leaves Rip mode: stops a rip (waiting for it to end), abandons the load and releases the monitor.</summary>
@@ -295,6 +324,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
             }
         }
 
+        _keepRipResult = false; // entering again starts from a clean table
         IsLoading = false;
         IsReadingCdText = false;
         SyncMonitor();
@@ -371,10 +401,9 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
             return;
         }
 
-        var needed = job.Encode.EstimateBytes(job.Tracks.Sum(t => t.Track.EndLba - t.Track.StartLba));
-        if (FreeSpace(folder) is { } free && free < needed)
+        if (SpaceProblem(job, folder) is { } noSpace)
         {
-            Message = _loc.Format("RipNoSpace", Size(needed), Size(free));
+            Message = noSpace;
             return;
         }
 
@@ -432,6 +461,25 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         {
             await EjectCoreAsync();
         }
+        else if (result.Outcome == RipOutcome.DiscLost && _entered && !_disposed)
+        {
+            // A lost disc may still be in the drive (06/28 medium changed, 06/29 reset): the monitor then sees no
+            // change, so the drive is read once more. With no disc this shows NO DISC and keeps the result on screen.
+            // Not awaited: the rip command ends now (a release picker the reload may open does not hold it).
+            _ = ReloadAfterDiscLostAsync();
+        }
+    }
+
+    private async Task ReloadAfterDiscLostAsync()
+    {
+        try
+        {
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            Log($"Reload after a lost disc failed: {ex.Message}");
+        }
     }
 
     /// <summary>Stops the rip: the track in progress is discarded, finished tracks are kept.</summary>
@@ -442,11 +490,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     [RelayCommand(CanExecute = nameof(CanEject))]
     private async Task EjectAsync()
     {
-        if (IsRipping) return;
+        if (!CanEject()) return;
         await EjectCoreAsync();
     }
 
-    private bool CanEject() => !IsRipping;
+    /// <summary>Not while ripping, nor while a TOC or CD-Text read uses the drive.</summary>
+    private bool CanEject() => !IsRipping && !_driveBusy;
 
     /// <summary>Looks the disc up again (also when the automatic lookup is off).</summary>
     [RelayCommand(CanExecute = nameof(CanLookUp))]
@@ -476,15 +525,18 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         await ApplyReleaseAsync(release, _generation, cts.Token);
     }
 
-    /// <summary>"Change…": opens the release picker again over the releases of the last lookup.</summary>
+    /// <summary>
+    /// "Change…": opens the release picker again over the releases of the last lookup, the applied one preselected.
+    /// Cancel keeps the applied release and its cover; the "None" line drops them.
+    /// </summary>
     [RelayCommand(CanExecute = nameof(CanChangeRelease))]
     private async Task ChangeReleaseAsync()
     {
         if (!CanChangeRelease()) return;
         var gen = _generation;
-        var chosen = await AskReleaseAsync(Releases);
-        if (gen != _generation || _disposed) return;
-        await ChooseReleaseAsync(chosen);
+        var pick = await AskReleaseAsync(new ReleasePickRequest(Releases, _release, _releasesAreSuggestions));
+        if (gen != _generation || _disposed || pick is null) return;
+        await ChooseReleaseAsync(pick.Release);
     }
 
     private bool CanChangeRelease() => CanChooseRelease() && Releases.Count > 0;
@@ -549,7 +601,18 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         var cts = _loadCts = new CancellationTokenSource();
         var ct = cts.Token;
         var gen = ++_generation;
-        ResetDisc();
+        if (_keepRipResult)
+        {
+            // The last rip's rows and summary stay until a disc's TOC replaces them; nothing can rip them meanwhile.
+            _info = null;
+            _discId = "";
+            _tocQuery = "";
+        }
+        else
+        {
+            ResetDisc();
+        }
+
         DiscState = RipDiscState.Loading;
         IsLoading = true;
         _driveOps++;
@@ -659,6 +722,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         Releases = result.Releases;
+        _releasesAreSuggestions = result.Status == LookupStatus.Suggestions;
         MbRelease? chosen = null;
         var note = LookupNote.None;
         switch (result.Status)
@@ -667,9 +731,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
                 chosen = result.Releases[0];
                 break;
             case LookupStatus.Found or LookupStatus.Suggestions when result.Releases.Count > 0:
-                // Several exact matches, or TOC suggestions (never applied without the user).
-                chosen = await AskReleaseAsync(result.Releases);
+                // Several exact matches, or TOC suggestions (never applied without the user). Cancel is "None",
+                // except on a manual lookup with a release applied: that one stays, with its cover.
+                var pick = await AskReleaseAsync(new ReleasePickRequest(result.Releases, _release, _releasesAreSuggestions));
                 if (gen != _generation || _disposed) return;
+                if (pick is null && _release is not null) return;
+                chosen = pick?.Release;
                 note = chosen is null ? LookupNote.UserNone : LookupNote.None;
                 break;
             case LookupStatus.Offline:
@@ -684,12 +751,13 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         await ApplyReleaseAsync(chosen, gen, ct);
     }
 
-    private async Task<MbRelease?> AskReleaseAsync(IReadOnlyList<MbRelease> list)
+    /// <summary>The user's pick, or null for Cancel (also with no picker, or when it fails).</summary>
+    private async Task<ReleasePick?> AskReleaseAsync(ReleasePickRequest request)
     {
         if (PickRelease is not { } pick) return null;
         try
         {
-            return await pick(list);
+            return await pick(request);
         }
         catch (Exception ex)
         {
@@ -735,6 +803,8 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
 
     private void ResetDisc()
     {
+        _keepRipResult = false;
+        _releasesAreSuggestions = false;
         _applying = true;
         try
         {
@@ -772,8 +842,19 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
 
     private void ApplyDisc(RipDiscInfo info)
     {
-        _info = info;
         var toc = info.Toc;
+        if (_keepRipResult)
+        {
+            if (toc.Tracks.Count == 0)
+            {
+                DiscState = RipDiscState.NoDisc; // no disc: the last rip's result stays on screen
+                return;
+            }
+
+            ResetDisc(); // a disc: its tracks replace the result
+        }
+
+        _info = info;
         foreach (var t in toc.Tracks)
         {
             var row = new RipTrackRow { Number = t.Number, IsData = !t.IsAudio, Length = Mmss(t.EndLba - t.StartLba) };
@@ -834,8 +915,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
             if (!_edited.Contains(nameof(DiscCount))) DiscCount = r is { DiscCount: > 1 } ? r.DiscCount : null;
             if (!_edited.Contains(nameof(DiscNumber))) DiscNumber = r is { DiscCount: > 1 } ? r.DiscNumber : null;
 
-            var mbTracks = r?.Tracks.OrderBy(t => t.Number).ToList();
-            var index = 0;
+            var mbTracks = MbTracksByNumber(Rows.Where(row => !row.IsData).Select(row => row.Number).ToList());
             foreach (var row in Rows)
             {
                 if (row.IsData)
@@ -844,8 +924,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
                     continue;
                 }
 
-                var mb = mbTracks is not null && index < mbTracks.Count ? mbTracks[index] : null;
-                index++;
+                var mb = mbTracks.GetValueOrDefault(row.Number);
                 var title = r is null ? Cd(CdTextField.Title, row.Number) : mb?.Title ?? "";
                 var artist = r is null ? Cd(CdTextField.Performer, row.Number) : mb?.Artist ?? "";
                 row.SetNames(title.Length > 0 ? title : Placeholder(row.Number), artist);
@@ -857,6 +936,29 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         UpdateNameSource();
+    }
+
+    /// <summary>
+    /// The applied release's track for each audio track number (<paramref name="audioNumbers"/>, disc order): by
+    /// number when every audio track has a MusicBrainz track of that number (a leading data track listed as track 1
+    /// included), else by position. Empty without a release.
+    /// </summary>
+    private Dictionary<int, MbTrack> MbTracksByNumber(IReadOnlyList<int> audioNumbers)
+    {
+        var map = new Dictionary<int, MbTrack>();
+        if (_release is not { } r) return map;
+        var mb = r.Tracks.OrderBy(t => t.Number).ToList();
+        var byNumber = new Dictionary<int, MbTrack>();
+        foreach (var t in mb) byNumber.TryAdd(t.Number, t);
+        var lineUp = audioNumbers.All(byNumber.ContainsKey);
+        for (var i = 0; i < audioNumbers.Count; i++)
+        {
+            var n = audioNumbers[i];
+            if (lineUp) map[n] = byNumber[n];
+            else if (i < mb.Count) map[n] = mb[i];
+        }
+
+        return map;
     }
 
     private void UpdateNameSource()
@@ -948,7 +1050,10 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         var ext = _settings.Encode.Extension;
         var tocTracks = info.Toc.AudioTracks.ToDictionary(t => t.Number);
         var rows = Rows.Where(r => !r.IsData && tocTracks.ContainsKey(r.Number)).ToList();
-        var mbTracks = _release?.Tracks.OrderBy(t => t.Number).ToList();
+        var mbTracks = MbTracksByNumber(rows.Select(r => r.Number).ToList());
+        // "Track N of M" with the disc's track numbers: M is the last audio track's number (on a disc that starts
+        // with a data track, track 3 of 3, not 3 of 2).
+        var trackCount = rows.Count > 0 ? rows.Max(r => r.Number) : 0;
         var albumArtistTag = album.AlbumArtist.Length > 0 ? album.AlbumArtist
             : album.IsCompilation ? RipNaming.VariousArtists
             : d.UnknownArtist;
@@ -972,12 +1077,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
                 year,
                 album.Genre,
                 row.Number,
-                rows.Count,
+                trackCount,
                 album.DiscNumber,
                 album.DiscCount,
                 coverPath,
                 _release?.Id,
-                mbTracks is not null && i < mbTracks.Count ? mbTracks[i].RecordingId : null);
+                mbTracks.GetValueOrDefault(row.Number)?.RecordingId);
             tracks.Add(new RipTrackJob(tocTracks[row.Number], path, tags));
         }
 
@@ -1058,15 +1163,15 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         CurrentTrack = 0;
         Remaining = null;
         if (result.Outcome == RipOutcome.Completed) DiscFraction = 1;
+        _keepRipResult = true; // until the next disc's TOC, or leaving Rip mode
 
         if (result.Outcome == RipOutcome.DiscLost)
         {
-            // The disc is gone (design §6.5): no disc until the monitor reports the next one (OnMediaChangedAsync).
+            // The disc is gone (design §6.5): no disc, the rows keep their states; the rip reads the drive once more.
             _generation++;
             _loadCts?.Cancel();
-            ResetDisc();
+            _info = null;
             DiscState = RipDiscState.NoDisc;
-            Summary = _loc["LcdNoDisc"];
         }
     }
 
@@ -1152,6 +1257,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private void SyncMonitor()
     {
         if (_driveOps == 0) ReleaseDriveIdle(); // every change of _driveOps ends here
+        if (_driveBusy != _driveOps > 0)
+        {
+            _driveBusy = _driveOps > 0; // RIP and Eject wait for every drive read, a superseded one included
+            if (!_disposed) RefreshCommands();
+        }
+
         var want = !_disposed && _driveOps > 0;
         if (want == _wantSuspended) return;
         _wantSuspended = want;
@@ -1202,6 +1313,39 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         catch (Exception ex)
         {
             Log($"Settings save failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Why the rip does not fit, or null. The files need their estimated size in <paramref name="folder"/>; while a track
+    /// is read its PCM goes to a temporary file in <see cref="Path.GetTempPath"/> (one track at a time, up to ~850 MB
+    /// for an 80-minute track), so that volume also needs the longest track's PCM. On one volume both add up.
+    /// </summary>
+    private string? SpaceProblem(RipJob job, string folder)
+    {
+        var encoded = job.Encode.EstimateBytes(job.Tracks.Sum(t => t.Track.EndLba - t.Track.StartLba));
+        var pcm = job.Tracks.Count == 0 ? 0 : job.Tracks.Max(t => t.Track.EndLba - t.Track.StartLba) * RawSectorBytes;
+        var temp = Path.GetTempPath();
+        var sameVolume = string.Equals(VolumeOf(temp), VolumeOf(folder), StringComparison.OrdinalIgnoreCase);
+        var needed = sameVolume ? encoded + pcm : encoded;
+        if (FreeSpace(folder) is { } free && free < needed) return _loc.Format("RipNoSpace", Size(needed), Size(free));
+        if (!sameVolume && FreeSpace(temp) is { } tempFree && tempFree < pcm)
+        {
+            return _loc.Format("RipNoTempSpace", Size(pcm), Size(tempFree), temp);
+        }
+
+        return null;
+    }
+
+    private static string? VolumeOf(string path)
+    {
+        try
+        {
+            return Path.GetPathRoot(Path.GetFullPath(path));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return null;
         }
     }
 

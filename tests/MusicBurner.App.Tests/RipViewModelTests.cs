@@ -183,7 +183,7 @@ public sealed class RipViewModelTests : IDisposable
         vm.PickRelease += _ =>
         {
             asked++;
-            return Task.FromResult<MbRelease?>(null);
+            return Task.FromResult<ReleasePick?>(ReleasePick.None);
         };
 
         await vm.EnterAsync();
@@ -215,10 +215,10 @@ public sealed class RipViewModelTests : IDisposable
         IReadOnlyList<MbRelease>? offered = null;
         MbRelease? answer = b;
         var vm = Create();
-        vm.PickRelease += list =>
+        vm.PickRelease += request =>
         {
-            offered = list;
-            return Task.FromResult<MbRelease?>(answer);
+            offered = request.Releases;
+            return Task.FromResult<ReleasePick?>(new ReleasePick(answer));
         };
 
         await vm.EnterAsync();
@@ -251,17 +251,21 @@ public sealed class RipViewModelTests : IDisposable
     {
         var suggestion = Release("rel-s");
         _lookup.Next = new LookupResult(LookupStatus.Suggestions, [suggestion]);
-        var offered = new List<IReadOnlyList<MbRelease>>();
+        var offered = new List<ReleasePickRequest>();
         var vm = Create();
-        vm.PickRelease += list =>
+        vm.PickRelease += request =>
         {
-            offered.Add(list);
-            return Task.FromResult<MbRelease?>(null);
+            offered.Add(request);
+            return Task.FromResult<ReleasePick?>(null); // Cancel: as "None"
         };
 
         await vm.EnterAsync();
 
-        offered.Should().ContainSingle().Which.Should().Equal(suggestion);
+        var asked = offered.Should().ContainSingle().Subject;
+        asked.Releases.Should().Equal(suggestion);
+        asked.AreSuggestions.Should().BeTrue();
+        asked.Current.Should().BeNull();
+        asked.InitialIndex.Should().Be(1, "approximate matches preselect \"None\"");
         vm.SelectedRelease.Should().BeNull("a TOC suggestion is never applied on its own");
         vm.Album.Should().BeEmpty();
         vm.Note.Should().Be(LookupNote.UserNone);
@@ -660,23 +664,145 @@ public sealed class RipViewModelTests : IDisposable
     public async Task Disc_lost_shows_no_disc()
     {
         var vm = await EnteredAsync();
-        _engine.Rip = (job, _, _) => Task.FromResult(new RipResult(RipOutcome.DiscLost, [], job.LogPath, "not ready"));
+        _engine.Rip = (job, _, _) =>
+        {
+            _engine.NextInfo = _engine.NextInfo with { Toc = new DiscToc([], 0) }; // really gone
+            return Task.FromResult(new RipResult(RipOutcome.DiscLost, [FakeRipEngine.Matched(1)], job.LogPath, "not ready"));
+        };
 
         await vm.RipCommand.ExecuteAsync(null);
 
+        _engine.LoadCalls.Should().Be(2, "after a lost disc the drive is read once more");
         vm.Summary.Should().Be("NO DISC");
         vm.IsRipping.Should().BeFalse();
         vm.DiscState.Should().Be(RipDiscState.NoDisc);
         vm.HasAudio.Should().BeFalse();
         vm.CanRip.Should().BeFalse();
         vm.RipCommand.CanExecute(null).Should().BeFalse();
-        vm.Rows.Should().BeEmpty();
+        vm.Rows.Select(r => r.State).Should().Equal(RipTrackState.Matched, RipTrackState.Waiting, RipTrackState.Waiting);
         _openScopes.Should().Be(0);
 
         // The next disc reported by the monitor loads normally.
+        _engine.NextInfo = _engine.NextInfo with { Toc = StdToc() };
         await vm.OnMediaChangedAsync();
         vm.HasAudio.Should().BeTrue();
         vm.CanRip.Should().BeTrue();
+        vm.Summary.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Disc_lost_with_the_disc_still_inside_reloads_it()
+    {
+        // 06/28 or 06/29 with the disc still in the drive: the monitor sees no change, so the rip reads it again.
+        var vm = await EnteredAsync();
+        _engine.Rip = (job, _, _) => Task.FromResult(new RipResult(RipOutcome.DiscLost, [], job.LogPath, "medium changed"));
+
+        await vm.RipCommand.ExecuteAsync(null);
+
+        _engine.LoadCalls.Should().Be(2);
+        vm.DiscState.Should().Be(RipDiscState.Audio);
+        vm.CanRip.Should().BeTrue();
+        vm.RipCommand.CanExecute(null).Should().BeTrue();
+        _lookup.Calls.Should().HaveCount(2);
+        _openScopes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Eject_when_done_keeps_the_rip_result_until_a_new_disc()
+    {
+        _settings.EjectWhenDone = true;
+        _lookup.Next = new LookupResult(LookupStatus.Found, [Release()]);
+        var vm = await EnteredAsync();
+        _engine.Rip = (job, _, _) => Task.FromResult(new RipResult(RipOutcome.Completed,
+        [
+            FakeRipEngine.Matched(1),
+            new RipTrackResult(2, true, 0, 1, 1, 0, [9100], 0, 1),
+            FakeRipEngine.Matched(3),
+        ], job.LogPath, null));
+
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.EjectCalls.Should().Be(1);
+
+        // The monitor reports the ejected drive: no disc, but the result of the rip stays on screen.
+        _engine.NextInfo = _engine.NextInfo with { Toc = new DiscToc([], 0) };
+        await vm.OnMediaChangedAsync();
+
+        vm.DiscState.Should().Be(RipDiscState.NoDisc);
+        vm.Rows.Select(r => r.State).Should().Equal(RipTrackState.Matched, RipTrackState.Suspect, RipTrackState.Matched);
+        vm.Rows.Select(r => r.Title).Should().Equal("MB One", "MB Two", "MB Three");
+        vm.Rows[1].Detail.Should().NotBeEmpty();
+        vm.Summary.Should().Be("RIP · 2 OK · 1 ⚠");
+        vm.LcdTitleLine.Should().Be("RIP · 2 OK · 1 ⚠");
+        vm.CanRip.Should().BeFalse();
+        vm.RipCommand.CanExecute(null).Should().BeFalse();
+        vm.IsEditable.Should().BeFalse("the kept rows are read-only");
+
+        // A TOC read that fails (drive not ready) keeps it too; so does a language change.
+        _engine.LoadError = new IOException("not ready");
+        await vm.OnMediaChangedAsync();
+        _engine.LoadError = null;
+        Localizer.Instance.Language = "es";
+        Localizer.Instance.Language = "en";
+        vm.Rows.Select(r => r.State).Should().Equal(RipTrackState.Matched, RipTrackState.Suspect, RipTrackState.Matched);
+        vm.Rows.Select(r => r.Title).Should().Equal("MB One", "MB Two", "MB Three");
+        vm.Summary.Should().Be("RIP · 2 OK · 1 ⚠");
+
+        // A new disc replaces it.
+        _lookup.Next = new LookupResult(LookupStatus.NoMatch, []);
+        _engine.NextInfo = _engine.NextInfo with
+        {
+            Toc = new DiscToc([new TocTrack(1, 0, true, 6000), new TocTrack(2, 6000, true, 12000)], 12000),
+        };
+        await vm.OnMediaChangedAsync();
+
+        vm.Rows.Select(r => r.Title).Should().Equal("Track 01", "Track 02");
+        vm.Rows.Should().OnlyContain(r => r.LastResult == null && r.StateText.Length == 0);
+        vm.Summary.Should().BeEmpty();
+        vm.CanRip.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Leaving_rip_mode_drops_the_kept_result()
+    {
+        _settings.EjectWhenDone = true;
+        var vm = await EnteredAsync();
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.NextInfo = _engine.NextInfo with { Toc = new DiscToc([], 0) };
+        await vm.OnMediaChangedAsync();
+        vm.Rows.Should().HaveCount(3);
+
+        await vm.LeaveAsync();
+        await vm.EnterAsync();
+
+        vm.Rows.Should().BeEmpty();
+        vm.Summary.Should().BeEmpty();
+        vm.DiscState.Should().Be(RipDiscState.NoDisc);
+    }
+
+    [Fact]
+    public async Task Superseded_cdtext_read_blocks_rip_and_eject_until_it_ends()
+    {
+        var stale = new TaskCompletionSource<IReadOnlyDictionary<(CdTextField, int), string>>();
+        _engine.CdTextSource = stale;
+        var vm = await EnteredAsync();
+        vm.EjectCommand.CanExecute(null).Should().BeFalse("the CD-Text read uses the drive");
+
+        // The disc is read again; the first CD-Text read cannot be cancelled and still holds the drive.
+        _engine.CdTextSource = null;
+        await vm.OnMediaChangedAsync();
+
+        vm.IsReadingCdText.Should().BeFalse();
+        vm.HasAudio.Should().BeTrue();
+        vm.CanRip.Should().BeFalse("the superseded CD-Text read still uses the drive");
+        vm.RipCommand.CanExecute(null).Should().BeFalse();
+        vm.EjectCommand.CanExecute(null).Should().BeFalse();
+
+        stale.SetResult(CdText());
+
+        vm.CanRip.Should().BeTrue();
+        vm.RipCommand.CanExecute(null).Should().BeTrue();
+        vm.EjectCommand.CanExecute(null).Should().BeTrue();
+        vm.Album.Should().BeEmpty("the superseded read's CD-Text belongs to the previous load");
     }
 
     [Fact]
@@ -705,7 +831,7 @@ public sealed class RipViewModelTests : IDisposable
     public async Task Release_cannot_be_changed_while_the_automatic_picker_is_open()
     {
         _lookup.Next = new LookupResult(LookupStatus.Found, [Release("rel-a"), Release("rel-b")]);
-        var picker = new TaskCompletionSource<MbRelease?>();
+        var picker = new TaskCompletionSource<ReleasePick?>();
         var vm = Create();
         vm.PickRelease += _ => picker.Task;
 
@@ -742,6 +868,159 @@ public sealed class RipViewModelTests : IDisposable
         await vm.RipCommand.ExecuteAsync(null);
         _engine.LastJob!.Tracks.Select(t => t.Track.Number).Should().Equal(2, 3);
     }
+
+    [Fact]
+    public async Task Change_release_cancel_keeps_the_applied_release()
+    {
+        var a = Release("rel-a", "Album A");
+        var b = Release("rel-b", "Album B");
+        _lookup.Next = new LookupResult(LookupStatus.Found, [a, b]);
+        _lookup.Cover = [0xFF, 0xD8, 0xFF];
+        var requests = new List<ReleasePickRequest>();
+        ReleasePick? answer = new(b);
+        var vm = Create();
+        vm.PickRelease += request =>
+        {
+            requests.Add(request);
+            return Task.FromResult<ReleasePick?>(answer);
+        };
+
+        await vm.EnterAsync();
+        vm.SelectedRelease.Should().BeSameAs(b);
+        requests[0].Current.Should().BeNull();
+        requests[0].AreSuggestions.Should().BeFalse();
+        requests[0].InitialIndex.Should().Be(0, "exact matches preselect the first edition");
+
+        // Cancel, Esc or the window's X: nothing changes.
+        answer = null;
+        await vm.ChangeReleaseCommand.ExecuteAsync(null);
+
+        requests[1].Current.Should().BeSameAs(b);
+        requests[1].InitialIndex.Should().Be(1, "the applied edition is preselected");
+        vm.SelectedRelease.Should().BeSameAs(b);
+        vm.Album.Should().Be("Album B");
+        vm.CoverBytes.Should().Equal(0xFF, 0xD8, 0xFF);
+        vm.NameSource.Should().Be(RipNameSource.MusicBrainz);
+        vm.Note.Should().Be(LookupNote.None);
+
+        // The explicit "None" line drops it.
+        answer = ReleasePick.None;
+        await vm.ChangeReleaseCommand.ExecuteAsync(null);
+
+        vm.SelectedRelease.Should().BeNull();
+        vm.CoverBytes.Should().BeNull();
+        vm.Note.Should().Be(LookupNote.UserNone);
+    }
+
+    [Fact]
+    public async Task Data_first_disc_matches_musicbrainz_tracks_by_number()
+    {
+        // MusicBrainz lists the leading data track as track 1: the audio tracks 2 and 3 get its tracks 2 and 3.
+        _engine.NextInfo = _engine.NextInfo with { Toc = DataFirstToc() };
+        _lookup.Next = new LookupResult(LookupStatus.Found, [Release() with
+        {
+            Tracks =
+            [
+                new MbTrack(1, "[data track]", "MB Artist", "rec-data"),
+                new MbTrack(2, "MB Two", "MB Artist", "rec-2"),
+                new MbTrack(3, "MB Three", "MB Artist", "rec-3"),
+            ],
+        }]);
+        var vm = await EnteredAsync();
+
+        vm.Rows.Select(r => r.Title).Should().Equal("Data", "MB Two", "MB Three");
+        await vm.RipCommand.ExecuteAsync(null);
+
+        var tags = _engine.LastJob!.Tracks.Select(t => t.Tags).ToList();
+        tags.Select(t => (t.Title, t.MusicBrainzRecordingId, t.TrackNumber, t.TrackCount)).Should().Equal(
+            ("MB Two", "rec-2", 2, 3), ("MB Three", "rec-3", 3, 3));
+    }
+
+    [Fact]
+    public async Task Musicbrainz_tracks_that_do_not_line_up_match_by_position()
+    {
+        // MusicBrainz lists only the audio tracks (1, 2): disc tracks 2 and 3 get them in order.
+        _engine.NextInfo = _engine.NextInfo with { Toc = DataFirstToc() };
+        _lookup.Next = new LookupResult(LookupStatus.Found, [Release() with
+        {
+            Tracks = [new MbTrack(1, "MB One", "MB Artist", "rec-1"), new MbTrack(2, "MB Two", "MB Artist", "rec-2")],
+        }]);
+        var vm = await EnteredAsync();
+
+        vm.Rows.Select(r => r.Title).Should().Equal("Data", "MB One", "MB Two");
+        await vm.RipCommand.ExecuteAsync(null);
+
+        var tags = _engine.LastJob!.Tracks.Select(t => t.Tags).ToList();
+        tags.Select(t => (t.Title, t.MusicBrainzRecordingId, t.TrackNumber, t.TrackCount)).Should().Equal(
+            ("MB One", "rec-1", 2, 3), ("MB Two", "rec-2", 3, 3));
+    }
+
+    [Fact]
+    public async Task Apply_options_raises_the_rip_bar()
+    {
+        var vm = await EnteredAsync();
+        var raised = new List<string?>();
+        vm.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+        var other = Path.Combine(_root, "Other");
+
+        // Changed in Options while in Rip mode.
+        _settings.RipFormat = RipFormat.Mp3;
+        _settings.Mp3Mode = Mp3Mode.Cbr;
+        _settings.Mp3CbrKbps = 192;
+        _settings.RipFolder = other;
+        vm.ApplyOptions();
+
+        raised.Should().Contain(string.Empty);
+        vm.IsMp3.Should().BeTrue();
+        vm.Folder.Should().Be(other);
+        vm.QualityChoices.Should().OnlyContain(c => c.Value.Format == RipFormat.Mp3);
+        vm.SelectedQuality!.Value.Should().Be(new RipQuality(RipFormat.Mp3, Mp3Mode.Cbr, 192));
+    }
+
+    [Fact]
+    public async Task Temp_volume_without_room_for_a_track_blocks_rip()
+    {
+        // The rip folder is on another volume than %TEMP%, which has no room for the PCM of the longest track.
+        _settings.RipFolder = OperatingSystem.IsWindows() ? @"Z:\Music" : "/mnt/other/Music";
+        var temp = Path.GetTempPath();
+        var longestPcm = 16575L * 2352;
+        _freeSpace = p => p == temp ? longestPcm - 1 : long.MaxValue;
+        var vm = await EnteredAsync();
+
+        await vm.RipCommand.ExecuteAsync(null);
+
+        _engine.RipCalls.Should().Be(0);
+        vm.Message.Should().Contain(temp);
+
+        _freeSpace = p => p == temp ? longestPcm : long.MaxValue;
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.RipCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Same_volume_space_check_includes_the_temporary_pcm()
+    {
+        // The rip folder is on the %TEMP% volume (the test root is under %TEMP%): files and temporary PCM add up.
+        var encoded = _settings.Encode.EstimateBytes(30075);
+        var longestPcm = 16575L * 2352;
+        _freeSpace = _ => encoded + longestPcm - 1;
+        var vm = await EnteredAsync();
+
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.RipCalls.Should().Be(0);
+        vm.Message.Should().NotBeNullOrEmpty();
+
+        _freeSpace = _ => encoded + longestPcm;
+        await vm.RipCommand.ExecuteAsync(null);
+        _engine.RipCalls.Should().Be(1);
+    }
+
+    private static DiscToc DataFirstToc() => new(
+    [
+        new TocTrack(1, 0, false, 12000),
+        new TocTrack(2, 12000, true, 21000),
+        new TocTrack(3, 21000, true, 30000),
+    ], 30000);
 
     [Fact]
     public async Task Pick_cover_sets_and_removes_image()

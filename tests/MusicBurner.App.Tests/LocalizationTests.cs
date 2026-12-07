@@ -103,6 +103,8 @@ public sealed class LocalizationTests
     [InlineData("RipPickerTitle")]
     [InlineData("RipPickerNone")]
     [InlineData("RipPickerCover")]
+    [InlineData("RipPickerSuggestions")]
+    [InlineData("RipNoTempSpace")]
     [InlineData("RipOverwriteTitle")]
     [InlineData("RipOverwriteText")]
     public void RipModeKeys_ExistInBothLanguages(string key)

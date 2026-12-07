@@ -422,6 +422,7 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="RipSummaryFailed" xml:space="preserve"><value>RIP ERROR</value></data>
   <data name="RipDiscNumberRequired" xml:space="preserve"><value>Enter the disc number, from 1 to {0}.</value></data>
   <data name="RipNoSpace" xml:space="preserve"><value>Not enough free space: {0} needed, {1} free.</value></data>
+  <data name="RipNoTempSpace" xml:space="preserve"><value>Not enough free space for the temporary audio in {2}: {0} needed, {1} free.</value></data>
   <data name="RipFolderInvalid" xml:space="preserve"><value>The base folder is not valid or its path is too long.</value></data>
   <data name="RipFailed" xml:space="preserve"><value>Rip failed: {0}</value></data>
   <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>
@@ -473,6 +474,7 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="RipPickerText" xml:space="preserve"><value>MusicBrainz knows several editions of this disc. Which one is it?</value></data>
   <data name="RipPickerNone" xml:space="preserve"><value>None (type the names)</value></data>
   <data name="RipPickerCover" xml:space="preserve"><value>cover ✓</value></data>
+  <data name="RipPickerSuggestions" xml:space="preserve"><value>No exact match: these are approximate matches (similar track lengths). Pick one only if it is this disc.</value></data>
   <data name="RipOverwriteTitle" xml:space="preserve"><value>Replace files?</value></data>
   <data name="RipOverwriteText" xml:space="preserve"><value>{0} files of this rip already exist. Replace them?
 {1}</value></data>
