@@ -21,6 +21,18 @@ public static class ExtraKeys
     /// <summary>Disc number within the set (unsigned integer).</summary>
     public const string DiscNumber = "DiscNumber";
 
+    /// <summary>Write-only: number of tracks on the disc (unsigned integer).</summary>
+    public const string TrackCount = "TrackCount";
+
+    /// <summary>Write-only: number of discs in the set (unsigned integer).</summary>
+    public const string DiscCount = "DiscCount";
+
+    /// <summary>Write-only: MusicBrainz release MBID (MUSICBRAINZ_ALBUMID; ID3 TXXX "MusicBrainz Album Id").</summary>
+    public const string MusicBrainzReleaseId = "MusicBrainzReleaseId";
+
+    /// <summary>Write-only: MusicBrainz recording MBID (MUSICBRAINZ_TRACKID; ID3 UFID "http://musicbrainz.org").</summary>
+    public const string MusicBrainzTrackId = "MusicBrainzTrackId";
+
     /// <summary>
     /// Write-only: path of an image file to store as the front cover. "" or null removes the front cover;
     /// other pictures are kept. Reading exposes the cover as <see cref="TrackTags.Cover"/>.
