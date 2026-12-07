@@ -235,6 +235,17 @@ public sealed partial class LcdViewModel : ObservableObject
     [ObservableProperty]
     private bool isPlayFace;
 
+    /// <summary>
+    /// Rip mode model shown by the Rip face (CD rip design §5.1); null when no rip is wired. Set by the window, for the
+    /// same reason as <see cref="PlayFace"/>.
+    /// </summary>
+    [ObservableProperty]
+    private RipViewModel? ripFace;
+
+    /// <summary>The LCD shows the Rip face instead of the Burn face (Rip mode). Set by the window.</summary>
+    [ObservableProperty]
+    private bool isRipFace;
+
     /// <summary>Medium label used in the status line.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusLine))]

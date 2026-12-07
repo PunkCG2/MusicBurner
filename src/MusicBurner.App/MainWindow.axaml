@@ -13,12 +13,12 @@
         WindowStartupLocation="CenterScreen">
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">
-    <!-- 1. LCD panel (Burn face, or the Play face in Play mode, design §5.1) -->
+    <!-- 1. LCD panel (Burn face, or the Play face in Play mode, design §5.1, or the Rip face in Rip mode) -->
     <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}" />
 
-    <!-- 2 + 3. Burn/Play selector above the table (locked during a burn, erase, verify or project operation), then the
-         album header and track table (≥ 5 rows visible, grows with the window, spec §6.1) or, in Play mode, the disc's
-         tracks (read-only). -->
+    <!-- 2 + 3. Burn/Play/Rip selector above the table (locked during a burn, erase, verify, rip or project operation),
+         then the album header and track table (≥ 5 rows visible, grows with the window, spec §6.1); in Play mode the
+         disc's tracks (read-only); in Rip mode the rip's album header and track table (CD rip design §5.1). -->
     <Grid Grid.Row="1" x:Name="TrackRegion" RowDefinitions="Auto,Auto,*" Margin="10,0">
       <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6" ToolTip.Tip="{loc:Loc ModeSelectorTip}"
                   IsEnabled="{Binding CanSwitchMode}">
@@ -26,6 +26,8 @@
                       Command="{Binding SelectModeCommand}" CommandParameter="{x:Static vm:AppMode.Burn}" />
         <ToggleButton Classes="tab" Content="{loc:Loc ModePlay}" IsChecked="{Binding IsPlayMode, Mode=OneWay}"
                       Command="{Binding SelectModeCommand}" CommandParameter="{x:Static vm:AppMode.Play}" />
+        <ToggleButton Classes="tab" Content="{loc:Loc ModeRip}" IsChecked="{Binding IsRipMode, Mode=OneWay}"
+                      Command="{Binding SelectModeCommand}" CommandParameter="{x:Static vm:AppMode.Rip}" />
       </StackPanel>
       <Grid Grid.Row="1" Grid.RowSpan="2" RowDefinitions="Auto,*" IsVisible="{Binding IsBurnMode}">
         <v:AlbumHeader Grid.Row="0" DataContext="{Binding Tracks}" />
@@ -37,9 +39,15 @@
               IsVisible="{Binding IsPlayMode}">
         <v:PlayerTrackTable DataContext="{Binding Player}" />
       </Border>
+      <Grid Grid.Row="1" Grid.RowSpan="2" RowDefinitions="Auto,*" IsVisible="{Binding IsRipMode}">
+        <v:RipHeader Grid.Row="0" DataContext="{Binding Rip}" />
+        <Border Grid.Row="1" Classes="panel" MinHeight="160" ClipToBounds="True">
+          <v:RipTrackTable DataContext="{Binding Rip}" />
+        </Border>
+      </Grid>
     </Grid>
 
-    <!-- 4. Action bar: REC tools in Burn mode, transport in Play mode -->
+    <!-- 4. Action bar: REC tools in Burn mode, transport in Play mode, format, folder and RIP in Rip mode -->
     <Panel Grid.Row="2">
       <Panel IsVisible="{Binding IsBurnMode}">
         <v:ActionBar DataContext="{Binding ActionBar}" />
@@ -47,12 +55,16 @@
       <Panel IsVisible="{Binding IsPlayMode}">
         <v:PlayerBar DataContext="{Binding Player}" />
       </Panel>
+      <Panel IsVisible="{Binding IsRipMode}">
+        <v:RipBar DataContext="{Binding Rip}" />
+      </Panel>
     </Panel>
 
     <!-- 5. Bottom bar: Options, project file menu and drive status (no theme selector here, spec §6.1). -->
     <Border Grid.Row="3" Classes="footer" Padding="6,3">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-        <Button Grid.Column="0" Classes="flat" Content="{loc:Loc FooterOptions}" Click="OnOptions" IsEnabled="{Binding !IsBurning}" />
+        <!-- Options can change the drive: not while a burn or a rip holds it. -->
+        <Button Grid.Column="0" Classes="flat" Content="{loc:Loc FooterOptions}" Click="OnOptions" IsEnabled="{Binding !IsDriveInUse}" />
         <!-- Project file (spec §11.3) and "Save tags to files" (spec §11.2). -->
         <Button Grid.Column="1" Classes="flat" Margin="10,0,0,0" Content="{loc:Loc FooterProject}" IsEnabled="{Binding !IsBurning}">
           <Button.Flyout>
@@ -71,7 +83,7 @@
                    Foreground="{DynamicResource WarningBrush}" TextTrimming="CharacterEllipsis"
                    Text="{loc:Loc InvalidCodesHint}" IsVisible="{Binding Tracks.HasInvalidCodes, FallbackValue=False}" />
         <Button Grid.Column="3" Classes="flat" Opacity="0.75" Content="{Binding DriveStatus}"
-                ToolTip.Tip="{loc:Loc FooterDriveTip}" Click="OnOptions" IsEnabled="{Binding !IsBurning}" />
+                ToolTip.Tip="{loc:Loc FooterDriveTip}" Click="OnOptions" IsEnabled="{Binding !IsDriveInUse}" />
       </Grid>
     </Border>
   </Grid>

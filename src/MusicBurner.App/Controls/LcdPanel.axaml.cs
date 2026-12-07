@@ -7,7 +7,8 @@ using MusicBurner.App.ViewModels;
 namespace MusicBurner.App.Controls;
 
 /// <summary>
-/// LCD panel view (spec §6.2). DataContext: <see cref="ViewModels.LcdViewModel"/> (Burn face). In Play mode
+/// LCD panel view (spec §6.2). DataContext: <see cref="ViewModels.LcdViewModel"/> (Burn face). In Rip mode
+/// (<see cref="LcdViewModel.IsRipFace"/>) it shows the Rip face over <see cref="LcdViewModel.RipFace"/>. In Play mode
 /// (<see cref="LcdViewModel.IsPlayFace"/>) it shows the Play face over <see cref="LcdViewModel.PlayFace"/> (design §5.1).
 /// </summary>
 public partial class LcdPanel : UserControl

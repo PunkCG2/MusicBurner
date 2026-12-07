@@ -70,6 +70,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private bool _wantSuspended;
     private IDisposable? _monitorScope;
     private Task _monitorOp = Task.CompletedTask;
+    private TaskCompletionSource? _driveIdle;
 
     /// <summary>Creates the model.</summary>
     /// <param name="engine">The rip's drive access.</param>
@@ -299,6 +300,17 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         SyncMonitor();
     }
 
+    /// <summary>
+    /// Completes when the rip no longer uses the drive: no TOC read (a superseded one included), CD-Text read or rip
+    /// in progress. Already complete when idle. The window awaits it after <see cref="LeaveAsync"/> before handing the
+    /// drive to the player or the burner.
+    /// </summary>
+    public Task WhenDriveIdleAsync()
+    {
+        if (_driveOps == 0 || _disposed) return Task.CompletedTask;
+        return (_driveIdle ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+    }
+
     /// <summary>The drive's medium changed: reloads the disc (ignored while ripping or outside Rip mode).</summary>
     public async Task OnMediaChangedAsync()
     {
@@ -314,6 +326,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         _entered = false;
         _generation++;
         _loc.LanguageChanged -= OnLanguageChanged;
+        foreach (var choice in _qualityChoices ?? []) choice.Dispose();
         var load = _loadCts;
         _loadCts = null;
         load?.Cancel();
@@ -323,6 +336,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         var scope = _monitorScope;
         _monitorScope = null;
         scope?.Dispose();
+        ReleaseDriveIdle();
     }
 
     // --- Commands ---
@@ -868,6 +882,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private void OnRowPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (!_applying && e.PropertyName is nameof(RipTrackRow.Title) or nameof(RipTrackRow.Artist)) UpdateNameSource();
+        if (sender is RipTrackRow row && row.Number == CurrentTrack) NotifyLcd(); // its pass, percentage or names
     }
 
     partial void OnAlbumArtistChanged(string value) => MarkEdited(nameof(AlbumArtist));
@@ -1127,6 +1142,8 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         OnPropertyChanged(nameof(RipBlockedReason));
+        NotifyLcd();
+        Raise(nameof(SourceLabel)); // the quality labels follow the language themselves
     }));
 
     // --- Monitor coordination (design §6.5) ---
@@ -1134,10 +1151,18 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     /// <summary>Holds a monitor suspension while the TOC, the CD-Text or the rip use the drive. Operations run in order.</summary>
     private void SyncMonitor()
     {
+        if (_driveOps == 0) ReleaseDriveIdle(); // every change of _driveOps ends here
         var want = !_disposed && _driveOps > 0;
         if (want == _wantSuspended) return;
         _wantSuspended = want;
         _monitorOp = ApplyMonitorAsync(_monitorOp);
+    }
+
+    private void ReleaseDriveIdle()
+    {
+        var idle = _driveIdle;
+        _driveIdle = null;
+        idle?.TrySetResult();
     }
 
     private async Task ApplyMonitorAsync(Task previous)

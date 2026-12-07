@@ -45,8 +45,12 @@ internal sealed class FakeCdPlayer : ICdPlayer
 
     public event EventHandler<PlayerAlert>? Alert;
 
-    public Task LoadAsync(CancellationToken ct)
+    /// <summary>When set, a load starts only once this task completes (the player still entering).</summary>
+    public Task? LoadGate { get; set; }
+
+    public async Task LoadAsync(CancellationToken ct)
     {
+        if (LoadGate is { } gate) await gate;
         LoadCalls++;
         Unloaded = false;
         _cdText = new Dictionary<(CdTextField, int), string>();
@@ -55,7 +59,6 @@ internal sealed class FakeCdPlayer : ICdPlayer
         CdTextPending = CdTextPendingAfterLoad && State == PlayerState.Stopped;
         SelectedTrack = 1;
         StateChanged?.Invoke(this, EventArgs.Empty);
-        return Task.CompletedTask;
     }
 
     public void SetState(PlayerState state)

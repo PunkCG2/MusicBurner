@@ -27,13 +27,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="tagSaver">"Save tags to files"; null disables it.</param>
     /// <param name="reports">Burn reports (one file per REC run); null writes none.</param>
     /// <param name="player">Play mode; null leaves Play mode empty (no disc, transport disabled).</param>
+    /// <param name="rip">Rip mode; null leaves Rip mode empty.</param>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
                                ActionBarViewModel actionBar, ProjectSummary project,
                                IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null,
                                DriveMonitor? monitor = null, BurnCoordinator? burner = null,
                                DriveFlags? flags = null, ProjectSession? session = null,
                                TagSaveService? tagSaver = null, BurnReportStore? reports = null,
-                               PlayerViewModel? player = null)
+                               PlayerViewModel? player = null, RipViewModel? rip = null)
     {
         Settings = settings;
         Store = store;
@@ -50,7 +51,22 @@ public sealed partial class MainWindowViewModel : ObservableObject
         TagSaver = tagSaver;
         Reports = reports;
         Player = player;
+        Rip = rip;
         lcd.PlayFace = player;
+        lcd.RipFace = rip;
+        if (rip is not null)
+        {
+            rip.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName is nameof(RipViewModel.IsRipping) or "")
+                {
+                    OnPropertyChanged(nameof(IsRipping));
+                    OnPropertyChanged(nameof(CanSwitchMode));
+                    OnPropertyChanged(nameof(IsDriveInUse));
+                }
+            };
+        }
+
         _appliedSpeedX = settings.SpeedX;
         if (tracks is not null)
         {
@@ -132,9 +148,12 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Play mode (design §5); null when no player is wired.</summary>
     public PlayerViewModel? Player { get; }
 
-    /// <summary>Burn or Play (design §5.1); the app always starts in Burn.</summary>
+    /// <summary>Rip mode (CD rip design §5); null when no rip is wired.</summary>
+    public RipViewModel? Rip { get; }
+
+    /// <summary>Burn, Play or Rip (design §5.1); the app always starts in Burn.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPlayMode), nameof(IsBurnMode), nameof(ShowAudioCdHint))]
+    [NotifyPropertyChangedFor(nameof(IsPlayMode), nameof(IsBurnMode), nameof(IsRipMode), nameof(ShowAudioCdHint))]
     private AppMode mode = AppMode.Burn;
 
     /// <summary>Play mode is shown.</summary>
@@ -143,8 +162,19 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Burn mode is shown.</summary>
     public bool IsBurnMode => Mode == AppMode.Burn;
 
-    /// <summary>The Burn/Play selector is enabled: not while a burn, erase, verify or project operation runs.</summary>
-    public bool CanSwitchMode => !IsBurning && !IsBusy;
+    /// <summary>Rip mode is shown.</summary>
+    public bool IsRipMode => Mode == AppMode.Rip;
+
+    /// <summary>A rip is running (CD rip design §6.5): the mode selector, REC and Eject are locked.</summary>
+    public bool IsRipping => Rip?.IsRipping == true;
+
+    /// <summary>A burn, erase, verify or rip holds the drive: Options (drive choice) is locked.</summary>
+    public bool IsDriveInUse => IsBurning || IsRipping;
+
+    /// <summary>
+    /// The Burn/Play/Rip selector is enabled: not while a burn, erase, verify, rip or project operation runs.
+    /// </summary>
+    public bool CanSwitchMode => !IsBurning && !IsBusy && !IsRipping;
 
     /// <summary>
     /// Burn mode with a project and an audio CD in the drive: the LCD only says "Audio CD · press Play" (design §5.3).
@@ -205,6 +235,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         Lcd.AudioCdHint = ShowAudioCdHint;
         Lcd.IsPlayFace = value == AppMode.Play;
+        Lcd.IsRipFace = value == AppMode.Rip;
     }
 
     /// <summary>Drive the player was loaded from (Play mode); a different selected drive reloads the player.</summary>
@@ -213,10 +244,24 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>The player holds the drive: entered and not left yet (only touched by the player sync chain).</summary>
     private bool _playerEntered;
 
+    /// <summary>Drive the rip was entered on (Rip mode); a different selected drive enters the rip again.</summary>
+    private DriveId? _ripDrive;
+
+    /// <summary>The rip is entered (only touched by the sync chain).</summary>
+    private bool _ripEntered;
+
     /// <summary>
-    /// Player operations (enter, leave, reload) run one after the other in this chain, each bringing the player in line
-    /// with <see cref="Mode"/> as it is when the operation runs. A burn waits for the whole chain (<see cref="RecCoreAsync"/>):
-    /// the player must have released the drive before the burner takes it.
+    /// The rip's latest disc read and lookup (enter or medium change), observed for errors only. Not awaited by the
+    /// chain: the MusicBrainz lookup (seconds when offline) and its release picker must not hold up a mode switch.
+    /// Leaving cancels it and waits for the rip's drive reads instead (<see cref="RipViewModel.WhenDriveIdleAsync"/>).
+    /// </summary>
+    private Task _ripLoad = Task.CompletedTask;
+
+    /// <summary>
+    /// Player and rip operations (enter, leave, reload) run one after the other in this chain, each bringing the player
+    /// and the rip in line with <see cref="Mode"/> as it is when the operation runs; the mode being left is always left
+    /// before the other is entered. A burn waits for the whole chain (<see cref="RecCoreAsync"/>): the player must have
+    /// released the drive before the burner takes it.
     /// </summary>
     private Task _playerSync = Task.CompletedTask;
 
@@ -224,8 +269,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private MediaSnapshot? _previousSnapshot;
 
     /// <summary>
-    /// Switches between Burn and Play (design §5.3). Entering Play loads the disc of the selected drive; leaving it
-    /// stops and unloads. The Burn project is never touched. Does nothing while <see cref="CanSwitchMode"/> is false.
+    /// Switches between Burn, Play and Rip (design §5.3, CD rip design §5.2). Entering Play loads the disc of the selected
+    /// drive; leaving it stops and unloads. Entering Rip leaves Play first, then reads the disc and looks it up; leaving
+    /// it abandons the read. The Burn project is never touched. Does nothing while <see cref="CanSwitchMode"/> is false.
     /// </summary>
     public async Task SetModeAsync(AppMode mode)
     {
@@ -234,6 +280,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             // A selector toggle clicked without effect has flipped itself: make it read the state again.
             OnPropertyChanged(nameof(IsPlayMode));
             OnPropertyChanged(nameof(IsBurnMode));
+            OnPropertyChanged(nameof(IsRipMode));
             return;
         }
 
@@ -291,7 +338,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private Task SyncPlayerAsync(bool mediumChanged)
     {
-        if (Player is null) return Task.CompletedTask;
+        if (Player is null && Rip is null) return Task.CompletedTask;
         var next = SyncAfterAsync(_playerSync, mediumChanged);
         _playerSync = next;
         return next;
@@ -302,7 +349,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await previous.ConfigureAwait(true); // never faults: each sync catches its own errors
         try
         {
-            await SyncPlayerCoreAsync(Player!, mediumChanged).ConfigureAwait(true);
+            // One mode for every step: a switch made while this sync awaits queues its own sync, which then leaves
+            // this mode before entering the next one. Re-reading Mode here could enter the rip while the player that
+            // this sync just entered still holds the drive.
+            var mode = Mode;
+
+            // The mode being left is left first: the rip outside Rip mode, then the player (which also enters Play).
+            if (Rip is { } leaving && mode != AppMode.Rip) await LeaveRipAsync(leaving).ConfigureAwait(true);
+            if (Player is { } player) await SyncPlayerCoreAsync(player, mode, mediumChanged).ConfigureAwait(true);
+            if (Rip is { } rip && mode == AppMode.Rip) await SyncRipCoreAsync(rip, mediumChanged).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -311,13 +366,59 @@ public sealed partial class MainWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Burn mode: leaves the player (stop, unload, drive released). Play mode: enters it; another selected drive
+    /// Rip mode: enters the rip (the player was left just before); another selected drive enters it again; the same
+    /// drive reads the disc again when the medium changed (the rip ignores it while ripping).
+    /// </summary>
+    private async Task SyncRipCoreAsync(RipViewModel rip, bool mediumChanged)
+    {
+        var drive = SelectedDrive();
+        if (_ripEntered && drive != _ripDrive) await LeaveRipAsync(rip).ConfigureAwait(true);
+
+        if (!_ripEntered)
+        {
+            _ripDrive = drive;
+            _ripEntered = true;
+            _ripLoad = ObserveRipLoad(rip.EnterAsync());
+        }
+        else if (mediumChanged)
+        {
+            _ripLoad = ObserveRipLoad(rip.OnMediaChangedAsync()); // supersedes (and abandons) the read before it
+        }
+    }
+
+    /// <summary>
+    /// Leaves the rip (a running rip is stopped and awaited) and waits until it no longer uses the drive: its TOC
+    /// reads, superseded ones included, and its CD-Text read. Only then may the player or the burner take the drive.
+    /// </summary>
+    private async Task LeaveRipAsync(RipViewModel rip)
+    {
+        if (!_ripEntered) return;
+        _ripEntered = false;
+        await rip.LeaveAsync().ConfigureAwait(true);
+        await rip.WhenDriveIdleAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>A rip read that never faults (later syncs await it).</summary>
+    private static async Task ObserveRipLoad(Task load)
+    {
+        try
+        {
+            await load.ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Rip load failed: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Burn or Rip mode: leaves the player (stop, unload, drive released). Play mode: enters it; another selected drive
     /// reloads it from scratch (the player keeps its transport open between loads, so the old drive is unloaded
     /// first); the same drive only reloads the disc when the medium changed.
     /// </summary>
-    private async Task SyncPlayerCoreAsync(PlayerViewModel player, bool mediumChanged)
+    private async Task SyncPlayerCoreAsync(PlayerViewModel player, AppMode mode, bool mediumChanged)
     {
-        if (Mode == AppMode.Burn)
+        if (mode != AppMode.Play)
         {
             if (!_playerEntered) return;
             _playerEntered = false;
@@ -330,7 +431,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             _playerEntered = false;
             await player.LeaveAsync().ConfigureAwait(true);
-            if (Mode != AppMode.Play) return;
         }
 
         if (!_playerEntered)
@@ -371,6 +471,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             Player.ApplyOptions();
             if (Mode == AppMode.Play) _ = SyncPlayerAsync(mediumChanged: false);
         }
+
+        // A drive chosen in Options while in Rip mode: the rip reads that drive.
+        if (Mode == AppMode.Rip) _ = SyncPlayerAsync(mediumChanged: false);
 
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
         {
@@ -415,7 +518,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         // Events are delivered through the UI queue: an older snapshot that arrives late is dropped.
         if (IsBurning || !ReferenceEquals(snap, Monitor?.Last)) return;
         Apply(snap, resetSpeed: false);
-        if (Mode == AppMode.Play)
+        if (Mode is AppMode.Play or AppMode.Rip)
         {
             _ = SyncPlayerAsync(mediumChanged: true);
         }
@@ -469,7 +572,8 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     public Task<BurnOutcome?> RecAsync(IBurnPrompts? prompts, Func<BurnOutcome, Task>? showOutcome = null)
     {
-        if (Burner is null || Tracks is null || IsBurning || IsBusy || Mode == AppMode.Play)
+        // Only in Burn mode: never from Play or Rip, ripping or not (CD rip design §6.5).
+        if (Burner is null || Tracks is null || IsBurning || IsBusy || Mode != AppMode.Burn || IsRipping)
         {
             return Task.FromResult<BurnOutcome?>(null);
         }
@@ -565,8 +669,36 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Resource key of the confirmation shown when the window is closed during a run (phase-aware too).</summary>
     public string CloseBurningTextKey => Lcd.IsVerifying ? "CloseVerifyingText" : "CloseBurningText";
 
+    /// <summary>Resource key of the confirmation shown when the window is closed during a rip.</summary>
+    public string CloseRippingTextKey => "CloseRippingText";
+
+    /// <summary>
+    /// Resource key of the question to ask before the window closes: a running burn (<see cref="CloseBurningTextKey"/>)
+    /// or rip (<see cref="CloseRippingTextKey"/>); null when nothing runs.
+    /// </summary>
+    public string? CloseConfirmTextKey => IsBurning ? CloseBurningTextKey : IsRipping ? CloseRippingTextKey : null;
+
     /// <summary>Cancels a running REC (the view asks first, see <see cref="CancelConfirmTextKey"/>).</summary>
     public void CancelBurn() => _burnCts?.Cancel();
+
+    /// <summary>
+    /// Stops a running rip and waits until it has ended (the track in progress is discarded, the log written): "Yes" to
+    /// closing the window while ripping. Never throws.
+    /// </summary>
+    public async Task StopRipAsync()
+    {
+        if (Rip is not { } rip) return;
+        if (rip.StopCommand.CanExecute(null)) rip.StopCommand.Execute(null);
+        if (rip.RipCommand.ExecutionTask is not { } run) return;
+        try
+        {
+            await run.ConfigureAwait(true);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Rip ended with an error while closing: {ex.Message}");
+        }
+    }
 
     private int _busyOps;
 
@@ -651,6 +783,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             Lcd.IsOperationActive = ActionBar.IsBurning;
             OnPropertyChanged(nameof(CanSwitchMode));
+            OnPropertyChanged(nameof(IsDriveInUse));
         }
 
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
