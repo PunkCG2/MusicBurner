@@ -172,7 +172,7 @@ public sealed class CdAudioReader
     }
 
     // Bounded wait (ReadyWaiter, ~20 s) after NOT READY; no medium is a lost disc. A drive that stays not ready
-    // makes ReadyWaiter throw, which ends the verification.
+    // makes ReadyWaiter throw, which ends the read (verification or playback) with that exception.
     private void WaitUntilReady(long lba, CancellationToken ct)
     {
         if (ReadyWaiter.Wait(_dev, _delay, ct) == ReadyState.NoMedium)

@@ -269,12 +269,15 @@ public sealed class CdPlayerTests
             rig.Player.Play();
             rig.Output.WaitForStarts(1);
             reached.Wait(Timeout).Should().BeTrue();
+            Thread.Sleep(200); // the READ CD has been running this long when the buffer runs dry
 
             rig.Output.Pull(FramesPerSector * 25); // 20 sectors buffered, a READ CD in progress
 
             rig.WaitForAlert(PlayerAlert.SlowRead);
             rig.Output.StopCount.Should().BeGreaterThan(0);
             rig.Alerts.Should().NotContain(PlayerAlert.Underrun);
+            rig.Player.SlowReadElapsed.Should().BeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(150),
+                                                                        "the --diag log reports how long the read took");
         }
         finally
         {
@@ -829,6 +832,270 @@ public sealed class CdPlayerTests
         await eject.Should().ThrowAsync<IOException>();
         rig.Player.State.Should().Be(PlayerState.NoDisc);
         rig.Player.Toc.Should().BeNull();
+    }
+
+    // ---- Stop, pause, seek ----
+
+    [Fact]
+    public async Task Stop_ends_a_scan()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.StartScan(PlayMode.IntroScan);
+        rig.Output.WaitForStarts(1);
+        rig.Player.Mode.Should().Be(PlayMode.IntroScan);
+
+        rig.Player.Stop();
+        await rig.Player.FlushAsync();
+
+        rig.Player.State.Should().Be(PlayerState.Stopped);
+        rig.Player.Mode.Should().Be(PlayMode.Normal);
+    }
+
+    [Fact]
+    public async Task Pause_and_resume_continue_where_paused()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 30);
+
+        rig.Player.Pause();
+        await rig.Player.FlushAsync();
+
+        rig.Player.State.Should().Be(PlayerState.Paused);
+        rig.Output.IsRunning.Should().BeFalse();
+        rig.Player.Position!.Lba.Should().Be(29, "the last sector heard");
+
+        rig.Player.Play();
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector * 10);
+        for (var s = 0; s < 40; s++)
+        {
+            Sector(rig.Output.Received, s).Should().OnlyContain(v => v == s, $"sector {s} comes {s}th");
+        }
+
+        rig.Player.State.Should().Be(PlayerState.Playing);
+        rig.Alerts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SeekTo_while_stopped_moves_the_selection()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+
+        rig.Player.SeekTo(18750);
+        await rig.Player.FlushAsync();
+
+        rig.Player.State.Should().Be(PlayerState.Stopped);
+        rig.Player.SelectedTrack.Should().Be(2);
+        rig.Player.Position!.Lba.Should().Be(18750);
+        rig.Output.StartCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Skip_while_stopped_moves_5_s()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+
+        rig.Player.Skip(TimeSpan.FromSeconds(5));
+        await rig.Player.FlushAsync();
+
+        rig.Player.Position!.Lba.Should().Be(375);
+        rig.Player.State.Should().Be(PlayerState.Stopped);
+    }
+
+    [Fact]
+    public async Task SeekTo_while_playing_plays_from_there()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+
+        rig.Player.SeekTo(20000);
+        await rig.Player.FlushAsync();
+
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector * 2);
+        Sector(rig.Output.Received, 0).Should().OnlyContain(v => v == 20000);
+        Sector(rig.Output.Received, 1).Should().OnlyContain(v => v == 20001);
+        rig.Player.Position!.Track.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task Skip_forward_5_s_while_playing()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.Skip(TimeSpan.FromSeconds(5));
+        await rig.Player.FlushAsync();
+
+        rig.Player.Position!.Lba.Should().Be(449, "5 s after sector 74, the last one heard");
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 449);
+    }
+
+    [Fact]
+    public async Task Skip_back_5_s_clamps_at_the_first_track()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.Skip(TimeSpan.FromSeconds(-5));
+        await rig.Player.FlushAsync();
+
+        rig.Player.Position!.Lba.Should().Be(0);
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 0);
+    }
+
+    [Fact]
+    public async Task Skip_back_5_s_crosses_into_the_previous_track()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.PlayTrack(2);
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.Skip(TimeSpan.FromSeconds(-5));
+        await rig.Player.FlushAsync();
+
+        rig.Player.Position!.Lba.Should().Be(17699, "5 s before sector 18074, the last one heard");
+        rig.Player.Position.Track.Should().Be(1);
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector * 2);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 17699);
+        Sector(rig.Output.Received, 76).Should().OnlyContain(v => v == 17700);
+    }
+
+    [Fact]
+    public async Task Skip_inside_a_scan_stays_in_the_segment()
+    {
+        using var rig = new Rig(AudioDisc()); // Intro scan: 10 s = 750 sectors per track
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.StartScan(PlayMode.IntroScan);
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.Skip(TimeSpan.FromSeconds(15));
+        await rig.Player.FlushAsync();
+
+        rig.Player.Mode.Should().Be(PlayMode.IntroScan);
+        rig.Player.Position!.Lba.Should().Be(749, "clamped to the last sector of the intro");
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector * 2);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 749);
+        Sector(rig.Output.Received, 76).Should().OnlyContain(v => v == 18000, "then the next intro");
+    }
+
+    [Fact]
+    public async Task SeekTo_another_scan_segment_stays_in_the_scan()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.StartScan(PlayMode.IntroScan);
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.SeekTo(18100);
+        await rig.Player.FlushAsync();
+
+        rig.Player.Mode.Should().Be(PlayMode.IntroScan);
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 18100);
+        rig.Player.Position!.Track.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task SeekTo_outside_the_scan_returns_to_Normal()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.StartScan(PlayMode.IntroScan);
+        rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 75);
+
+        rig.Player.SeekTo(20000);
+        await rig.Player.FlushAsync();
+
+        rig.Player.Mode.Should().Be(PlayMode.Normal);
+        rig.Output.WaitForStarts(2);
+        rig.Output.Pull(FramesPerSector * 2);
+        Sector(rig.Output.Received, 75).Should().OnlyContain(v => v == 20000);
+        Sector(rig.Output.Received, 76).Should().OnlyContain(v => v == 20001);
+    }
+
+    [Fact]
+    public async Task Abandoned_read_is_read_again_with_continuous_audio_and_position()
+    {
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var buffered = new ManualResetEventSlim();
+        var retries = new System.Collections.Concurrent.ConcurrentQueue<long>();
+        var held = 0;
+        var t = AudioDisc();
+        t.MaxTransferBytes = 2352 * 5;
+        // The chunk at 20 fails, so CdAudioReader retries it sector by sector; the first retry is held by the test.
+        t.On(c => IsReadCd(c) && LbaOf(c) == 20 && CountOf(c) > 1, _ => FakeResponse.Check(3, 0x11, 0));
+        t.On(c => IsReadCd(c) && LbaOf(c) >= 20 && CountOf(c) == 1, call =>
+        {
+            retries.Enqueue(LbaOf(call.Cdb));
+            if (LbaOf(call.Cdb) == 20 && Interlocked.Increment(ref held) == 1)
+            {
+                reached.Set();
+                release.Wait(Timeout);
+            }
+
+            return Sectors(call);
+        });
+        using var rig = new Rig(t, SmallBuffer);
+        rig.Player.BeforeRead = lba =>
+        {
+            if (lba >= 35)
+            {
+                buffered.Set(); // sectors 0..34 are in the ring
+            }
+        };
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.Play();
+            rig.Output.WaitForStarts(1);
+            reached.Wait(Timeout).Should().BeTrue();
+
+            rig.Player.Play(); // already playing: does nothing but cancels the read in progress
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        buffered.Wait(Timeout).Should().BeTrue();
+        retries.Should().StartWith([20L, 20L, 21L], "the retries were abandoned after the held sector, then read again");
+        rig.Output.Pull(FramesPerSector * 35).Should().BeTrue();
+        for (var s = 0; s < 35; s++)
+        {
+            Sector(rig.Output.Received, s).Should().OnlyContain(v => v == s, $"sector {s} comes {s}th");
+        }
+
+        rig.Player.Position!.Lba.Should().Be(34, "the last sector heard");
+        rig.Output.StartCount.Should().Be(1, "the output never stopped");
+        rig.Alerts.Should().BeEmpty();
     }
 
     /// <summary>A player on a fake transport and output, recording alerts.</summary>

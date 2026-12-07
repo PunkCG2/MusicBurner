@@ -342,7 +342,16 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     private void OnPlayerAlert(object? sender, PlayerAlert alert) => Guarded(() =>
     {
         LogAlert(alert, _player.Position);
-        OnUi(() => ShowAlert(alert));
+        OnUi(() =>
+        {
+            ShowAlert(alert);
+            if (alert == PlayerAlert.DiscLost && _entered && !_disposed)
+            {
+                // The removal or change was seen by the player's read, which may have consumed the unit attention the
+                // monitor would have reported: load once, so a disc present (a changed one) is not left as NO DISC.
+                _ = LoadAsync();
+            }
+        });
     });
 
     private void OnLanguageChanged(object? sender, EventArgs e) => Guarded(() => OnUi(() =>
@@ -535,7 +544,11 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         var where = p is null
             ? "no position"
             : $"track {p.Track}, {Mmss(p.InTrack)} of {Mmss(p.TrackLength)}, LBA {p.Lba}";
-        Log($"Player alert {alert} ({cause}) at {where}");
+        var read = alert == PlayerAlert.SlowRead
+            ? string.Create(CultureInfo.InvariantCulture,
+                            $", READ CD in progress for {_player.SlowReadElapsed.TotalSeconds:0.0} s")
+            : "";
+        Log($"Player alert {alert} ({cause}) at {where}{read}");
     }
 
     private void Log(string message)

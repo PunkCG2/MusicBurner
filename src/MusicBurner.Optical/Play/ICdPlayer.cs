@@ -92,6 +92,12 @@ public interface ICdPlayer : IDisposable
     /// </summary>
     bool CdTextPending { get; }
 
+    /// <summary>
+    /// How long the READ CD in progress had been running when the last <see cref="PlayerAlert.SlowRead"/> was raised
+    /// (<see cref="TimeSpan.Zero"/> before any).
+    /// </summary>
+    TimeSpan SlowReadElapsed { get; }
+
     /// <summary>Settings. Durations apply to the next scan; buffer sizes to the next <see cref="LoadAsync"/>.</summary>
     CdPlayerOptions Options { get; set; }
 

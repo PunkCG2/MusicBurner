@@ -68,6 +68,8 @@ public sealed partial class CdPlayer : ICdPlayer
     private volatile int _chunkFrames = FramesPerSector;
     private volatile bool _disposed;
     private volatile bool _cdTextPending;
+    private long _readStarted;       // timestamp of the READ CD in progress (Volatile)
+    private long _slowReadElapsed;   // ticks (Volatile)
 
     // Flags shared with the audio callback (0/1; _starved: 1 = underrun, 2 = slow read).
     private int _endOfData;
@@ -151,6 +153,9 @@ public sealed partial class CdPlayer : ICdPlayer
 
     /// <inheritdoc />
     public bool CdTextPending => _cdTextPending;
+
+    /// <inheritdoc />
+    public TimeSpan SlowReadElapsed => TimeSpan.FromTicks(Volatile.Read(ref _slowReadElapsed));
 
     /// <summary>
     /// Time without commands, while stopped or paused, before the CD-Text is read: an immediate command (the Play of
@@ -240,7 +245,7 @@ public sealed partial class CdPlayer : ICdPlayer
         _output.DeviceLost -= OnDeviceLost;
         _commands.Writer.TryWrite(new Command(CommandKind.Shutdown));
         _cts.Cancel(); // ends a READ CD retry loop early
-        _wake.Set();
+        Wake();
         _worker.Wait();
         using (var unregistered = new ManualResetEvent(false))
         {
@@ -290,7 +295,21 @@ public sealed partial class CdPlayer : ICdPlayer
 
         _commands.Writer.TryWrite(command);
         CancelRead();
-        _wake.Set();
+        Wake();
+    }
+
+    // Wakes the reader thread. Safe after Dispose: a DeviceLost work item queued by the output, or a starve wait, can
+    // still run after the event has been disposed.
+    private void Wake()
+    {
+        try
+        {
+            _wake.Set();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Disposed: the reader thread has ended.
+        }
     }
 
     private void CancelRead()
@@ -321,7 +340,7 @@ public sealed partial class CdPlayer : ICdPlayer
             {
                 if (Interlocked.Exchange(ref _drained, 1) == 0)
                 {
-                    _wake.Set();
+                    Wake();
                 }
             }
             else if (Interlocked.CompareExchange(ref _starved, Volatile.Read(ref _readInFlight) != 0 ? 2 : 1, 0) == 0)
@@ -332,7 +351,7 @@ public sealed partial class CdPlayer : ICdPlayer
         else if (Volatile.Read(ref _waitingForSpace) != 0 && ring.FreeFrames >= _chunkFrames
                  && Interlocked.Exchange(ref _waitingForSpace, 0) != 0)
         {
-            _wake.Set();
+            Wake();
         }
     }
 
@@ -347,6 +366,11 @@ public sealed partial class CdPlayer : ICdPlayer
             {
                 StopOutputLocked();
                 alert = kind == 2 ? PlayerAlert.SlowRead : PlayerAlert.Underrun;
+                if (kind == 2)
+                {
+                    Volatile.Write(ref _slowReadElapsed,
+                                   _time.GetElapsedTime(Volatile.Read(ref _readStarted)).Ticks);
+                }
             }
         }
 
@@ -357,7 +381,7 @@ public sealed partial class CdPlayer : ICdPlayer
 
         if (!_disposed)
         {
-            _wake.Set();
+            Wake();
         }
     }
 

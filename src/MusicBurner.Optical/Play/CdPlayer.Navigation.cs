@@ -122,6 +122,7 @@ public sealed partial class CdPlayer
             _selectedTrack = current;
         }
 
+        _mode = PlayMode.Normal; // Stop also ends a scan
         Reposition(null, StartOf(_selectedTrack));
         SetState(PlayerState.Stopped);
         RaiseStateChanged();

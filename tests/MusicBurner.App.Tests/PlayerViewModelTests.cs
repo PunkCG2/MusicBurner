@@ -156,6 +156,37 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Disc_lost_alert_reloads_the_disc_once()
+    {
+        var vm = await EnteredAsync();
+        _player.SetState(PlayerState.Playing);
+        _player.NextToc = new DiscToc([new TocTrack(1, 0, true, 7500)], 7500); // a disc changed during playback
+        _player.SetState(PlayerState.NoDisc);
+
+        _player.RaiseAlert(PlayerAlert.DiscLost);
+
+        _player.LoadCalls.Should().Be(2);
+        vm.State.Should().Be(PlayerState.Stopped);
+        vm.Rows.Should().ContainSingle();
+
+        _player.RaiseAlert(PlayerAlert.ReadError);
+        _player.LoadCalls.Should().Be(2, "only a lost disc reloads");
+    }
+
+    [Fact]
+    public async Task Slow_read_log_has_the_read_time()
+    {
+        await EnteredAsync();
+        _player.Position = new PlayerPosition(2, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(221), 11250);
+        _player.SlowReadElapsed = TimeSpan.FromSeconds(3.2);
+
+        _player.RaiseAlert(PlayerAlert.SlowRead);
+
+        _diag.Should().ContainSingle(l => l.Contains("SlowRead") && l.Contains("LBA 11250")
+                                          && l.Contains("READ CD in progress for 3.2 s"));
+    }
+
+    [Fact]
     public async Task Media_change_while_paused_reloads_disc()
     {
         var vm = await EnteredAsync();

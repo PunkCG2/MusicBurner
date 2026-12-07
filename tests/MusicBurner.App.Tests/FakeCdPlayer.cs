@@ -31,6 +31,8 @@ internal sealed class FakeCdPlayer : ICdPlayer
     /// <summary>Value of <see cref="CdTextPending"/> after a load of an audio disc (the real player reads it later).</summary>
     public bool CdTextPendingAfterLoad { get; set; }
 
+    public TimeSpan SlowReadElapsed { get; set; }
+
     public int SelectedTrack { get; set; } = 1;
 
     public PlayerPosition? Position { get; set; }

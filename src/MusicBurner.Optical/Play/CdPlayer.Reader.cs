@@ -472,6 +472,7 @@ public sealed partial class CdPlayer
         try
         {
             BeforeRead?.Invoke(_readLba);
+            Volatile.Write(ref _readStarted, _time.GetTimestamp());
             Volatile.Write(ref _readInFlight, 1);
             _reader!.Read(_readLba, n, wantC2: false, _audio, default, _unreadable, read.Token);
         }
