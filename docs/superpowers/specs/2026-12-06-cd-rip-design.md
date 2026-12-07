@@ -6,7 +6,7 @@ Fecha: 2026-12-06 · Estado: borrador para aprobación · Complementa a `2026-12
 
 Añadir el **ripeo de CDs de audio** a MusicBurner. El usuario lo quiere para **archivar sus CDs**:
 - en **FLAC**, para conservar la calidad completa;
-- opcionalmente también en **MP3**, como copia para llevar;
+- o en **MP3**, como copia para llevar (un formato por ripeo);
 - en una carpeta por **artista** con una subcarpeta por **álbum**.
 
 Un archivo solo sirve si la copia es fiel. Por eso el ripeo **corrige el desfase de lectura y lee cada pista dos veces** para detectar errores. No necesita internet para eso (enfoque B de §4). Los nombres salen primero de **MusicBrainz** y, si no hay resultado, del CD-Text o de lo que escriba el usuario.
@@ -17,11 +17,11 @@ El ripeo deja de ser un no-objetivo (§2 del spec principal).
 
 **Objetivos**
 - Ripear cualquier disco con al menos una pista de audio CD-DA (prensado, CD-R, CD-RW). En un disco mixto (CD-Extra), solo sus pistas de audio.
-- Formatos: **FLAC**, **MP3** o **ambos** en una sola pasada por el disco.
+- Formatos: **FLAC** o **MP3**, **uno por ripeo** (usuario), con **calidad seleccionable** (§5.4).
 - **Lectura segura sin internet**: corrección del desfase de lectura y doble lectura con comparación. Cada pista termina como "lecturas coinciden" o como **sospechosa**.
-- **Nombres**: búsqueda en MusicBrainz por Disc ID, con selector si hay varias coincidencias. Si no hay coincidencia, sin conexión o el usuario elige "Ninguna", se usa el CD-Text o se escriben a mano. Siempre editables antes de ripear.
+- **Nombres**: búsqueda en MusicBrainz por Disc ID, con selector si hay varias coincidencias. Si no hay coincidencia, sin conexión o el usuario elige "Ninguna", se **rellenan automáticamente con el CD-Text** del disco (artista, álbum y títulos de pista; usuario). Lo que falte se escribe a mano. Siempre editables antes de ripear.
 - **Carátula** desde el Cover Art Archive cuando MusicBrainz la tiene. Si no, el usuario puede elegir una imagen.
-- Estructura de carpetas `Base\Artista\Álbum\` y un **log del ripeo** en la carpeta del álbum.
+- Estructura de carpetas `Base\Artista\Álbum\` y un **log del ripeo** en una carpeta junto a la app, no en la carpeta del ripeo (usuario, §6.6).
 
 **No-objetivos**
 - **AccurateRip** o cualquier otra verificación en línea de las pistas (enfoque C de §4). Puede llegar después, junto con otras funciones de red.
@@ -58,7 +58,7 @@ Las del spec principal (§3) y las del spec del reproductor (§3), en particular
 | **B. Desfase corregido + doble lectura**, sin internet | **Elegido.** Confianza real sin red. Coste: un ripeo tarda aproximadamente el doble. |
 | C. Comprobación en línea con AccurateRip | Descartado por ahora: primera dependencia de red para la lectura, y los discos que no están en la base de datos no tienen veredicto. Puede añadirse después. |
 
-**Origen de los nombres** (elegido por el usuario): **MusicBrainz primero; si no hay datos, escritura manual** (con el CD-Text como relleno inicial). La alternativa de solo escritura manual se descartó.
+**Origen de los nombres** (elegido por el usuario): **MusicBrainz primero; si no hay datos, el CD-Text rellena artista, álbum y pistas; lo que falte, escritura manual**. La alternativa de solo escritura manual se descartó.
 
 **Dónde vive el ripeo** (elegido por el usuario con mockup):
 
@@ -91,17 +91,17 @@ Las del spec principal (§3) y las del spec del reproductor (§3), en particular
  #   Título          Artista      Duración   Estado
  3   Título 3        Artista      03:41      ⚠ sospechosa
  4   Título 4        Artista      05:02      ● lectura 2 · 62%
- ☑ FLAC  ☑ MP3 (V0)  [D:\Música\Artista\Álbum\ …]   [Buscar de nuevo] [Expulsar] [Detener] [RIP]
+ (●) FLAC ( ) MP3  [Nivel 8 ▾]  [D:\Música\Artista\Álbum\ …]   [Buscar de nuevo] [Expulsar] [Detener] [RIP]
  Opciones · Proyecto                    GU90N · desfase de lectura (Opciones) · CD de audio, 12 pistas
 ```
 
 - **Selector Burn / Play / Rip**: se bloquea mientras se quema, borra, verifica **o ripea**.
-- **Cabecera del álbum**: carátula, artista del álbum, álbum, año, género; todos editables. Una etiqueta indica el origen: `MusicBrainz ✓` (con país, año y formato de la edición elegida y el número de coincidencias), `CD-Text`, `MusicBrainz: sin coincidencia`, `Sin conexión` o `Manual`. "Cambiar…" vuelve a abrir el selector de ediciones. Pulsar la carátula permite elegir una imagen o quitarla.
+- **Cabecera del álbum**: carátula, artista del álbum, álbum, año, género; todos editables. Una etiqueta indica el origen: `MusicBrainz ✓` (con país, año y formato de la edición elegida y el número de coincidencias), `CD-Text`, `MusicBrainz: sin coincidencia`, `Sin conexión` o `Manual`. Si MusicBrainz no dio datos y el CD-Text sí, la etiqueta dice `CD-Text` y añade el motivo (`MusicBrainz: sin coincidencia · CD-Text` o `Sin conexión · CD-Text`). "Cambiar…" vuelve a abrir el selector de ediciones. Pulsar la carátula permite elegir una imagen o quitarla.
 - La cabecera también tiene la casilla **Recopilación** y los campos **Disco N de M** (§5.3).
 - **Tabla**: #, título, artista, duración, estado. Título y artista editables. El artista de pista se muestra solo si difiere del artista del álbum, o siempre en recopilaciones (decisión del builder). Las pistas de datos aparecen atenuadas con "Datos" y no se ripean.
 - **Casillas de pista**: no hay. Se ripea el disco entero (decisión propia: el objetivo es archivar).
 - **Estado por pista**: `en espera`, `lectura 1 · N%`, `lectura 2 · N%`, `relectura N/3`, `codificando`, `✓ lecturas coinciden`, `⚠ sospechosa` (con un tooltip: cuántos sectores difieren o son ilegibles), `cancelada`.
-- **Barra de acciones**: casillas FLAC y MP3 (al menos una marcada), carpeta base con botón "…", "Buscar de nuevo", Expulsar, Detener y **RIP**. REC, Añadir y Extra no aparecen.
+- **Barra de acciones**: selector de formato FLAC / MP3 (uno solo), desplegable de calidad del formato elegido (§5.4), carpeta base con botón "…", "Buscar de nuevo", Expulsar, Detener y **RIP**. REC, Añadir y Extra no aparecen.
 - **LCD en Rip**: pista, pasada y porcentaje, indicador ● mientras lee, duración del disco y número de pistas, artista y título de la pista en curso, tiempo restante estimado y una barra de progreso del disco entero. Al terminar: `RIP OK · 12/12` o `RIP · 11 OK · 1 ⚠`.
 - Todos los textos nuevos, en español e inglés.
 
@@ -119,9 +119,9 @@ Selector de ediciones (cuando MusicBrainz devuelve más de una):
 2. **Resultado de la búsqueda**:
    - una coincidencia: rellena la cabecera y la tabla y descarga la carátula;
    - varias: abre el selector; "Ninguna" pasa al caso siguiente;
-   - ninguna, sin conexión o búsqueda desactivada: la tabla se rellena con el CD-Text si existe; si no, queda con "Pista N" y la cabecera vacía.
+   - ninguna, sin conexión, búsqueda desactivada o "Ninguna" en el selector: se rellenan automáticamente con el CD-Text, si existe, el artista del álbum (PERFORMER del disco), el álbum (TITLE del disco), el título y el artista de cada pista (TITLE y PERFORMER de pista) y el género si lo trae. Si el CD-Text todavía no ha llegado (~8 s en la GU90N), la tabla muestra "Pista N" y se rellena al llegar, sin pisar lo que el usuario ya haya escrito. Sin CD-Text, queda con "Pista N" y la cabecera vacía.
    - Los datos de MusicBrainz tienen prioridad sobre el CD-Text. El usuario puede editar cualquier campo en cualquier momento antes de que se escriba el archivo de esa pista.
-3. **RIP**: se validan los nombres y la carpeta (§5.3) y se comprueba el espacio libre (estimación: FLAC ≈ 60 % del PCM, MP3 V0 ≈ 2 MB/min). Luego se ripea pista a pista (§6.2).
+3. **RIP**: se validan los nombres y la carpeta (§5.3) y se comprueba el espacio libre (estimación según formato y calidad: FLAC ≈ 60 % del PCM; MP3 por su tasa, con VBR estimado por su tasa media). Luego se ripea pista a pista (§6.2).
 4. **Detener**: termina la lectura en curso, borra los archivos a medio escribir de la pista en curso y conserva las pistas ya terminadas. El log registra la cancelación.
 5. **Fin**: resumen en el LCD, log escrito, y el disco se expulsa si "Expulsar al terminar" está activado (la misma opción que el quemado).
 
@@ -140,16 +140,20 @@ Selector de ediciones (cuando MusicBrainz devuelve más de una):
 - Valores vacíos: `Unknown Artist`, `Unknown Album`, `Track NN` (en el idioma de la interfaz: `Artista desconocido`, `Álbum desconocido`, `Pista NN`).
 - **Saneado** (decisión propia): los caracteres que Windows no admite (`\ / : * ? " < > |` y de control) se cambian por `_`; se quitan los espacios y puntos finales; los nombres reservados (`CON`, `NUL`, `COM1`…) reciben un `_` al final; cada componente se recorta para que la ruta completa no pase de 240 caracteres. Las mismas reglas se aplican en Linux, para que una colección sea portable.
 - **Archivos existentes** (decisión propia): si alguno de los archivos que se van a escribir ya existe, se pregunta una vez antes de empezar: "Sobrescribir" o "Cancelar". Nunca se sobrescribe sin preguntar.
-- FLAC y MP3 van en la **misma carpeta** del álbum (decisión propia; el usuario la puede corregir).
+- Ripear el mismo disco otra vez en el otro formato escribe en la misma carpeta del álbum, con otra extensión: no hay conflicto de nombres.
 
 ### 5.4 Opciones
 
 Nueva sección **Ripeo**, guardada en el `.json` portable:
 - **Carpeta base**: por defecto la carpeta Música del usuario. También se cambia desde la barra de acciones y se recuerda.
-- **Formatos**: FLAC (marcado por defecto) y MP3 (desmarcado por defecto). También en la barra de acciones; se recuerdan.
+- **Formato**: FLAC (por defecto) o MP3, uno solo. También en la barra de acciones; se recuerda.
+- **Calidad FLAC**: nivel de compresión 0 a 8, por defecto 8. Todos son sin pérdidas: el nivel solo cambia el tamaño y el tiempo de codificación.
+- **Calidad MP3** (decisión propia sobre las opciones; el usuario pidió que sea seleccionable):
+  - modo **VBR** (por defecto) con calidad V0 a V9, por defecto **V0** (~245 kbps);
+  - o modo **CBR** con 128, 160, 192, 224, 256 o 320 kbps, por defecto 320.
+- La calidad se elige en Opciones y también en el desplegable de la barra de acciones, que muestra las opciones del formato elegido. Se recuerda por formato.
 - **Desfase de lectura** en muestras: 0 por defecto, de −3000 a +3000. Con un texto de ayuda: "Busca tu unidad en la lista de desfases de AccurateRip". Un valor por unidad, guardado con el nombre de producto de la unidad (decisión propia), porque cada modelo tiene el suyo.
 - **Buscar en MusicBrainz automáticamente**: activado por defecto.
-- Calidad fija, sin opción en la interfaz: FLAC nivel 8, MP3 LAME VBR V0.
 
 ## 6. Diseño técnico
 
@@ -162,7 +166,7 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 | `DiscId` | `Core` (código puro) | Disc ID de MusicBrainz a partir del TOC (§6.4). |
 | `SecureTrackRipper` | `Optical` | Para una pista: lee con corrección del desfase, primera y segunda pasada, relecturas de los tramos que difieren y veredicto. Entrega el PCM final (archivo temporal) y un informe. Se prueba sin hardware. |
 | `RipSession` | `Optical` o `App/Services` | Orquesta el disco: pistas en orden, codificación, etiquetas, log, cancelación, progreso. |
-| `IAudioEncoder` + `FfmpegEncoder` | `Audio` | Codifica PCM 44 100 Hz / 16 bits / estéreo a FLAC o MP3 en un archivo. |
+| `IAudioEncoder` + `FfmpegEncoder` | `Audio` | Codifica PCM 44 100 Hz / 16 bits / estéreo a FLAC o MP3 en un archivo, con la calidad elegida. |
 | `MusicBrainzClient`, `CoverArtClient` | `Core` o un proyecto nuevo `MusicBurner.Metadata` (decisión del builder) | Búsqueda por Disc ID, descarga de la carátula. `HttpClient` + `System.Text.Json`, sin bibliotecas nuevas. |
 | `RipNaming` | `Core` (código puro) | Rutas y nombres de §5.3. |
 | `TagWriter` | `Tags` (existe) | Etiquetas y carátula en el FLAC (Vorbis comments) y el MP3 (ID3v2). |
@@ -186,8 +190,8 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
   - `--enable-encoder=flac,libmp3lame --enable-libmp3lame --enable-muxer=flac,mp3`;
   - LAME 3.100 (versión fijada, descarga verificada por SHA-256 como FFmpeg) compilado como biblioteca estática dentro de `avcodec`;
   - la comprobación del script sigue exigiendo que `config.h` no active GPL, no libre ni GPLv3. `README.md` y `BUILDINFO` se actualizan.
-- **FLAC**: `compression_level` 8, 16 bits, estéreo.
-- **MP3**: LAME VBR V0 (`AV_CODEC_FLAG_QSCALE`, calidad 0), cabecera Xing/LAME escrita por el muxer (el archivo de salida debe ser buscable).
+- **FLAC**: `compression_level` según Opciones (0–8), 16 bits, estéreo.
+- **MP3**: LAME. VBR: `AV_CODEC_FLAG_QSCALE` con `global_quality = V × FF_QP2LAMBDA`. CBR: `bit_rate` fijo. Cabecera Xing/LAME escrita por el muxer (el archivo de salida debe ser buscable).
 - **Etiquetas**: el muxer no escribe metadatos; después de codificar, `TagWriter` escribe título, artista, álbum, artista del álbum, año, género, número de pista y total, y la carátula. FLAC → Vorbis comments + bloque PICTURE; MP3 → ID3v2 nuevo con la versión por defecto de TagLib#. Si MusicBrainz dio los IDs de edición y grabación, se guardan también como `MUSICBRAINZ_ALBUMID` / `MUSICBRAINZ_TRACKID` (decisión propia; necesita una clave nueva en `ExtraKeys` y su escritura en `TagWriter`).
 - Se escribe primero a un nombre temporal en la misma carpeta y se renombra al terminar, para no dejar archivos a medias con el nombre final.
 - `FfmpegLoaderTests` comprueba que los codificadores `flac` y `libmp3lame` están presentes y que la licencia sigue siendo LGPL.
@@ -210,8 +214,13 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 
 ### 6.6 Log del ripeo
 
-`<carpeta del disco>\MusicBurner rip.log` (la del álbum, o la subcarpeta `Disc N`) (texto UTF-8; decisión propia, nombre ajustable por el builder), sobrescrito en cada ripeo de ese álbum:
-- fecha, versión de la app, unidad y firmware, desfase usado, C2 sí/no;
+Los logs **no** van a la carpeta del ripeo (usuario). Van a una carpeta junto a la app:
+- `<carpeta del .exe>\Rip logs\<aaaa-MM-dd HHmmss> <Artista> - <Álbum>[ (Disc N)].log`, con el nombre saneado como en §5.3. Texto UTF-8, un archivo nuevo por ripeo.
+- Si la carpeta del `.exe` no se puede escribir, se usa la misma alternativa que los ajustes portables (`SettingsStore`): `%APPDATA%\MusicBurner\Rip logs` (decisión propia).
+- Opciones muestra la ruta de la carpeta de logs con un botón para abrirla (decisión propia).
+
+Contenido:
+- fecha, versión de la app, unidad y firmware, desfase usado, C2 sí/no, formato y calidad, carpeta de destino;
 - Disc ID, origen de los nombres (MusicBrainz con el MBID de la edición, CD-Text o manual);
 - por pista: rango de LBA, veredicto, número de relecturas, sectores con diferencias o ilegibles con su posición, CRC32 del audio final y archivos escritos;
 - resumen y cancelación si la hubo.
@@ -244,6 +253,9 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 
 1. Uso: archivar CDs (usuario).
 2. Formatos FLAC y MP3, carpetas `Artista\Álbum` (usuario).
+   - Un formato por ripeo, con calidad seleccionable (usuario, tras leer el borrador).
+   - Relleno automático con el CD-Text cuando MusicBrainz no da datos (usuario).
+   - Logs en una carpeta junto a la app, no en la del ripeo (usuario).
 3. Desfase corregido y doble lectura, sin internet (usuario, enfoque B).
 4. MusicBrainz primero; si no hay datos, escritura manual (usuario).
 5. Tercer modo Burn / Play / Rip (usuario, con mockup).
@@ -253,15 +265,14 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 
 Decisiones propias (el usuario las puede corregir al leer):
 - Codificación con FFmpeg + LAME (§4, §6.3).
-- Calidad fija: FLAC nivel 8, MP3 V0.
+- Opciones de calidad: FLAC 0–8 (por defecto 8); MP3 VBR V0–V9 (por defecto V0) o CBR 128–320 kbps.
 - Disco entero, sin elegir pistas.
-- FLAC y MP3 en la misma carpeta.
 - Desfase guardado por modelo de unidad.
 - Resolución de bloques con dos lecturas iguales; 3 relecturas como máximo.
 - Búsqueda aproximada por TOC solo como sugerencias en el selector.
 - IDs de MusicBrainz en las etiquetas.
 - Recopilación decidida por el crédito "Various Artists" de MusicBrainz y una casilla editable.
-- Log en la carpeta del álbum.
+- Carpeta `Rip logs` junto al `.exe`, con la alternativa en `%APPDATA%`.
 
 ## 9. Decisiones que quedan al builder
 
