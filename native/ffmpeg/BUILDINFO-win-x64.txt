@@ -2,6 +2,9 @@ FFmpeg 9.0.3
 source: https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz
 sha256: ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
 pgp: VALIDSIG FCF986EA15E6E293A5644F10B4322F04D67658D8
+LAME 3.100 (static, in avcodec)
+source: https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+sha256: ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 SOURCE_DATE_EPOCH: 1795843130
 compiler: x86_64-w64-mingw32-gcc (GCC) 13-win32
 packages:
@@ -10,22 +13,22 @@ packages:
     mingw-w64-x86-64-dev	13.0.0-2ubuntu1
     nasm	3.01-1
 #define FFMPEG_LICENSE "LGPL version 2.1 or later"
-configure: "--prefix=/ffmpeg --disable-everything --disable-gpl --disable-nonfree --disable-programs --disable-avfilter --disable-network --enable-shared --enable-decoder='mp3float,mp3,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,wmav1,wmav2,wmapro,wmalossless' --enable-decoder='pcm_u8,pcm_s16be,pcm_s24be,pcm_f64le,pcm_alaw,pcm_mulaw' --enable-demuxer='mp3,flac,wav,asf' --enable-parser='mpegaudio,flac' --enable-protocol=file --enable-swresample --disable-avdevice --disable-swscale --disable-static --disable-doc --disable-debug --disable-autodetect --enable-w32threads --pkg-config=false --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --extra-ldflags='-static-libgcc -Wl,--no-insert-timestamp'"
+configure: "--prefix=/ffmpeg --disable-everything --disable-gpl --disable-nonfree --disable-programs --disable-avfilter --disable-network --enable-shared --enable-decoder='mp3float,mp3,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,wmav1,wmav2,wmapro,wmalossless' --enable-decoder='pcm_u8,pcm_s16be,pcm_s24be,pcm_f64le,pcm_alaw,pcm_mulaw' --enable-demuxer='mp3,flac,wav,asf' --enable-parser='mpegaudio,flac' --enable-protocol=file --enable-swresample --enable-libmp3lame --enable-encoder='flac,libmp3lame' --enable-muxer='flac,mp3' --extra-cflags=-I../lame-win-x64/include --extra-ldflags=-L../lame-win-x64/lib --disable-avdevice --disable-swscale --disable-static --disable-doc --disable-debug --disable-autodetect --enable-w32threads --pkg-config=false --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --extra-ldflags='-static-libgcc -Wl,--no-insert-timestamp'"
 
-avcodec-63.dll 777728 bytes sha256=63d4b3d006773074f5b4b1f94dbeec843f45ab1bcdf8478068e3f4d03ecd1df3
+avcodec-63.dll 1053696 bytes sha256=4f70ad8d7dcff4c94bea8e16136939174daacefde0498bb64a43d5f538981612
     imports KERNEL32.dll
     imports msvcrt.dll
     imports avutil-61.dll
-avformat-63.dll 415744 bytes sha256=0f67b20f6ac896d5843c714e8c9e32bc76218b64973c9839f35638731d158161
+avformat-63.dll 433152 bytes sha256=7d7f8ed268d28f824ee192912ca770a2f092b74ac1d285b02da2e087c9878460
     imports KERNEL32.dll
     imports msvcrt.dll
     imports avcodec-63.dll
     imports avutil-61.dll
-avutil-61.dll 1034240 bytes sha256=cf1e6e9429b6f02f7b24883dfcabf639dcc5a48c3f08cbbe5c7ad64d34eba89e
+avutil-61.dll 1034240 bytes sha256=ab73b78bd734b07d607c4f1d0fcb4b3028f53f7c8e26a9f6ab89cf470644c74d
     imports bcrypt.dll
     imports KERNEL32.dll
     imports msvcrt.dll
-swresample-7.dll 138752 bytes sha256=4ed03c8f37ba0ebb00d9e275bb961e14ebc12f7cce598dbc6511a088ec7c73ef
+swresample-7.dll 139264 bytes sha256=c9c1454e4caf0c3aa85dc9f225cfaf428973ab398a858f80a28f1d2dceff2283
     imports KERNEL32.dll
     imports msvcrt.dll
     imports avutil-61.dll
