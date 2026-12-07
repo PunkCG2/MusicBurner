@@ -19,12 +19,12 @@ Uso típico: mayormente álbumes completos, ocasionalmente compilaciones de vari
 - Guardar y abrir compilaciones como **archivo de proyecto**, y escribir los cambios de tags en los archivos originales cuando el usuario lo pida.
 - Interfaz en **español e inglés**.
 - **Reproductor de CD** (añadido después de v1): modo Play para escuchar discos quemados y cualquier CD de audio. Diseño en `2026-12-06-cd-player-design.md`.
+- **Ripeo de CD** (añadido después de v1): modo Rip que archiva un CD de audio en FLAC o MP3 con desfase corregido y doble lectura, nombres de MusicBrainz o del CD-Text. Diseño en `2026-12-06-cd-rip-design.md`.
 - **Verificar el disco al terminar de quemar**: releer el audio, la TOC y el CD-Text, y compararlos con lo que se envió (§9.5).
 - **v1 es solo para Windows.** El port a Linux llega después de terminar Windows, con la misma UI. En v1 solo se cuida que nada obligue a refactorizar para ese port (§5.1, §9.6).
 
 **No-objetivos (v1)**
 - CDs de datos, MP3-CD, DVD, Blu-ray.
-- Ripear CDs.
 - Discos multisesión o CD-Extra.
 - Archivos con DRM (WMA protegido): se rechazan con un aviso.
 - Instalador, integración con el menú contextual del Explorador, asociaciones de archivo, auto-actualización.
@@ -83,7 +83,7 @@ Uso típico: mayormente álbumes completos, ocasionalmente compilaciones de vari
 | .NET 10 LTS | ✓ | ✓ | Sí |
 | Avalonia + CommunityToolkit.Mvvm | ✓ | ✓ (X11; Wayland vía XWayland) | Sí, misma UI |
 | TagLib# | ✓ | ✓ | Sí, 100 % managed |
-| FFmpeg (decodificar, remuestrear) | DLL incrustada | `.so` incrustada | Sí: mismo código, otra compilación nativa |
+| FFmpeg (decodificar, remuestrear; codificar FLAC y MP3 con LAME para el ripeo) | DLL incrustada | `.so` incrustada | Sí: mismo código, otra compilación nativa |
 | Salida de audio del reproductor de CD: miniaudio con el shim `mbaudio` | DLL incrustada | `.so` incrustada | Sí: mismo código (`MiniaudioOutput`), otra compilación nativa |
 | Layout Red Book, CD-Text, cue sheet | ✓ | ✓ | Sí |
 | Motor MMC: SAO, consultas, BLANK, verificación | ✓ | ✓ | Sí |
@@ -432,7 +432,8 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 - **Terceros**:
   - Avalonia (MIT) y CommunityToolkit.Mvvm (MIT);
   - TagLib# (LGPL-2.1);
-  - FFmpeg: compilación LGPL-2.1+, sin `--enable-gpl` ni componentes nonfree;
+  - FFmpeg: compilación LGPL-2.1+, sin `--enable-gpl` ni componentes nonfree; incluye su codificador FLAC para el ripeo;
+  - LAME 3.100 (LGPL-2.0-or-later), compilado estáticamente dentro de `avcodec` para el MP3 del ripeo;
   - FFmpeg.AutoGen (MIT);
   - miniaudio (dominio público o MIT-0, a elección), compilada dentro de `mbaudio.dll` para la salida de audio del reproductor de CD;
   - SkiaSharp, HarfBuzzSharp y ANGLE (los que incluye Avalonia);
@@ -507,7 +508,7 @@ Para el port, la unidad de referencia es USB y se puede pasar a WSL2 (Ubuntu 26.
 
 ## 15. Futuro (fuera de v1)
 
-- **MusicBrainz (petición del usuario, 2026-12-05):** recuperar una integración opcional con MusicBrainz, solo para álbumes de un mismo artista. Quedan fuera las recopilaciones y los CDs de música variada. Hacerlo responsable del envío es decisión del usuario: la app avisa, pero no impide subir un CD que no corresponda. Por definir antes de diseñarlo:
+- **MusicBrainz (petición del usuario, 2026-12-05):** la **búsqueda** por Disc ID llegó con el ripeo (2026-12-07, solo lectura; ver `2026-12-06-cd-rip-design.md` §6.4). El **envío** de Disc IDs sigue pendiente. Propuesta original: recuperar una integración opcional con MusicBrainz, solo para álbumes de un mismo artista. Quedan fuera las recopilaciones y los CDs de música variada. Hacerlo responsable del envío es decisión del usuario: la app avisa, pero no impide subir un CD que no corresponda. Por definir antes de diseñarlo:
   - Qué incluye: buscar metadatos por Disc ID, enviar Disc IDs o ambos.
   - Cómo autenticarse.
   - Cómo afecta la TOC de un CD quemado (ver §2).
