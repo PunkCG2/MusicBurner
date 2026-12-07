@@ -139,6 +139,23 @@ public sealed class SettingsStore
                 return true;
             }
 
+            return CanCreateFileIn(dir);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True if a new file can be created in the existing folder <paramref name="dir"/>: creates and deletes a hidden
+    /// probe file. Shared with <see cref="Services.RipLogFolder"/> so both portable folders follow the same rule.
+    /// </summary>
+    internal static bool CanCreateFileIn(string dir)
+    {
+        try
+        {
+            if (!Directory.Exists(dir)) return false;
             var probe = Path.Combine(dir, $".{FileName}.{Guid.NewGuid():N}.tmp");
             using (File.Create(probe, 1, FileOptions.DeleteOnClose)) { }
             return true;
@@ -164,5 +181,16 @@ public sealed class SettingsStore
         s.IntroScanSeconds = Math.Clamp(s.IntroScanSeconds, AppSettings.MinIntroScanSeconds, AppSettings.MaxIntroScanSeconds);
         s.AcrossChangeSeconds = Math.Clamp(s.AcrossChangeSeconds, AppSettings.MinAcrossChangeSeconds,
                                            AppSettings.MaxAcrossChangeSeconds);
+        if (string.IsNullOrWhiteSpace(s.RipFolder)) s.RipFolder = null;
+        if (!Enum.IsDefined(s.RipFormat)) s.RipFormat = Core.Rip.RipFormat.Flac;
+        if (!Enum.IsDefined(s.Mp3Mode)) s.Mp3Mode = Core.Rip.Mp3Mode.Vbr;
+        s.FlacLevel = Math.Clamp(s.FlacLevel, 0, 8);
+        s.Mp3VbrQuality = Math.Clamp(s.Mp3VbrQuality, 0, 9);
+        if (!Core.Rip.EncodeSettings.CbrBitrates.Contains(s.Mp3CbrKbps)) s.Mp3CbrKbps = 320;
+        s.ReadOffsets = (s.ReadOffsets ?? new Dictionary<string, int>())
+            .Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
+            .ToDictionary(kv => kv.Key,
+                          kv => Math.Clamp(kv.Value, AppSettings.MinReadOffset, AppSettings.MaxReadOffset),
+                          StringComparer.Ordinal);
     }
 }

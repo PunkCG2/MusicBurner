@@ -2,8 +2,10 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using MusicBurner.App.Localization;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.Rip;
 using MusicBurner.Optical;
 
 namespace MusicBurner.App.ViewModels;
@@ -21,7 +23,8 @@ public sealed partial class ColorSwatch(string hex) : ObservableObject
 
 /// <summary>
 /// Options window (spec §6.6): appearance (theme, LCD/accent colors, reset, UI language), burn defaults,
-/// CD-Text, metadata defaults, player scan durations and, with several recorders, the drive selector (§9.1). Every change is
+/// CD-Text, metadata defaults, player scan durations, rip settings (CD rip design §5.4) and, with several recorders, the
+/// drive selector (§9.1). Every change is
 /// written to <see cref="AppSettings"/> and saved to the portable file immediately.
 /// </summary>
 public sealed partial class OptionsViewModel : ObservableObject, IDisposable
@@ -48,15 +51,24 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     private readonly SettingsStore _store;
     private readonly Services.DriveFlags? _flags;
     private readonly List<IDisposable> _choices = [];
+    private readonly SynchronizationContext? _sync;
     private bool _loading = true;
+    private bool _loadingOffset;
+    private bool _disposed;
+
+    /// <summary>Read offset key (<c>vendor|product</c>) of the drive shown; null while its identity is unknown.</summary>
+    private string? _offsetKey;
 
     /// <summary>Creates the model over the shared settings instance.</summary>
     /// <param name="flags">Session drive flags: simulation is hidden for drives that ignored it (persisted per drive identity).</param>
-    public OptionsViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, Services.DriveFlags? flags = null)
+    /// <param name="ripLogs">Where rip logs go (shown with an "Open folder" button); the program folder rule by default.</param>
+    public OptionsViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, Services.DriveFlags? flags = null,
+                            RipLogFolder? ripLogs = null)
     {
         _flags = flags;
         _s = settings;
         _store = store;
+        _sync = SynchronizationContext.Current;
 
         LcdSwatches = LcdPalette.Select(h => new ColorSwatch(h)).ToList();
         AccentSwatches = AccentPalette.Select(h => new ColorSwatch(h)).ToList();
@@ -88,6 +100,19 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         SelectedDrive = Drives.FirstOrDefault(d => d.Id == settings.DriveId) ?? Drives.FirstOrDefault();
         foreach (var w in LcdSwatches) w.IsSelected = w.Hex == settings.LcdColor;
         foreach (var w in AccentSwatches) w.IsSelected = w.Hex == settings.AccentColor;
+
+        RipFormats = Track(Enum.GetValues<RipFormat>().Select(f => Choice<RipFormat>.Keyed(f, "RipFormat" + f)));
+        Mp3Modes = Track(Enum.GetValues<Mp3Mode>().Select(m => Choice<Mp3Mode>.Keyed(m, "Mp3Mode" + m)));
+        RipFolder = settings.RipFolder ?? DefaultRipFolder;
+        SelectedRipFormat = RipFormats.FirstOrDefault(c => c.Value == settings.RipFormat) ?? RipFormats[0];
+        FlacLevel = settings.FlacLevel;
+        SelectedMp3Mode = Mp3Modes.FirstOrDefault(c => c.Value == settings.Mp3Mode) ?? Mp3Modes[0];
+        Mp3VbrQuality = settings.Mp3VbrQuality;
+        Mp3CbrKbps = settings.Mp3CbrKbps;
+        MusicBrainzLookup = settings.MusicBrainzLookup;
+        RipLogFolderPath = (ripLogs ?? new RipLogFolder()).Resolve();
+        LoadReadOffset();
+        if (_flags is not null) _flags.Changed += OnFlagsChanged;
         _loading = false;
     }
 
@@ -236,13 +261,106 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     /// <summary>The recorder selector is shown only with more than one drive (spec §9.1).</summary>
     public bool ShowDriveSelector => Drives.Count > 1;
 
-    /// <summary>Selected recorder.</summary>
+    /// <summary>Selected recorder; also the drive whose read offset is shown.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(TestWriteAvailable))]
     private DriveId? selectedDrive;
 
     /// <summary>The simulation option is offered: hidden for a drive that ignored Test Write and burned for real (spec §9.3).</summary>
     public bool TestWriteAvailable => _flags?.TestWriteAvailable(SelectedDrive ?? Drives.FirstOrDefault()) ?? true;
+
+    // --- Rip (CD rip design §5.4) ---
+
+    /// <summary>Default base folder of rips: the user's Music folder.</summary>
+    public static string DefaultRipFolder => Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+
+    /// <summary>Base folder of rips (<c>Base\Artist\Album\</c>).</summary>
+    [ObservableProperty]
+    private string ripFolder = "";
+
+    /// <summary>Output formats: FLAC or MP3.</summary>
+    public IReadOnlyList<Choice<RipFormat>> RipFormats { get; }
+
+    /// <summary>Selected output format.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsFlac), nameof(IsMp3), nameof(IsMp3Vbr), nameof(IsMp3Cbr))]
+    private Choice<RipFormat>? selectedRipFormat;
+
+    /// <summary>FLAC selected: its compression level is shown.</summary>
+    public bool IsFlac => SelectedRipFormat?.Value == RipFormat.Flac;
+
+    /// <summary>MP3 selected: its mode and quality are shown.</summary>
+    public bool IsMp3 => SelectedRipFormat?.Value == RipFormat.Mp3;
+
+    /// <summary>FLAC compression levels 0–8 (all lossless).</summary>
+    public IReadOnlyList<int> FlacLevelChoices { get; } = Enumerable.Range(0, 9).ToList();
+
+    /// <summary>FLAC compression level.</summary>
+    [ObservableProperty]
+    private int flacLevel;
+
+    /// <summary>MP3 rate control modes: VBR or CBR.</summary>
+    public IReadOnlyList<Choice<Mp3Mode>> Mp3Modes { get; }
+
+    /// <summary>Selected MP3 mode.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsMp3Vbr), nameof(IsMp3Cbr))]
+    private Choice<Mp3Mode>? selectedMp3Mode;
+
+    /// <summary>MP3 in VBR mode: the V0–V9 quality is shown.</summary>
+    public bool IsMp3Vbr => IsMp3 && SelectedMp3Mode?.Value == Mp3Mode.Vbr;
+
+    /// <summary>MP3 in CBR mode: the bit rate is shown.</summary>
+    public bool IsMp3Cbr => IsMp3 && SelectedMp3Mode?.Value == Mp3Mode.Cbr;
+
+    /// <summary>LAME VBR qualities V0 (best) to V9.</summary>
+    public IReadOnlyList<int> Mp3VbrQualityChoices { get; } = Enumerable.Range(0, 10).ToList();
+
+    /// <summary>LAME VBR quality.</summary>
+    [ObservableProperty]
+    private int mp3VbrQuality;
+
+    /// <summary>CBR bit rates in kbit/s.</summary>
+    public IReadOnlyList<int> Mp3CbrChoices { get; } = EncodeSettings.CbrBitrates;
+
+    /// <summary>CBR bit rate in kbit/s.</summary>
+    [ObservableProperty]
+    private int mp3CbrKbps;
+
+    /// <summary>Lowest read offset accepted, in samples (decimal for <c>NumericUpDown</c>).</summary>
+    public decimal MinReadOffset => AppSettings.MinReadOffset;
+
+    /// <summary>Highest read offset accepted, in samples (decimal for <c>NumericUpDown</c>).</summary>
+    public decimal MaxReadOffset => AppSettings.MaxReadOffset;
+
+    /// <summary>Read offset of the selected drive's model, in samples (−3000..+3000).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReadOffsetValue))]
+    private int readOffset;
+
+    /// <summary><see cref="ReadOffset"/> as the <c>decimal?</c> a <c>NumericUpDown</c> binds to; an empty box is ignored.</summary>
+    public decimal? ReadOffsetValue
+    {
+        get => ReadOffset;
+        set
+        {
+            if (value is { } v) ReadOffset = (int)Math.Clamp(Math.Round(v), AppSettings.MinReadOffset, AppSettings.MaxReadOffset);
+            else OnPropertyChanged(); // restore the shown value
+        }
+    }
+
+    /// <summary>The selected drive's identity is known: its offset can be edited.</summary>
+    public bool ReadOffsetEnabled => _offsetKey is not null;
+
+    /// <summary>A drive is present but its identity was not read yet: the offset is disabled with a notice.</summary>
+    public bool ReadOffsetUnknownDrive => _offsetKey is null && OffsetDrive is not null;
+
+    /// <summary>Look the disc up in MusicBrainz automatically.</summary>
+    [ObservableProperty]
+    private bool musicBrainzLookup;
+
+    /// <summary>Folder of the rip logs (CD rip design §6.6).</summary>
+    public string RipLogFolderPath { get; }
 
     // --- Storage notice ---
 
@@ -399,8 +517,115 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     {
         if (_loading) return;
         if (value is null) return;
+        LoadReadOffset();
         _s.DriveId = value.Id;
         Commit();
+    }
+
+    partial void OnRipFolderChanged(string value)
+    {
+        if (_loading) return;
+        if (string.IsNullOrWhiteSpace(value)) return;
+        _s.RipFolder = value.Trim();
+        Commit();
+    }
+
+    partial void OnSelectedRipFormatChanged(Choice<RipFormat>? value)
+    {
+        if (_loading) return;
+        if (value is null) return;
+        _s.RipFormat = value.Value;
+        Commit();
+    }
+
+    partial void OnFlacLevelChanged(int value)
+    {
+        if (_loading) return;
+        _s.FlacLevel = Math.Clamp(value, 0, 8);
+        Commit();
+    }
+
+    partial void OnSelectedMp3ModeChanged(Choice<Mp3Mode>? value)
+    {
+        if (_loading) return;
+        if (value is null) return;
+        _s.Mp3Mode = value.Value;
+        Commit();
+    }
+
+    partial void OnMp3VbrQualityChanged(int value)
+    {
+        if (_loading) return;
+        _s.Mp3VbrQuality = Math.Clamp(value, 0, 9);
+        Commit();
+    }
+
+    partial void OnMp3CbrKbpsChanged(int value)
+    {
+        if (_loading) return;
+        if (!EncodeSettings.CbrBitrates.Contains(value)) return;
+        _s.Mp3CbrKbps = value;
+        Commit();
+    }
+
+    partial void OnReadOffsetChanged(int value)
+    {
+        if (_loading || _loadingOffset) return;
+        var clamped = Math.Clamp(value, AppSettings.MinReadOffset, AppSettings.MaxReadOffset);
+        if (clamped != value)
+        {
+            ReadOffset = clamped; // re-enters with the clamped value, which is then saved
+            return;
+        }
+
+        if (_offsetKey is null) return; // unknown drive: nothing to save it under
+        _s.ReadOffsets[_offsetKey] = value;
+        Commit();
+    }
+
+    partial void OnMusicBrainzLookupChanged(bool value)
+    {
+        if (_loading) return;
+        _s.MusicBrainzLookup = value;
+        Commit();
+    }
+
+    /// <summary>The drive whose offset is shown: the selected one, or the only/first one.</summary>
+    private DriveId? OffsetDrive => SelectedDrive ?? Drives.FirstOrDefault();
+
+    /// <summary>Shows the saved offset of <see cref="OffsetDrive"/>'s model, or disables the field while its identity is unknown.</summary>
+    private void LoadReadOffset()
+    {
+        var drive = OffsetDrive;
+        _offsetKey = drive is not null && _flags is not null && _flags.Knows(drive)
+            ? RipDriveKey.FromIdentity(_flags.IdentityOf(drive))
+            : null;
+        _loadingOffset = true;
+        try
+        {
+            ReadOffset = _offsetKey is null ? 0 : _s.ReadOffsetFor(_offsetKey);
+        }
+        finally
+        {
+            _loadingOffset = false;
+        }
+
+        OnPropertyChanged(nameof(ReadOffsetEnabled));
+        OnPropertyChanged(nameof(ReadOffsetUnknownDrive));
+    }
+
+    /// <summary>A drive identity was learned (possibly on a worker thread): refresh the offset field on the UI thread.</summary>
+    private void OnFlagsChanged(object? sender, EventArgs e)
+    {
+        if (_sync is null || SynchronizationContext.Current == _sync) Refresh();
+        else _sync.Post(_ => Refresh(), null);
+
+        void Refresh()
+        {
+            if (_disposed) return;
+            var key = OffsetDrive is { } d && _flags!.Knows(d) ? RipDriveKey.FromIdentity(_flags.IdentityOf(d)) : null;
+            if (key != _offsetKey) LoadReadOffset();
+        }
     }
 
     /// <summary>Picks a palette color for the LCD.</summary>
@@ -422,6 +647,8 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        _disposed = true;
+        if (_flags is not null) _flags.Changed -= OnFlagsChanged;
         foreach (var c in _choices) c.Dispose();
         _choices.Clear();
     }

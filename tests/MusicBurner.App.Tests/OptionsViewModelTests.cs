@@ -1,8 +1,10 @@
 using System.Globalization;
 using MusicBurner.App.Fakes;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.Rip;
 using MusicBurner.Optical;
 
 namespace MusicBurner.App.Tests;
@@ -163,5 +165,110 @@ public sealed class OptionsViewModelTests : IDisposable
         var s = Reload();
         s.IntroScanSeconds.Should().Be(15);
         s.AcrossChangeSeconds.Should().Be(15);
+    }
+
+    [Fact]
+    public void Read_offset_clamped_and_saved_per_drive()
+    {
+        var f = new DriveId("f", "F: GU90N");
+        var g = new DriveId("g", "G: ASUS");
+        var flags = new DriveFlags(_settings);
+        flags.Learn(f, "HL-DT-ST|DVDRAM GU90N|1.00");
+        flags.Learn(g, "ASUS|BW-16D1HT|3.02");
+        _settings.ReadOffsets["ASUS|BW-16D1HT"] = 6;
+        using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher(f, g), flags);
+        vm.SelectedDrive.Should().Be(f);
+        vm.ReadOffsetEnabled.Should().BeTrue();
+        vm.ReadOffset.Should().Be(0);
+
+        vm.ReadOffset = 5000;
+
+        vm.ReadOffset.Should().Be(3000);
+        _settings.ReadOffsets["HL-DT-ST|DVDRAM GU90N"].Should().Be(3000);
+        Reload().ReadOffsetFor("HL-DT-ST|DVDRAM GU90N").Should().Be(3000);
+
+        vm.SelectedDrive = g;
+        vm.ReadOffset.Should().Be(6);
+
+        vm.ReadOffset = -5000;
+        vm.ReadOffset.Should().Be(-3000);
+        _settings.ReadOffsets["ASUS|BW-16D1HT"].Should().Be(-3000);
+
+        vm.ReadOffsetValue = 12.6m; // NumericUpDown binding
+        vm.ReadOffset.Should().Be(13);
+        _settings.ReadOffsets["ASUS|BW-16D1HT"].Should().Be(13);
+
+        vm.SelectedDrive = f;
+        vm.ReadOffset.Should().Be(3000);
+        vm.ReadOffsetValue.Should().Be(3000m);
+        _settings.ReadOffsets.Should().HaveCount(2, "switching drives does not write an offset");
+    }
+
+    [Fact]
+    public void Read_offset_disabled_until_the_drive_identity_is_known()
+    {
+        var f = new DriveId("f", "F: GU90N");
+        var flags = new DriveFlags(_settings);
+        using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher(f), flags);
+        vm.ReadOffsetEnabled.Should().BeFalse();
+        vm.ReadOffsetUnknownDrive.Should().BeTrue();
+
+        vm.ReadOffset = 30;
+        _settings.ReadOffsets.Should().BeEmpty("no offset is stored under an unknown drive");
+
+        flags.Learn(f, "HL-DT-ST|DVDRAM GU90N|1.00");
+        vm.ReadOffsetEnabled.Should().BeTrue();
+        vm.ReadOffsetUnknownDrive.Should().BeFalse();
+        vm.ReadOffset.Should().Be(0);
+
+        using var noDrive = new OptionsViewModel(_settings, _store, new FakeDriveWatcher(), flags);
+        noDrive.ReadOffsetEnabled.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Quality_choices()
+    {
+        using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher());
+
+        vm.FlacLevelChoices.Should().Equal(0, 1, 2, 3, 4, 5, 6, 7, 8);
+        vm.Mp3VbrQualityChoices.Should().Equal(0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
+        vm.Mp3CbrChoices.Should().Equal(EncodeSettings.CbrBitrates);
+        vm.RipFormats.Select(c => c.Value).Should().Equal(RipFormat.Flac, RipFormat.Mp3);
+        vm.Mp3Modes.Select(c => c.Value).Should().Equal(Mp3Mode.Vbr, Mp3Mode.Cbr);
+    }
+
+    [Fact]
+    public void Rip_options_reflect_and_write_settings()
+    {
+        var logs = Path.Combine(_root, "exe");
+        using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher(), ripLogs: new RipLogFolder(logs, Path.Combine(_root, "appdata")));
+        var changed = 0;
+        vm.SettingsChanged += (_, _) => changed++;
+        vm.RipFolder.Should().Be(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
+        vm.SelectedRipFormat!.Value.Should().Be(RipFormat.Flac);
+        vm.IsFlac.Should().BeTrue();
+        vm.FlacLevel.Should().Be(8);
+        vm.SelectedMp3Mode!.Value.Should().Be(Mp3Mode.Vbr);
+        vm.Mp3VbrQuality.Should().Be(0);
+        vm.Mp3CbrKbps.Should().Be(320);
+        vm.MusicBrainzLookup.Should().BeTrue();
+        vm.RipLogFolderPath.Should().Be(Path.Combine(logs, "Rip logs"));
+        File.Exists(_store.PortablePath).Should().BeFalse("loading saves nothing");
+
+        vm.RipFolder = Path.Combine(_root, "rips");
+        vm.SelectedRipFormat = vm.RipFormats.Single(c => c.Value == RipFormat.Mp3);
+        vm.FlacLevel = 3;
+        vm.SelectedMp3Mode = vm.Mp3Modes.Single(c => c.Value == Mp3Mode.Cbr);
+        vm.Mp3VbrQuality = 2;
+        vm.Mp3CbrKbps = 256;
+        vm.MusicBrainzLookup = false;
+
+        vm.IsMp3.Should().BeTrue();
+        vm.IsMp3Cbr.Should().BeTrue();
+        changed.Should().Be(7);
+        var s = Reload();
+        s.RipFolder.Should().Be(Path.Combine(_root, "rips"));
+        s.Encode.Should().Be(new EncodeSettings(RipFormat.Mp3, 3, Mp3Mode.Cbr, 2, 256));
+        s.MusicBrainzLookup.Should().BeFalse();
     }
 }
