@@ -99,9 +99,40 @@ public sealed class FfmpegEncoderTests : IDisposable
         Encode(path, new EncodeSettings(RipFormat.Mp3), RandomPcm());
 
         var head = File.ReadAllBytes(path).AsSpan(0, 4096);
-        var hasXing = head.IndexOf("Xing"u8) >= 0 || head.IndexOf("Info"u8) >= 0;
-        hasXing.Should().BeTrue("the mp3 muxer rewrites the Xing/LAME header in the trailer");
         head.StartsWith("ID3"u8).Should().BeFalse("the muxer writes no metadata; TagWriter adds tags later");
+
+        var tag = head.IndexOf("Xing"u8);
+        if (tag < 0)
+        {
+            tag = head.IndexOf("Info"u8);
+        }
+
+        tag.Should().BeGreaterThanOrEqualTo(0, "the mp3 muxer writes a Xing/Info header");
+
+        // Xing layout: tag, 4-byte big-endian flags, then (flags bit 0) a 4-byte big-endian frame count.
+        var flags = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head[(tag + 4)..]);
+        (flags & 1).Should().Be(1u, "the frame count field must be present");
+        var frameCount = System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(head[(tag + 8)..]);
+
+        // 3 s = 132 300 samples, about 115 frames of 1152: proves the trailer rewrote the placeholder.
+        frameCount.Should().BeGreaterThan(100);
+    }
+
+    [SkippableTheory]
+    [InlineData(".flac")]
+    [InlineData(".mp3")]
+    public void Non_ascii_paths_are_written_exactly(string extension)
+    {
+        SkipUnlessWindows();
+        var folder = Path.Combine(_dir, "Ñandú – Café 日本");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, "Canción ñ — 日本" + extension);
+        var settings = new EncodeSettings(extension == ".flac" ? RipFormat.Flac : RipFormat.Mp3);
+
+        Encode(path, settings, RandomPcm());
+
+        Directory.GetFiles(folder).Should().ContainSingle().Which.Should().Be(path);
+        DecodedLength(path).Should().BeInRange(Frames - 1152, Frames + 1152);
     }
 
     [SkippableFact]

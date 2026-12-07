@@ -234,11 +234,21 @@ public sealed unsafe class FfmpegEncoder : IAudioEncoder
         AVChannelLayout input;
         ffmpeg.av_channel_layout_default(&input, Channels);
         SwrContext* swr = null;
-        Check(ffmpeg.swr_alloc_set_opts2(&swr,
-            &_codec->ch_layout, _codec->sample_fmt, SampleRate,
-            &input, AVSampleFormat.AV_SAMPLE_FMT_S16, SampleRate,
-            0, null), "prepare the sample converter for");
+        int r;
+        try
+        {
+            r = ffmpeg.swr_alloc_set_opts2(&swr,
+                &_codec->ch_layout, _codec->sample_fmt, SampleRate,
+                &input, AVSampleFormat.AV_SAMPLE_FMT_S16, SampleRate,
+                0, null);
+        }
+        finally
+        {
+            ffmpeg.av_channel_layout_uninit(&input);
+        }
+
         _swr = swr;
+        Check(r, "prepare the sample converter for");
         Check(ffmpeg.swr_init(_swr), "prepare the sample converter for");
     }
 
