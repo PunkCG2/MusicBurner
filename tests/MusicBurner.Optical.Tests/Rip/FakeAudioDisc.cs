@@ -40,6 +40,24 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
     /// <summary>Called before each READ CD (e.g. to cancel a token mid-read).</summary>
     public Action<long>? OnRead { get; set; }
 
+    /// <summary>Every command, in order (a copy of its CDB), READ CD included.</summary>
+    public List<byte[]> Commands { get; } = [];
+
+    /// <summary>
+    /// Byte 4 of the feature 001Eh (CD Read) descriptor returned by GET CONFIGURATION (46h); null: GET CONFIGURATION
+    /// succeeds with no data (feature not reported).
+    /// </summary>
+    public byte? CdReadFeature { get; set; }
+
+    /// <summary>
+    /// When set, the first READ CD touching this LBA or a later one finds the disc removed: it and every later command
+    /// fail with NOT READY, MEDIUM NOT PRESENT (02/3A/00).
+    /// </summary>
+    public long? RemovedAtLba { get; set; }
+
+    /// <summary>True once the disc was removed (<see cref="RemovedAtLba"/>).</summary>
+    public bool Removed { get; private set; }
+
     /// <summary>Writes drive sample <paramref name="d"/> (left, right as s16 little-endian) into 4 bytes.</summary>
     public static void WriteSample(long d, Span<byte> dest)
     {
@@ -103,6 +121,21 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
     /// <inheritdoc />
     public MmcResult Execute(ReadOnlySpan<byte> cdb, Span<byte> dataIn, ReadOnlySpan<byte> dataOut, TimeSpan timeout)
     {
+        Commands.Add(cdb.ToArray());
+        if (Removed)
+        {
+            return new MmcResult(false, new MmcSense(2, 0x3A, 0x00), 0);
+        }
+
+        if (cdb[0] == 0x46 && CdReadFeature is { } feature)
+        {
+            // Feature header (8 bytes) + descriptor 001Eh: code, version/flags, additional length 4, byte 4 = flags.
+            byte[] reply = [0, 0, 0, 12, 0, 0, 0, 0, 0x00, 0x1E, 0x08, 0x04, feature, 0, 0, 0];
+            var len = Math.Min(reply.Length, dataIn.Length);
+            reply.AsSpan(0, len).CopyTo(dataIn);
+            return new MmcResult(true, default, len);
+        }
+
         if (cdb[0] != 0xBE)
         {
             return new MmcResult(true, default, 0);
@@ -113,6 +146,12 @@ public sealed class FakeAudioDisc(long leadOutLba) : IMmcTransport
         var withC2 = (cdb[9] & 0x02) != 0;
         Requests.Add((lba, n));
         OnRead?.Invoke(lba);
+
+        if (RemovedAtLba is { } removedAt && lba + n > removedAt)
+        {
+            Removed = true;
+            return new MmcResult(false, new MmcSense(2, 0x3A, 0x00), 0);
+        }
 
         if (lba < 0 || lba + n > LeadOutLba)
         {

@@ -131,14 +131,14 @@ public sealed class DiscVerifier : IDiscVerifier
         var tocOk = VerifyToc(dev, layout);
 
         ct.ThrowIfCancellationRequested();
-        var cdRead = CdReadFeature(dev);
+        var cdRead = CdReadFeature.Read(dev);
         var (text, textDetail) = VerifyCdText(dev, cdText, cdRead);
 
         ct.ThrowIfCancellationRequested();
         SetMaxReadSpeed(dev);
 
         ct.ThrowIfCancellationRequested();
-        var c2 = cdRead is { } f && (f & 0x02) != 0 && t.MaxTransferBytes >= AudioBytes + C2Bytes;
+        var c2 = CdReadFeature.SupportsC2(cdRead, t);
         var reader = new CdAudioReader(dev, c2, Time, StallTimeout, MaxConsecutiveNoSenseFailures, Delay);
 
         var offset = FindOffset(reader, layout, image, p, ct) ?? 0;
@@ -435,21 +435,6 @@ public sealed class DiscVerifier : IDiscVerifier
         if (MediumLostException.From(ex.Sense, what) is { } lost)
         {
             throw lost;
-        }
-    }
-
-    // GET CONFIGURATION, only feature 001Eh (CD Read): returns descriptor byte 4 (bit 0 CD-Text, bit 1 C2 Flags;
-    // MMC-6 §5.3.20), or null if the drive does not report the feature.
-    private static byte? CdReadFeature(MmcDevice dev)
-    {
-        try
-        {
-            var r = dev.GetConfiguration(0x001E, requestType: 2, allocation: 64);
-            return r.Length >= 8 + 5 && BinaryPrimitives.ReadUInt16BigEndian(r.AsSpan(8)) == 0x001E ? r[12] : null;
-        }
-        catch (OpticalException)
-        {
-            return null;
         }
     }
 
