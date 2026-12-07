@@ -25,8 +25,11 @@ public enum LookupNote
     /// <summary>MusicBrainz knows neither the Disc ID nor the TOC.</summary>
     NoMatch,
 
-    /// <summary>MusicBrainz could not be reached (network error, 503, timeout).</summary>
+    /// <summary>MusicBrainz could not be reached (network error, timeout).</summary>
     Offline,
+
+    /// <summary>MusicBrainz answered busy (rate limit or server error), also on the retry.</summary>
+    Busy,
 
     /// <summary>The automatic lookup is off in the options.</summary>
     Disabled,

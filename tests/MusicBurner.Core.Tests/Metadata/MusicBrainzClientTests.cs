@@ -129,27 +129,75 @@ public class MusicBrainzClientTests
     }
 
     [Fact]
-    public async Task Server_unavailable_is_Offline()
+    public async Task Busy_server_is_asked_once_more_then_Busy()
     {
         var (client, handler, time) = Create(_ => Json("", HttpStatusCode.ServiceUnavailable));
 
         var result = await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None));
 
-        result.Status.Should().Be(LookupStatus.Offline);
+        result.Status.Should().Be(LookupStatus.Busy);
         result.Releases.Should().BeEmpty();
-        handler.Requests.Should().ContainSingle("an unavailable server is not asked again for the TOC");
+        handler.Requests.Select(r => r.Url).Should().HaveCount(2, "one retry of the Disc ID, and a busy server is not asked for the TOC")
+            .And.OnlyContain(u => u.Contains("/discid/" + DiscId, StringComparison.Ordinal));
+        (handler.Requests[1].At - handler.Requests[0].At).Should().BeGreaterThanOrEqualTo(MusicBrainzClient.BusyRetryDelay);
+    }
 
-        var (client2, _, time2) = Create(
+    [Fact]
+    public async Task Busy_then_answer_on_the_retry_is_used()
+    {
+        var (client, handler, time) = Create(
+            _ => Json("", HttpStatusCode.ServiceUnavailable),
+            _ => Json(Fixture("discid-found.json")));
+
+        var result = await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None));
+
+        result.Status.Should().Be(LookupStatus.Found);
+        handler.Requests.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Busy_on_the_toc_search_after_no_disc_id_match_is_Busy()
+    {
+        // The case seen on 2026-12-07: the Disc ID is unknown (404) and the TOC search answers 503 twice.
+        var (client, handler, time) = Create(
             _ => Json(Fixture("not-found.json"), HttpStatusCode.NotFound),
             _ => Json("", HttpStatusCode.ServiceUnavailable));
 
-        (await Pump(time2, client2.LookupAsync(DiscId, Toc, CancellationToken.None))).Status
-            .Should().Be(LookupStatus.Offline);
+        var result = await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None));
 
-        var (client3, _, time3) = Create(_ => Json("", HttpStatusCode.BadGateway));
+        result.Status.Should().Be(LookupStatus.Busy);
+        handler.Requests.Should().HaveCount(3);
+    }
 
-        (await Pump(time3, client3.LookupAsync(DiscId, Toc, CancellationToken.None))).Status
-            .Should().Be(LookupStatus.Offline);
+    [Theory]
+    [InlineData(HttpStatusCode.TooManyRequests)]
+    [InlineData(HttpStatusCode.BadGateway)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task Rate_limit_and_server_errors_are_Busy(HttpStatusCode status)
+    {
+        var (client, _, time) = Create(_ => Json("", status));
+
+        (await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None))).Status
+            .Should().Be(LookupStatus.Busy);
+    }
+
+    [Theory]
+    [InlineData(4, 4)]
+    [InlineData(60, 5)]
+    public async Task Retry_waits_for_Retry_After_capped(int retryAfterSeconds, int expectedSeconds)
+    {
+        var (client, handler, time) = Create(_ =>
+        {
+            var busy = Json("", HttpStatusCode.ServiceUnavailable);
+            busy.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(retryAfterSeconds));
+            return busy;
+        });
+
+        await Pump(time, client.LookupAsync(DiscId, Toc, CancellationToken.None));
+
+        var gap = handler.Requests[1].At - handler.Requests[0].At;
+        gap.Should().BeGreaterThanOrEqualTo(TimeSpan.FromSeconds(expectedSeconds))
+            .And.BeLessThan(TimeSpan.FromSeconds(expectedSeconds + 1));
     }
 
     [Fact]

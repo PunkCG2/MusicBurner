@@ -447,6 +447,7 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="RipSourceManual" xml:space="preserve"><value>Manual</value></data>
   <data name="RipSourceNoMatch" xml:space="preserve"><value>MusicBrainz: no match</value></data>
   <data name="RipSourceOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="RipSourceBusy" xml:space="preserve"><value>MusicBrainz busy</value></data>
   <data name="RipSourceDisabled" xml:space="preserve"><value>MusicBrainz lookup off</value></data>
   <data name="RipSourceMatches" xml:space="preserve"><value>{0} matches</value></data>
   <data name="RipSourceLooking" xml:space="preserve"><value>Looking the disc up…</value></data>

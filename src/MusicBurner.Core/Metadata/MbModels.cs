@@ -46,8 +46,11 @@ public enum LookupStatus
     /// <summary>Neither the Disc ID nor the TOC matched anything.</summary>
     NoMatch,
 
-    /// <summary>Network error, 503/5xx or timeout: the service could not be asked.</summary>
+    /// <summary>Network error, timeout or unreadable answer: the service could not be asked.</summary>
     Offline,
+
+    /// <summary>MusicBrainz answered but is busy (429, 503 rate limit or another 5xx), also on the one retry.</summary>
+    Busy,
 }
 
 /// <summary>Result of <see cref="IReleaseLookup.LookupAsync"/>. <see cref="Releases"/> is empty unless the status is

@@ -714,10 +714,15 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
 
         if (gen != _generation || _disposed) return;
+        if (result.Status is LookupStatus.Offline or LookupStatus.Busy)
+        {
+            Log($"MusicBrainz lookup: {result.Status} (Busy: 429/503/5xx also on the retry; Offline: network error or timeout).");
+        }
+
         if (result.Releases.Count == 0 && _release is not null)
         {
-            // A manual lookup that found nothing (offline, no match) keeps the release already applied and its cover.
-            Note = result.Status == LookupStatus.Offline ? LookupNote.Offline : LookupNote.NoMatch;
+            // A manual lookup that found nothing (offline, busy, no match) keeps the release already applied and its cover.
+            Note = NoteFor(result.Status);
             return;
         }
 
@@ -739,17 +744,21 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
                 chosen = pick?.Release;
                 note = chosen is null ? LookupNote.UserNone : LookupNote.None;
                 break;
-            case LookupStatus.Offline:
-                note = LookupNote.Offline;
-                break;
             default:
-                note = LookupNote.NoMatch;
+                note = NoteFor(result.Status);
                 break;
         }
 
         Note = note;
         await ApplyReleaseAsync(chosen, gen, ct);
     }
+
+    private static LookupNote NoteFor(LookupStatus status) => status switch
+    {
+        LookupStatus.Offline => LookupNote.Offline,
+        LookupStatus.Busy => LookupNote.Busy,
+        _ => LookupNote.NoMatch,
+    };
 
     /// <summary>The user's pick, or null for Cancel (also with no picker, or when it fails).</summary>
     private async Task<ReleasePick?> AskReleaseAsync(ReleasePickRequest request)

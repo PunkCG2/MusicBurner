@@ -5,7 +5,8 @@ public interface IReleaseLookup
 {
     /// <summary>
     /// Looks up the disc by its MusicBrainz Disc ID and, if that finds nothing, by its TOC. Only the Disc ID and the
-    /// TOC leave the machine. Never throws for network problems: they give <see cref="LookupStatus.Offline"/>.
+    /// TOC leave the machine. Never throws for network problems: they give <see cref="LookupStatus.Offline"/>, or
+    /// <see cref="LookupStatus.Busy"/> when the service answered busy.
     /// Throws <see cref="OperationCanceledException"/> only when <paramref name="ct"/> is cancelled.
     /// </summary>
     /// <param name="discId">MusicBrainz Disc ID of the disc.</param>

@@ -86,6 +86,7 @@ public sealed class LocalizationTests
     [InlineData("RipSourceManual")]
     [InlineData("RipSourceNoMatch")]
     [InlineData("RipSourceOffline")]
+    [InlineData("RipSourceBusy")]
     [InlineData("RipSourceDisabled")]
     [InlineData("RipSourceMatches")]
     [InlineData("RipSourceLooking")]

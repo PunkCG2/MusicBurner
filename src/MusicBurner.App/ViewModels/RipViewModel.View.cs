@@ -108,7 +108,7 @@ public sealed partial class RipViewModel
 
     /// <summary>
     /// Where the names come from (design §5.1): <c>MusicBrainz ✓ · GB 1994 CD · 2 matches</c>, <c>CD-Text</c>,
-    /// <c>MusicBrainz: no match · CD-Text</c>, <c>Offline</c>, <c>Manual</c>...; empty without an audio disc.
+    /// <c>MusicBrainz: no match · CD-Text</c>, <c>Offline</c>, <c>MusicBrainz busy</c>, <c>Manual</c>...; empty without an audio disc.
     /// </summary>
     public string SourceLabel
     {
@@ -119,6 +119,7 @@ public sealed partial class RipViewModel
             {
                 LookupNote.NoMatch => _loc["RipSourceNoMatch"],
                 LookupNote.Offline => _loc["RipSourceOffline"],
+                LookupNote.Busy => _loc["RipSourceBusy"],
                 LookupNote.Disabled => _loc["RipSourceDisabled"],
                 _ => null,
             };

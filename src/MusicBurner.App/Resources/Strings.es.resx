@@ -447,6 +447,7 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="RipSourceManual" xml:space="preserve"><value>Manual</value></data>
   <data name="RipSourceNoMatch" xml:space="preserve"><value>MusicBrainz: sin coincidencia</value></data>
   <data name="RipSourceOffline" xml:space="preserve"><value>Sin conexión</value></data>
+  <data name="RipSourceBusy" xml:space="preserve"><value>MusicBrainz ocupado</value></data>
   <data name="RipSourceDisabled" xml:space="preserve"><value>Búsqueda en MusicBrainz desactivada</value></data>
   <data name="RipSourceMatches" xml:space="preserve"><value>{0} coincidencias</value></data>
   <data name="RipSourceLooking" xml:space="preserve"><value>Buscando el disco…</value></data>

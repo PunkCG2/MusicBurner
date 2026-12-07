@@ -304,6 +304,20 @@ public sealed class RipViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Busy_fills_from_cdtext_and_says_busy_not_offline()
+    {
+        _lookup.Next = new LookupResult(LookupStatus.Busy, []);
+        _engine.NextCdText = CdText();
+
+        var vm = await EnteredAsync();
+
+        vm.NameSource.Should().Be(RipNameSource.CdText);
+        vm.Note.Should().Be(LookupNote.Busy);
+        vm.SourceLabel.Should().Be(Localizer.Instance["RipSourceBusy"] + " · " + Localizer.Instance["RipSourceCdText"]);
+        _diag.Should().Contain(m => m.Contains("MusicBrainz", StringComparison.Ordinal) && m.Contains("Busy", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task Lookup_disabled_does_not_ask_musicbrainz()
     {
         _settings.MusicBrainzLookup = false;
@@ -812,7 +826,7 @@ public sealed class RipViewModelTests : IDisposable
         _lookup.Cover = [0xFF, 0xD8, 0xFF];
         var vm = await EnteredAsync();
 
-        foreach (var status in new[] { LookupStatus.Offline, LookupStatus.NoMatch })
+        foreach (var status in new[] { LookupStatus.Offline, LookupStatus.Busy, LookupStatus.NoMatch })
         {
             _lookup.Next = new LookupResult(status, []);
             await vm.LookUpAgainCommand.ExecuteAsync(null);
@@ -823,7 +837,12 @@ public sealed class RipViewModelTests : IDisposable
             vm.CoverBytes.Should().Equal(0xFF, 0xD8, 0xFF);
             vm.MatchCount.Should().Be(1, "the releases of the last successful lookup stay for Change…");
             vm.NameSource.Should().Be(RipNameSource.MusicBrainz);
-            vm.Note.Should().Be(status == LookupStatus.Offline ? LookupNote.Offline : LookupNote.NoMatch);
+            vm.Note.Should().Be(status switch
+            {
+                LookupStatus.Offline => LookupNote.Offline,
+                LookupStatus.Busy => LookupNote.Busy,
+                _ => LookupNote.NoMatch,
+            });
         }
     }
 

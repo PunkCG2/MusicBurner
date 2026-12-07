@@ -25,6 +25,15 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
     /// <summary>Minimum time between the starts of two MusicBrainz requests.</summary>
     public static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// Wait before the one retry of a request MusicBrainz answered busy (429, 503 or another 5xx) without a
+    /// <c>Retry-After</c>; a <c>Retry-After</c> is honoured up to <see cref="MaxBusyRetryDelay"/>.
+    /// </summary>
+    public static readonly TimeSpan BusyRetryDelay = TimeSpan.FromSeconds(2);
+
+    /// <summary>Longest wait before the retry, whatever <c>Retry-After</c> says.</summary>
+    public static readonly TimeSpan MaxBusyRetryDelay = TimeSpan.FromSeconds(5);
+
     private const string BaseUrl = "https://musicbrainz.org/ws/2/discid/";
     private const string Includes = "inc=artist-credits+recordings+labels&fmt=json";
 
@@ -57,11 +66,11 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
 
         if (discId is not null && DiscIdPattern().IsMatch(discId))
         {
-            var (outcome, doc) = await GetJsonAsync(
+            var (outcome, doc) = await GetJsonRetryingAsync(
                 $"{BaseUrl}{Uri.EscapeDataString(discId)}?{Includes}", ct).ConfigureAwait(false);
-            if (outcome == Outcome.Offline)
+            if (outcome is Outcome.Offline or Outcome.Busy)
             {
-                return new LookupResult(LookupStatus.Offline, []);
+                return new LookupResult(outcome == Outcome.Busy ? LookupStatus.Busy : LookupStatus.Offline, []);
             }
             using (doc)
             {
@@ -78,10 +87,10 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
             return new LookupResult(LookupStatus.NoMatch, []);
         }
 
-        var (tocOutcome, tocDoc) = await GetJsonAsync($"{BaseUrl}-?toc={toc}&{Includes}", ct).ConfigureAwait(false);
-        if (tocOutcome == Outcome.Offline)
+        var (tocOutcome, tocDoc) = await GetJsonRetryingAsync($"{BaseUrl}-?toc={toc}&{Includes}", ct).ConfigureAwait(false);
+        if (tocOutcome is Outcome.Offline or Outcome.Busy)
         {
-            return new LookupResult(LookupStatus.Offline, []);
+            return new LookupResult(tocOutcome == Outcome.Busy ? LookupStatus.Busy : LookupStatus.Offline, []);
         }
         using (tocDoc)
         {
@@ -103,10 +112,27 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
         Ok,
         NotFound,
         Offline,
+        Busy,
     }
 
-    /// <summary>One rate-limited GET. <c>Ok</c> comes with the parsed document.</summary>
-    private async Task<(Outcome, JsonDocument?)> GetJsonAsync(string url, CancellationToken ct)
+    /// <summary><see cref="GetJsonAsync"/>, asked once more after a busy answer (MusicBrainz's rate limit is 503).</summary>
+    private async Task<(Outcome, JsonDocument?)> GetJsonRetryingAsync(string url, CancellationToken ct)
+    {
+        var (outcome, doc, retryAfter) = await GetJsonAsync(url, ct).ConfigureAwait(false);
+        if (outcome != Outcome.Busy)
+        {
+            return (outcome, doc);
+        }
+
+        var wait = retryAfter is { } r && r > TimeSpan.Zero ? r : BusyRetryDelay;
+        await Task.Delay(wait < MaxBusyRetryDelay ? wait : MaxBusyRetryDelay, _time, ct).ConfigureAwait(false);
+        (outcome, doc, _) = await GetJsonAsync(url, ct).ConfigureAwait(false);
+        return (outcome, doc);
+    }
+
+    /// <summary>One rate-limited GET. <c>Ok</c> comes with the parsed document; <c>Busy</c> with the server's
+    /// <c>Retry-After</c>, when it sent one.</summary>
+    private async Task<(Outcome, JsonDocument?, TimeSpan?)> GetJsonAsync(string url, CancellationToken ct)
     {
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -139,30 +165,36 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
                         .ConfigureAwait(false);
                     if (body is null)
                     {
-                        return (Outcome.Offline, null);
+                        return (Outcome.Offline, null, null);
                     }
                     var doc = JsonDocument.Parse(body);
                     if (doc.RootElement.ValueKind != JsonValueKind.Object)
                     {
                         doc.Dispose();
-                        return (Outcome.Offline, null);
+                        return (Outcome.Offline, null, null);
                     }
-                    return (Outcome.Ok, doc);
+                    return (Outcome.Ok, doc, null);
                 }
 
-                // 503 is MusicBrainz's rate limit; 429 and every 5xx mean the service cannot answer now.
+                // 503 is MusicBrainz's rate limit; 429 and every 5xx mean the service is there but cannot answer now.
                 // Other 4xx (404 unknown Disc ID, 400 rejected query) mean "nothing for this disc".
-                return status is >= 400 and < 500 and not 429
-                    ? (Outcome.NotFound, null)
-                    : (Outcome.Offline, null);
+                if (status is 429 or >= 500)
+                {
+                    var retry = response.Headers.RetryAfter;
+                    var after = retry?.Delta ?? (retry?.Date is { } date ? date - _time.GetUtcNow() : null);
+                    return (Outcome.Busy, null, after);
+                }
+                return status is >= 400 and < 500
+                    ? (Outcome.NotFound, null, null)
+                    : (Outcome.Offline, null, null);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                return (Outcome.Offline, null); // Timed out.
+                return (Outcome.Offline, null, null); // Timed out.
             }
             catch (Exception e) when (e is HttpRequestException or IOException or JsonException)
             {
-                return (Outcome.Offline, null);
+                return (Outcome.Offline, null, null);
             }
         }
         finally
