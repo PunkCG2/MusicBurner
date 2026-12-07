@@ -183,16 +183,24 @@ public sealed partial class CdPlayer
         SetState(PlayerState.Loading);
         try
         {
-            if (_dev is null)
+            LoadDisc();
+        }
+        finally
+        {
+            // Whatever failed (opening the transport, ReadyWaiter giving up, a transport exception), never stay Loading.
+            if (_state == PlayerState.Loading)
             {
-                _transport = _open();
-                _dev = new MmcDevice(_transport);
+                SetState(PlayerState.NoDisc);
             }
         }
-        catch
+    }
+
+    private void LoadDisc()
+    {
+        if (_dev is null)
         {
-            SetState(PlayerState.NoDisc);
-            throw;
+            _transport = _open();
+            _dev = new MmcDevice(_transport);
         }
 
         var options = _options;
@@ -260,32 +268,43 @@ public sealed partial class CdPlayer
 
     private void Unload(bool eject)
     {
-        StopOutput();
-        _ring.Clear();
-        _toc = null;
-        _plan = null;
-        ForgetCdText();
-        if (eject && _dev is null)
+        try
         {
-            _transport = _open();
-            _dev = new MmcDevice(_transport);
-        }
+            StopOutput();
+            _ring.Clear();
+            _toc = null;
+            _plan = null;
+            ForgetCdText();
+            if (eject && _dev is null)
+            {
+                _transport = _open();
+                _dev = new MmcDevice(_transport);
+            }
 
-        RestoreSpeed();
-        if (eject)
+            RestoreSpeed();
+            if (eject)
+            {
+                try
+                {
+                    _dev!.StartStop(eject: true);
+                }
+                catch (OpticalException)
+                {
+                    // The drive refused (e.g. removal prevented by another app); the player is unloaded anyway.
+                }
+            }
+        }
+        finally
         {
             try
             {
-                _dev!.StartStop(eject: true);
+                CloseDevice();
             }
-            catch (OpticalException)
+            finally
             {
-                // The drive refused (e.g. removal prevented by another app); the player is unloaded anyway.
+                SetState(PlayerState.NoDisc); // even when opening, restoring the speed or ejecting threw
             }
         }
-
-        CloseDevice();
-        SetState(PlayerState.NoDisc);
     }
 
     private void CloseDevice()

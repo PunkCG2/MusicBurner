@@ -787,6 +787,50 @@ public sealed class CdPlayerTests
         Volatile.Read(ref calls).Should().Be(3);
     }
 
+    // ---- Load and unload never leave a transitional state ----
+
+    [Fact]
+    public async Task Load_failing_with_a_transport_exception_ends_NoDisc()
+    {
+        var t = AudioDisc();
+        t.ThrowWhen(c => IsReadToc0(c.Cdb), () => new IOException("transport gone"));
+        using var rig = new Rig(t);
+
+        var load = () => rig.Player.LoadAsync(CancellationToken.None);
+
+        await load.Should().ThrowAsync<IOException>();
+        rig.Player.State.Should().Be(PlayerState.NoDisc);
+    }
+
+    [Fact]
+    public async Task Load_when_the_drive_never_gets_ready_ends_NoDisc()
+    {
+        var t = new FakeTransport();
+        t.On(IsReadToc0, _ => FakeResponse.Check(2, 0x04, 0x01)); // becoming ready
+        t.On(0x00, FakeResponse.Check(4, 0x44, 0)); // TEST UNIT READY: hardware error, ReadyWaiter gives up
+        using var rig = new Rig(t);
+
+        var load = () => rig.Player.LoadAsync(CancellationToken.None);
+
+        await load.Should().ThrowAsync<OpticalException>();
+        rig.Player.State.Should().Be(PlayerState.NoDisc);
+    }
+
+    [Fact]
+    public async Task Eject_failing_with_a_transport_exception_still_ends_NoDisc()
+    {
+        var t = AudioDisc();
+        t.ThrowWhen(c => c.Opcode == 0x1B, () => new IOException("transport gone"));
+        using var rig = new Rig(t);
+        await rig.Player.LoadAsync(CancellationToken.None);
+
+        var eject = () => rig.Player.EjectAsync();
+
+        await eject.Should().ThrowAsync<IOException>();
+        rig.Player.State.Should().Be(PlayerState.NoDisc);
+        rig.Player.Toc.Should().BeNull();
+    }
+
     /// <summary>A player on a fake transport and output, recording alerts.</summary>
     private sealed class Rig : IDisposable
     {
