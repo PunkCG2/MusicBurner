@@ -96,7 +96,7 @@ Las del spec principal (§3) y las del spec del reproductor (§3), en particular
 ```
 
 - **Selector Burn / Play / Rip**: se bloquea mientras se quema, borra, verifica **o ripea**.
-- **Cabecera del álbum**: carátula, artista del álbum, álbum, año, género; todos editables. Una etiqueta indica el origen: `MusicBrainz ✓` (con país, año y formato de la edición elegida y el número de coincidencias), `CD-Text`, `MusicBrainz: sin coincidencia`, `Sin conexión` o `Manual`. Si MusicBrainz no dio datos y el CD-Text sí, la etiqueta dice `CD-Text` y añade el motivo (`MusicBrainz: sin coincidencia · CD-Text` o `Sin conexión · CD-Text`). "Cambiar…" vuelve a abrir el selector de ediciones. Pulsar la carátula permite elegir una imagen o quitarla.
+- **Cabecera del álbum**: carátula, artista del álbum, álbum, año, género; todos editables. Una etiqueta indica el origen: `MusicBrainz ✓` (con país, año y formato de la edición elegida y el número de coincidencias), `CD-Text`, `MusicBrainz: sin coincidencia`, `Sin conexión`, `MusicBrainz ocupado` o `Manual`. Si MusicBrainz no dio datos y el CD-Text sí, la etiqueta dice `CD-Text` y añade el motivo (`MusicBrainz: sin coincidencia · CD-Text`, `Sin conexión · CD-Text` o `MusicBrainz ocupado · CD-Text`). "Cambiar…" vuelve a abrir el selector de ediciones. Pulsar la carátula permite elegir una imagen o quitarla.
 - La cabecera también tiene la casilla **Recopilación** y los campos **Disco N de M** (§5.3).
 - **Tabla**: #, título, artista, duración, estado. Título y artista editables. El artista de pista se muestra solo si difiere del artista del álbum, o siempre en recopilaciones (decisión del builder). Las pistas de datos aparecen atenuadas con "Datos" y no se ripean.
 - **Casillas de pista**: no hay. Se ripea el disco entero (decisión propia: el objetivo es archivar).
@@ -141,6 +141,7 @@ Selector de ediciones (cuando MusicBrainz devuelve más de una):
 - **Saneado** (decisión propia): los caracteres que Windows no admite (`\ / : * ? " < > |` y de control) se cambian por `_`; se quitan los espacios y puntos finales; los nombres reservados (`CON`, `NUL`, `COM1`…) reciben un `_` al final; cada componente se recorta para que la ruta completa no pase de 240 caracteres. Las mismas reglas se aplican en Linux, para que una colección sea portable.
 - **Archivos existentes** (decisión propia): si alguno de los archivos que se van a escribir ya existe, se pregunta una vez antes de empezar: "Sobrescribir" o "Cancelar". Nunca se sobrescribe sin preguntar.
 - Ripear el mismo disco otra vez en el otro formato escribe en la misma carpeta del álbum, con otra extensión: no hay conflicto de nombres.
+- **Nombre temporal**: cada pista se escribe primero como `<stem>.part<ext>` en la carpeta del álbum (por ejemplo `01 - Título.part.flac`) y se renombra al nombre final al terminar (§6.3). Detener o perder el disco borra el de la pista en curso. Un cierre brusco (proceso terminado, corte de luz) puede dejar archivos `*.part.flac` / `*.part.mp3`: están incompletos o sin etiquetas, nunca se renombran y se pueden borrar a mano.
 
 ### 5.4 Opciones
 
@@ -193,7 +194,8 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 - **FLAC**: `compression_level` según Opciones (0–8), 16 bits, estéreo.
 - **MP3**: LAME. VBR: `AV_CODEC_FLAG_QSCALE` con `global_quality = V × FF_QP2LAMBDA`. CBR: `bit_rate` fijo. Cabecera Xing/LAME escrita por el muxer (el archivo de salida debe ser buscable).
 - **Etiquetas**: el muxer no escribe metadatos; después de codificar, `TagWriter` escribe título, artista, álbum, artista del álbum, año, género, número de pista y total, y la carátula. FLAC → Vorbis comments + bloque PICTURE; MP3 → ID3v2 nuevo con la versión por defecto de TagLib#. Si MusicBrainz dio los IDs de edición y grabación, se guardan también como `MUSICBRAINZ_ALBUMID` / `MUSICBRAINZ_TRACKID` (decisión propia; necesita una clave nueva en `ExtraKeys` y su escritura en `TagWriter`).
-- Se escribe primero a un nombre temporal en la misma carpeta y se renombra al terminar, para no dejar archivos a medias con el nombre final.
+- Se escribe primero a un nombre temporal en la misma carpeta, `<stem>.part<ext>` (por ejemplo `01 - Título.part.flac`), y se renombra al terminar, para no dejar archivos a medias con el nombre final. El temporal conserva la extensión de audio porque TagLib# elige el tipo de archivo por la extensión; por eso un cierre brusco puede dejar `*.part.flac` / `*.part.mp3` que parecen audio (incompletos o sin etiquetas, nunca renombrados; §5.3).
+- El PCM de la pista que se está leyendo va a un archivo temporal en `%TEMP%` (`Path.GetTempFileName`, una pista cada vez, hasta ~850 MB para una pista de 80 min) y se borra al codificarla. La comprobación de espacio antes de RIP (§5.2 paso 3) incluye ese volumen: si es el mismo que el de la carpeta base, se suman la estimación de los archivos y el PCM de la pista más larga; si es otro, cada volumen debe tener lo suyo.
 - `FfmpegLoaderTests` comprueba que los codificadores `flac` y `libmp3lame` están presentes y que la licencia sigue siendo LGPL.
 
 ### 6.4 MusicBrainz y Cover Art Archive
@@ -203,7 +205,7 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 - **Reglas del servicio**: como máximo 1 petición por segundo. `User-Agent` = `MusicBurner/<versión>`, **sin contacto** (usuario, opción B: el proyecto aún no tiene una URL pública). Riesgo aceptado: MusicBrainz puede limitar más a clientes sin contacto. El valor sale de una sola constante, para añadir la URL `( <url> )` cuando exista. **Nunca** datos personales del usuario (ni correo ni nombre) en el `User-Agent` ni en la consulta.
 - **Datos que salen**: solo el Disc ID o el TOC. Nada más del usuario.
 - **Carátula**: `GET https://coverartarchive.org/release/<mbid>/front-500`. Si falla, sin carátula, sin error. Se guarda en un temporal para `TagWriter` y se borra al terminar.
-- **Tiempo máximo** por petición: 10 s. Un error de red, un 503 (límite de peticiones) o un tiempo agotado se tratan como "Sin conexión": un aviso de una línea en la etiqueta de origen y escritura manual. Sin diálogos de error.
+- **Tiempo máximo** por petición: 10 s. Un error de red o un tiempo agotado se tratan como "Sin conexión". Un 429, un 503 (límite de peticiones) u otro 5xx significan que MusicBrainz está pero ocupado: la petición se repite una vez, tras el `Retry-After` del servidor (2 s si no lo manda, como máximo 5 s); si vuelve a contestar ocupado, la etiqueta dice "MusicBrainz ocupado". En los dos casos, un aviso de una línea en la etiqueta de origen, una línea en el registro de diagnóstico y escritura manual (o CD-Text). Sin diálogos de error. Motivo: el 2026-12-07 la búsqueda por TOC contestó 503 y la app mostró "Sin conexión" con la red funcionando.
 - **Datos no confiables**: la respuesta se trata como entrada externa. Los campos se recortan a una longitud razonable y pasan por el saneado de §5.3 antes de convertirse en rutas.
 
 ### 6.5 Coordinación con la unidad
@@ -244,7 +246,7 @@ Contenido:
     - desfase positivo, negativo y cero, incluido el relleno con ceros al principio y al final del disco;
     - límites de pista y CD-Extra.
   - `FfmpegEncoder`: codificar PCM sintético a FLAC y volver a decodificarlo con el decodificador existente da las mismas muestras; el MP3 se abre y dura lo esperado.
-  - `MusicBrainzClient` con un `HttpMessageHandler` simulado: una, varias y ninguna coincidencia; 503; tiempo agotado; `User-Agent`; límite de 1 petición por segundo; respuestas con nombres maliciosos (`..\`, caracteres de control).
+  - `MusicBrainzClient` con un `HttpMessageHandler` simulado: una, varias y ninguna coincidencia; 503 con reintento (y `Retry-After` limitado); tiempo agotado; `User-Agent`; límite de 1 petición por segundo; respuestas con nombres maliciosos (`..\`, caracteres de control).
   - `RipSession`: cancelación (borra el archivo a medias, conserva los terminados), archivos existentes, log.
   - ViewModel: cambio de modo, bloqueos, origen de los nombres, prioridad MusicBrainz sobre CD-Text, ediciones del usuario.
 - **Con hardware** (usuario presente, GU90N): un CD prensado que esté en MusicBrainz, uno con CD-Text y uno quemado por la app (por la diferencia de TOC no estará en MusicBrainz y debe caer en CD-Text). Comparar el FLAC de una pista de un CD quemado por la app con el archivo fuente, teniendo en cuenta el desfase. Un disco rayado para ver una pista sospechosa. Medir el tiempo de un ripeo completo.

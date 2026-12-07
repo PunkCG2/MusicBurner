@@ -98,5 +98,11 @@ public sealed class DeferredDriveWatcher : IDriveWatcher, IDisposable
         DrivesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnInnerChanged(object? sender, EventArgs e) => DrivesChanged?.Invoke(this, e);
+    private void OnInnerChanged(object? sender, EventArgs e)
+    {
+        var drives = Drives;
+        System.Diagnostics.Trace.TraceInformation(
+            $"Drive watcher: drives changed, {drives.Count} drive(s): {string.Join(", ", drives.Select(d => d.DisplayName))}.");
+        DrivesChanged?.Invoke(this, e);
+    }
 }

@@ -228,6 +228,74 @@ public sealed class TagWriterTests : IDisposable
         ((TagLib.Ogg.XiphComment)g.GetTag(TagTypes.Xiph, false)).GetFirstField("DATE").Should().Be("1997-05-12");
     }
 
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("flac")]
+    public void Write_TotalsAndMusicBrainzIds_RoundTrip(string ext)
+    {
+        var path = ext == "mp3" ? AudioFixtures.CreateMp3(_dir.Path) : AudioFixtures.CreateFlac(_dir.Path);
+
+        TagWriter.Write(path, new Dictionary<CdTextField, string?>(), new Dictionary<string, string?>
+        {
+            [ExtraKeys.TrackNumber] = "3",
+            [ExtraKeys.TrackCount] = "12",
+            [ExtraKeys.DiscNumber] = "2",
+            [ExtraKeys.DiscCount] = "3",
+            [ExtraKeys.MusicBrainzReleaseId] = "rel-id",
+            [ExtraKeys.MusicBrainzTrackId] = "rec-id",
+        });
+
+        using var f = TagLib.File.Create(path);
+        f.Tag.Track.Should().Be(3);
+        f.Tag.TrackCount.Should().Be(12);
+        f.Tag.Disc.Should().Be(2);
+        f.Tag.DiscCount.Should().Be(3);
+        f.Tag.MusicBrainzReleaseId.Should().Be("rel-id");
+        f.Tag.MusicBrainzTrackId.Should().Be("rec-id");
+    }
+
+    [Theory]
+    [InlineData("mp3")]
+    [InlineData("flac")]
+    public void Write_EmptyTotalsAndMusicBrainzIds_Clear(string ext)
+    {
+        var path = ext == "mp3" ? AudioFixtures.CreateMp3(_dir.Path) : AudioFixtures.CreateFlac(_dir.Path);
+        TagWriter.Write(path, new Dictionary<CdTextField, string?>(), new Dictionary<string, string?>
+        {
+            [ExtraKeys.TrackNumber] = "3",
+            [ExtraKeys.TrackCount] = "12",
+            [ExtraKeys.DiscCount] = "3",
+            [ExtraKeys.MusicBrainzReleaseId] = "rel-id",
+            [ExtraKeys.MusicBrainzTrackId] = "rec-id",
+        });
+
+        TagWriter.Write(path, new Dictionary<CdTextField, string?>(), new Dictionary<string, string?>
+        {
+            [ExtraKeys.TrackCount] = "",
+            [ExtraKeys.DiscCount] = null,
+            [ExtraKeys.MusicBrainzReleaseId] = "",
+            [ExtraKeys.MusicBrainzTrackId] = null,
+        });
+
+        using var f = TagLib.File.Create(path);
+        f.Tag.Track.Should().Be(3);
+        f.Tag.TrackCount.Should().Be(0);
+        f.Tag.DiscCount.Should().Be(0);
+        f.Tag.MusicBrainzReleaseId.Should().BeNull();
+        f.Tag.MusicBrainzTrackId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Write_InvalidTrackCount_Throws()
+    {
+        var path = AudioFixtures.CreateFlac(_dir.Path);
+
+        var act = () => TagWriter.Write(path, new Dictionary<CdTextField, string?>(),
+            new Dictionary<string, string?> { [ExtraKeys.TrackCount] = "-1" });
+
+        act.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public void Write_Id3_ClearingArranger_RemovesTiplRoleAndTpe4()
     {

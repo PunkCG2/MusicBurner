@@ -66,4 +66,51 @@ public sealed class LocalizationTests
             loc.Language = previous;
         }
     }
+
+    [Theory]
+    [InlineData("ModeRip")]
+    [InlineData("CloseRippingText")]
+    [InlineData("RipStopConfirmTitle")]
+    [InlineData("LcdRipTrack")]
+    [InlineData("LcdRipRead")]
+    [InlineData("LcdRipReread")]
+    [InlineData("LcdRipEncoding")]
+    [InlineData("LcdRipDisc")]
+    [InlineData("LcdRipEta")]
+    [InlineData("RipHeaderAlbumArtist")]
+    [InlineData("RipHeaderYear")]
+    [InlineData("RipCompilation")]
+    [InlineData("RipDiscOf")]
+    [InlineData("RipSourceMusicBrainz")]
+    [InlineData("RipSourceCdText")]
+    [InlineData("RipSourceManual")]
+    [InlineData("RipSourceNoMatch")]
+    [InlineData("RipSourceOffline")]
+    [InlineData("RipSourceBusy")]
+    [InlineData("RipSourceDisabled")]
+    [InlineData("RipSourceMatches")]
+    [InlineData("RipSourceLooking")]
+    [InlineData("RipChangeRelease")]
+    [InlineData("RipCoverChoose")]
+    [InlineData("ColStatus")]
+    [InlineData("ColArtist")]
+    [InlineData("RipFlacLevel")]
+    [InlineData("RipMp3Vbr")]
+    [InlineData("RipMp3Cbr")]
+    [InlineData("RipFolderChoose")]
+    [InlineData("RipLookUpAgain")]
+    [InlineData("RipStop")]
+    [InlineData("RipRip")]
+    [InlineData("RipPickerTitle")]
+    [InlineData("RipPickerNone")]
+    [InlineData("RipPickerCover")]
+    [InlineData("RipPickerSuggestions")]
+    [InlineData("RipNoTempSpace")]
+    [InlineData("RipOverwriteTitle")]
+    [InlineData("RipOverwriteText")]
+    public void RipModeKeys_ExistInBothLanguages(string key)
+    {
+        Strings("").Should().ContainKey(key);
+        Strings("es").Should().ContainKey(key);
+    }
 }

@@ -23,6 +23,7 @@ texts are reproduced in the appendices at the end of this file.
 | Component | Version | License | Source |
 |---|---|---|---|
 | FFmpeg (libavutil, libavcodec, libavformat, libswresample) | 9.0.3 | LGPL-2.1-or-later | https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz |
+| LAME (libmp3lame, statically linked inside `avcodec-63.dll`) | 3.100 | LGPL-2.0-or-later | https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz |
 | FFmpeg.AutoGen | 9.0.1.1 | MIT | https://github.com/Ruslan-B/FFmpeg.AutoGen |
 | miniaudio (in `mbaudio.dll`) | 0.11.26 | Public domain (Unlicense) or MIT-0, at your choice (see Appendix F) | https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz |
 | TagLib# (TagLibSharp) | 2.3.0 | LGPL-2.1-only | https://github.com/mono/taglib-sharp |
@@ -54,7 +55,8 @@ Fabrice Bellard, originator of the FFmpeg project.
 - **Build script:** `native/ffmpeg/build-win-x64.sh` in the MusicBurner source repository,
   which reproduces the shipped DLLs; build record in `native/ffmpeg/BUILDINFO-win-x64.txt`.
 - **License of this build:** `LGPL version 2.1 or later` (no `--enable-gpl`, no nonfree
-  components, no external libraries).
+  components). The only external library is LAME (LGPL-2.0-or-later, see below), linked
+  statically into `avcodec-63.dll` for the MP3 encoder.
 - **Compiler:** `x86_64-w64-mingw32-gcc (GCC) 13-win32` (Ubuntu packages
   `gcc-mingw-w64-x86-64-win32 13.2.0-6ubuntu1+26.1`,
   `binutils-mingw-w64-x86-64 2.45.90.20260125-1ubuntu1+13.3`,
@@ -67,17 +69,20 @@ Fabrice Bellard, originator of the FFmpeg project.
   --enable-decoder='mp3float,mp3,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,wmav1,wmav2,wmapro,wmalossless'
   --enable-decoder='pcm_u8,pcm_s16be,pcm_s24be,pcm_f64le,pcm_alaw,pcm_mulaw'
   --enable-demuxer='mp3,flac,wav,asf' --enable-parser='mpegaudio,flac' --enable-protocol=file
-  --enable-swresample --disable-avdevice --disable-swscale --disable-static --disable-doc
+  --enable-swresample --enable-libmp3lame --enable-encoder='flac,libmp3lame'
+  --enable-muxer='flac,mp3' --extra-cflags=-I../lame-win-x64/include
+  --extra-ldflags=-L../lame-win-x64/lib --disable-avdevice --disable-swscale --disable-static --disable-doc
   --disable-debug --disable-autodetect --enable-w32threads --pkg-config=false
   --enable-cross-compile --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32
   --extra-ldflags='-static-libgcc -Wl,--no-insert-timestamp'
   ```
 
 - **Shipped files** (SHA-256):
-  - `avutil-61.dll` `cf1e6e9429b6f02f7b24883dfcabf639dcc5a48c3f08cbbe5c7ad64d34eba89e`
-  - `swresample-7.dll` `4ed03c8f37ba0ebb00d9e275bb961e14ebc12f7cce598dbc6511a088ec7c73ef`
-  - `avcodec-63.dll` `63d4b3d006773074f5b4b1f94dbeec843f45ab1bcdf8478068e3f4d03ecd1df3`
-  - `avformat-63.dll` `0f67b20f6ac896d5843c714e8c9e32bc76218b64973c9839f35638731d158161`
+  - `avutil-61.dll` `ab73b78bd734b07d607c4f1d0fcb4b3028f53f7c8e26a9f6ab89cf470644c74d`
+  - `swresample-7.dll` `c9c1454e4caf0c3aa85dc9f225cfaf428973ab398a858f80a28f1d2dceff2283`
+  - `avcodec-63.dll` `4f70ad8d7dcff4c94bea8e16136939174daacefde0498bb64a43d5f538981612`
+    (includes LAME)
+  - `avformat-63.dll` `7d7f8ed268d28f824ee192912ca770a2f092b74ac1d285b02da2e087c9878460`
 
 **Using a modified FFmpeg.** The libraries are dynamically linked and kept as separate DLLs
 inside the executable. On first start they are extracted to
@@ -85,6 +90,26 @@ inside the executable. On first start they are extracted to
 variable is set), and MusicBurner loads them from there. To run MusicBurner with your own
 build of FFmpeg 9.0.x (same library major versions), start it once, then replace the four
 DLLs in that folder with yours. The extracted files are not overwritten on later starts.
+
+## LAME
+
+The MP3 encoder uses LAME (https://lame.sourceforge.io/), the LAME MP3 encoder library
+`libmp3lame`, under the GNU Library General Public License, version 2 or (at your option)
+any later version. This release uses it under the LGPL version 2.1 (Appendix A), as that
+"any later version" clause allows.
+Copyright (c) 1999-2000 Mark Taylor. Copyright (c) 2000-2005 Takehiro Tominaga.
+Copyright (c) 2000-2017 Robert Hegemann. Copyright (c) 2000-2005 Gabriel Bouvigne.
+(Header of `libmp3lame/lame.c` in LAME 3.100; the public header `include/lame.h` reads
+"Copyright (c) 1999 Mark Taylor". Other source files name further contributors.)
+
+- **Version:** LAME 3.100, unmodified upstream release.
+- **Corresponding source:** https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
+  (SHA-256 `ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e`).
+- **How it is linked:** built as a static library by `native/ffmpeg/build-win-x64.sh`
+  (`--enable-static --disable-shared --disable-frontend --disable-decoder CFLAGS=-O2`, same
+  compiler as FFmpeg) and linked into `avcodec-63.dll`. That DLL is replaceable as described
+  under FFmpeg above, so a modified LAME can be used by rebuilding `avcodec-63.dll` with the
+  same script.
 
 ## TagLib#
 

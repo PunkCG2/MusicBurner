@@ -16,7 +16,8 @@ public static class TagWriter
     /// <item><see cref="ExtraKeys.Cover"/> is an image path: it replaces the front cover ("" or null removes it); other pictures are kept.</item>
     /// <item>Year is not rewritten when it equals the stored year, so a full date (e.g. 1997-05-12) is not truncated.</item>
     /// <item>An existing ID3v2 tag keeps its version (v2.3 stays v2.3); a new ID3v2 tag uses TagLib#'s <c>Id3v2.Tag.DefaultVersion</c>.</item>
-    /// <item>Unknown Extra keys are ignored; numeric keys (<see cref="ExtraKeys.Year"/>, track and disc numbers) must parse as unsigned integers.</item>
+    /// <item>Unknown Extra keys are ignored; numeric keys (<see cref="ExtraKeys.Year"/>, track and disc numbers and totals) must parse as unsigned integers.</item>
+    /// <item><see cref="ExtraKeys.MusicBrainzReleaseId"/> and <see cref="ExtraKeys.MusicBrainzTrackId"/> go to TagLib#'s MusicBrainz properties.</item>
     /// </list>
     /// </summary>
     /// <exception cref="ArgumentException">A numeric Extra value is not an unsigned integer.</exception>
@@ -35,6 +36,8 @@ public static class TagWriter
         var year = ParseNumber(extra, ExtraKeys.Year);
         var track = ParseNumber(extra, ExtraKeys.TrackNumber);
         var discNumber = ParseNumber(extra, ExtraKeys.DiscNumber);
+        var trackCount = ParseNumber(extra, ExtraKeys.TrackCount);
+        var discCount = ParseNumber(extra, ExtraKeys.DiscCount);
         var hasCover = extra.TryGetValue(ExtraKeys.Cover, out var cover);
         if (!string.IsNullOrEmpty(cover) && !File.Exists(cover))
         {
@@ -83,9 +86,29 @@ public static class TagWriter
             tag.Track = t;
         }
 
+        if (trackCount is { } tc)
+        {
+            tag.TrackCount = tc;
+        }
+
         if (discNumber is { } d)
         {
             tag.Disc = d;
+        }
+
+        if (discCount is { } dc)
+        {
+            tag.DiscCount = dc;
+        }
+
+        if (extra.TryGetValue(ExtraKeys.MusicBrainzReleaseId, out var releaseId))
+        {
+            tag.MusicBrainzReleaseId = TagMapping.NullIfEmpty(releaseId);
+        }
+
+        if (extra.TryGetValue(ExtraKeys.MusicBrainzTrackId, out var trackId))
+        {
+            tag.MusicBrainzTrackId = TagMapping.NullIfEmpty(trackId);
         }
 
         if (hasCover)

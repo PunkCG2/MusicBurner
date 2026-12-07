@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using MusicBurner.App.Localization;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.Rip;
 
 namespace MusicBurner.App.Settings;
 
@@ -40,6 +42,9 @@ public sealed class AppSettings
 
     /// <summary>CD-Text language code for Spanish (EBU Tech 3264).</summary>
     public const byte CdTextLanguageSpanish = 0x0A;
+
+    /// <summary>Allowed read offset in samples (CD rip design §5.4).</summary>
+    public const int MinReadOffset = -3000, MaxReadOffset = 3000;
 
     /// <summary>Creates settings with defaults; the UI language follows <see cref="CultureInfo.CurrentUICulture"/>.</summary>
     public AppSettings() : this(CultureInfo.CurrentUICulture) { }
@@ -113,6 +118,39 @@ public sealed class AppSettings
 
     /// <summary>Seconds on each side of a track change in Across changes (2–15, 5 by default).</summary>
     public int AcrossChangeSeconds { get; set; } = DefaultAcrossChangeSeconds;
+
+    // --- Rip (CD rip design §5.4) ---
+
+    /// <summary>Base folder of rips; null = the user's Music folder (<see cref="Environment.SpecialFolder.MyMusic"/>).</summary>
+    public string? RipFolder { get; set; }
+
+    /// <summary>Output format of a rip; FLAC by default.</summary>
+    public RipFormat RipFormat { get; set; } = RipFormat.Flac;
+
+    /// <summary>FLAC compression level 0–8; 8 by default.</summary>
+    public int FlacLevel { get; set; } = 8;
+
+    /// <summary>MP3 rate control; VBR by default.</summary>
+    public Mp3Mode Mp3Mode { get; set; } = Mp3Mode.Vbr;
+
+    /// <summary>LAME VBR quality V0–V9; V0 by default.</summary>
+    public int Mp3VbrQuality { get; set; }
+
+    /// <summary>MP3 CBR bit rate in kbit/s, one of <see cref="EncodeSettings.CbrBitrates"/>; 320 by default.</summary>
+    public int Mp3CbrKbps { get; set; } = 320;
+
+    /// <summary>Read offset in samples per drive model, keyed <c>vendor|product</c> (<see cref="Services.RipDriveKey"/>).</summary>
+    public Dictionary<string, int> ReadOffsets { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>Look the disc up in MusicBrainz automatically; on by default.</summary>
+    public bool MusicBrainzLookup { get; set; } = true;
+
+    /// <summary>Format and quality of the next rip.</summary>
+    [JsonIgnore]
+    public EncodeSettings Encode => new(RipFormat, FlacLevel, Mp3Mode, Mp3VbrQuality, Mp3CbrKbps);
+
+    /// <summary>Saved read offset of the drive model <paramref name="driveKey"/> (<c>vendor|product</c>); 0 when none.</summary>
+    public int ReadOffsetFor(string driveKey) => ReadOffsets.TryGetValue(driveKey, out var o) ? o : 0;
 
     // --- Drive ---
 

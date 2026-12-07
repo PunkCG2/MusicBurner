@@ -369,7 +369,7 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="LcdPlayCdText" xml:space="preserve"><value>CD-TEXT</value></data>
   <data name="LcdSeekTip" xml:space="preserve"><value>Click or drag to move within the track</value></data>
   <data name="ColStart" xml:space="preserve"><value>Start</value></data>
-  <data name="ModeSelectorTip" xml:space="preserve"><value>Burn a project or play the disc in the drive</value></data>
+  <data name="ModeSelectorTip" xml:space="preserve"><value>Burn a project, play the disc in the drive or rip it</value></data>
   <data name="PlayPreviousTip" xml:space="preserve"><value>Previous track (Ctrl+Left)</value></data>
   <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
   <data name="PlayBackTip" xml:space="preserve"><value>Back 5 s</value></data>
@@ -383,4 +383,100 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="PlayNextTip" xml:space="preserve"><value>Next track (Ctrl+Right)</value></data>
   <data name="PlayIntroScanTip" xml:space="preserve"><value>Plays the start of each track</value></data>
   <data name="PlayAcrossChangesTip" xml:space="preserve"><value>Plays each change from one track to the next</value></data>
+  <data name="OptionsRip" xml:space="preserve"><value>Rip</value></data>
+  <data name="OptionsRipFolder" xml:space="preserve"><value>Base folder</value></data>
+  <data name="OptionsRipFolderChange" xml:space="preserve"><value>Change…</value></data>
+  <data name="OptionsRipFolderPickTitle" xml:space="preserve"><value>Choose the base folder for rips</value></data>
+  <data name="OptionsRipFormat" xml:space="preserve"><value>Format</value></data>
+  <data name="RipFormatFlac" xml:space="preserve"><value>FLAC</value></data>
+  <data name="RipFormatMp3" xml:space="preserve"><value>MP3</value></data>
+  <data name="OptionsFlacLevel" xml:space="preserve"><value>FLAC level</value></data>
+  <data name="OptionsFlacLevelHint" xml:space="preserve"><value>Every level is lossless: only the file size and the encoding time change.</value></data>
+  <data name="OptionsMp3Mode" xml:space="preserve"><value>MP3 mode</value></data>
+  <data name="Mp3ModeVbr" xml:space="preserve"><value>VBR (variable bit rate)</value></data>
+  <data name="Mp3ModeCbr" xml:space="preserve"><value>CBR (constant bit rate)</value></data>
+  <data name="OptionsMp3VbrQuality" xml:space="preserve"><value>VBR quality</value></data>
+  <data name="OptionsMp3CbrBitrate" xml:space="preserve"><value>Bit rate</value></data>
+  <data name="OptionsReadOffset" xml:space="preserve"><value>Read offset (samples)</value></data>
+  <data name="OptionsReadOffsetHint" xml:space="preserve"><value>Look up your drive in the AccurateRip drive offset list. One value per drive model.</value></data>
+  <data name="OptionsReadOffsetUnknown" xml:space="preserve"><value>Insert a disc in this drive to identify it; then its read offset can be set.</value></data>
+  <data name="OptionsMusicBrainzLookup" xml:space="preserve"><value>Look up the disc in MusicBrainz automatically</value></data>
+  <data name="OptionsRipLogs" xml:space="preserve"><value>Rip logs</value></data>
+  <data name="OptionsOpenFolder" xml:space="preserve"><value>Open folder</value></data>
+  <data name="RipUnknownArtist" xml:space="preserve"><value>Unknown Artist</value></data>
+  <data name="RipUnknownAlbum" xml:space="preserve"><value>Unknown Album</value></data>
+  <data name="RipTrackN" xml:space="preserve"><value>Track {0}</value></data>
+  <data name="RipStateWaiting" xml:space="preserve"><value>waiting</value></data>
+  <data name="RipStateRead" xml:space="preserve"><value>read {0} · {1}%</value></data>
+  <data name="RipStateReread" xml:space="preserve"><value>reread · {0}%</value></data>
+  <data name="RipStateEncoding" xml:space="preserve"><value>encoding</value></data>
+  <data name="RipStateMatched" xml:space="preserve"><value>✓ reads match</value></data>
+  <data name="RipStateSuspect" xml:space="preserve"><value>⚠ suspect</value></data>
+  <data name="RipStateCancelled" xml:space="preserve"><value>cancelled</value></data>
+  <data name="RipMatchedDetail" xml:space="preserve"><value>Reads match</value></data>
+  <data name="RipSuspectSectors" xml:space="preserve"><value>{0} sectors differ or are unreadable ({1} unreadable)</value></data>
+  <data name="RipSuspectCacheFlush" xml:space="preserve"><value>The drive cache could not be flushed (the disc is too small): a match may have come from the cache.</value></data>
+  <data name="RipSummaryOk" xml:space="preserve"><value>RIP OK · {0}/{1}</value></data>
+  <data name="RipSummarySuspect" xml:space="preserve"><value>RIP · {0} OK · {1} ⚠</value></data>
+  <data name="RipSummaryCancelled" xml:space="preserve"><value>RIP CANCELLED</value></data>
+  <data name="RipSummaryFailed" xml:space="preserve"><value>RIP ERROR</value></data>
+  <data name="RipDiscNumberRequired" xml:space="preserve"><value>Enter the disc number, from 1 to {0}.</value></data>
+  <data name="RipNoSpace" xml:space="preserve"><value>Not enough free space: {0} needed, {1} free.</value></data>
+  <data name="RipNoTempSpace" xml:space="preserve"><value>Not enough free space for the temporary audio in {2}: {0} needed, {1} free.</value></data>
+  <data name="RipFolderInvalid" xml:space="preserve"><value>The base folder is not valid or its path is too long.</value></data>
+  <data name="RipFailed" xml:space="preserve"><value>Rip failed: {0}</value></data>
+  <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>
+  <data name="CloseRippingText" xml:space="preserve"><value>A rip is running. Stop it and close? The tracks already ripped are kept; the track in progress is discarded.</value></data>
+  <data name="RipStopConfirmTitle" xml:space="preserve"><value>Stop the rip</value></data>
+  <data name="LcdRipTrack" xml:space="preserve"><value>RIP · TRACK</value></data>
+  <data name="LcdRipRead" xml:space="preserve"><value>READ {0}/2 · {1}%</value></data>
+  <data name="LcdRipReread" xml:space="preserve"><value>REREAD · {0}%</value></data>
+  <data name="LcdRipEncoding" xml:space="preserve"><value>ENCODING</value></data>
+  <data name="LcdRipDisc" xml:space="preserve"><value>DISC {0} · {1}</value></data>
+  <data name="LcdRipEta" xml:space="preserve"><value>ETA {0}</value></data>
+  <data name="LcdRipReadingTip" xml:space="preserve"><value>Reading the disc</value></data>
+  <data name="RipHeaderAlbumArtist" xml:space="preserve"><value>Album artist</value></data>
+  <data name="RipHeaderYear" xml:space="preserve"><value>Year</value></data>
+  <data name="RipCompilation" xml:space="preserve"><value>Compilation</value></data>
+  <data name="RipCompilationTip" xml:space="preserve"><value>Various artists: the files go under "Various Artists" and are named with each track's artist</value></data>
+  <data name="RipDisc" xml:space="preserve"><value>Disc</value></data>
+  <data name="RipDiscOf" xml:space="preserve"><value>of</value></data>
+  <data name="RipDiscTip" xml:space="preserve"><value>Disc number and number of discs of a multi-disc release; empty for a single disc</value></data>
+  <data name="RipSourceMusicBrainz" xml:space="preserve"><value>MusicBrainz ✓</value></data>
+  <data name="RipSourceCdText" xml:space="preserve"><value>CD-Text</value></data>
+  <data name="RipSourceManual" xml:space="preserve"><value>Manual</value></data>
+  <data name="RipSourceNoMatch" xml:space="preserve"><value>MusicBrainz: no match</value></data>
+  <data name="RipSourceOffline" xml:space="preserve"><value>Offline</value></data>
+  <data name="RipSourceBusy" xml:space="preserve"><value>MusicBrainz busy</value></data>
+  <data name="RipSourceDisabled" xml:space="preserve"><value>MusicBrainz lookup off</value></data>
+  <data name="RipSourceMatches" xml:space="preserve"><value>{0} matches</value></data>
+  <data name="RipSourceLooking" xml:space="preserve"><value>Looking the disc up…</value></data>
+  <data name="RipChangeRelease" xml:space="preserve"><value>Change…</value></data>
+  <data name="RipChangeReleaseTip" xml:space="preserve"><value>Choose another edition of this disc</value></data>
+  <data name="RipCoverTip" xml:space="preserve"><value>Click to choose a cover image or remove it</value></data>
+  <data name="RipCoverChoose" xml:space="preserve"><value>Choose image…</value></data>
+  <data name="RipCoverPickTitle" xml:space="preserve"><value>Choose the cover image</value></data>
+  <data name="ColArtist" xml:space="preserve"><value>Artist</value></data>
+  <data name="ColStatus" xml:space="preserve"><value>Status</value></data>
+  <data name="RipFormatTip" xml:space="preserve"><value>Format of the files (one per rip)</value></data>
+  <data name="RipQualityTip" xml:space="preserve"><value>Quality of the chosen format</value></data>
+  <data name="RipFlacLevel" xml:space="preserve"><value>Level {0}</value></data>
+  <data name="RipMp3Vbr" xml:space="preserve"><value>VBR V{0}</value></data>
+  <data name="RipMp3Cbr" xml:space="preserve"><value>CBR {0} kbps</value></data>
+  <data name="RipFolderChoose" xml:space="preserve"><value>…</value></data>
+  <data name="RipFolderTip" xml:space="preserve"><value>Base folder of the rips: Artist\Album\ is created inside it</value></data>
+  <data name="RipLookUpAgain" xml:space="preserve"><value>Look up again</value></data>
+  <data name="RipLookUpAgainTip" xml:space="preserve"><value>Look the disc up in MusicBrainz again</value></data>
+  <data name="RipStop" xml:space="preserve"><value>■ Stop</value></data>
+  <data name="RipStopTip" xml:space="preserve"><value>Stop the rip: the finished tracks are kept</value></data>
+  <data name="RipRip" xml:space="preserve"><value>● RIP</value></data>
+  <data name="RipRipTip" xml:space="preserve"><value>Rip the whole disc</value></data>
+  <data name="RipPickerTitle" xml:space="preserve"><value>Choose the edition</value></data>
+  <data name="RipPickerText" xml:space="preserve"><value>MusicBrainz knows several editions of this disc. Which one is it?</value></data>
+  <data name="RipPickerNone" xml:space="preserve"><value>None (type the names)</value></data>
+  <data name="RipPickerCover" xml:space="preserve"><value>cover ✓</value></data>
+  <data name="RipPickerSuggestions" xml:space="preserve"><value>No exact match: these are approximate matches (similar track lengths). Pick one only if it is this disc.</value></data>
+  <data name="RipOverwriteTitle" xml:space="preserve"><value>Replace files?</value></data>
+  <data name="RipOverwriteText" xml:space="preserve"><value>{0} files of this rip already exist. Replace them?
+{1}</value></data>
 </root>

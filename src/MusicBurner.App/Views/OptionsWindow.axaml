@@ -233,6 +233,74 @@
           </ComboBox>
         </Grid>
 
+        <!-- Rip (CD rip design §5.4, §6.6) -->
+        <TextBlock Classes="section" Text="{loc:Loc OptionsRip}" />
+        <Grid Classes="row" ColumnDefinitions="170,*,Auto">
+          <TextBlock Text="{loc:Loc OptionsRipFolder}" />
+          <TextBox Grid.Column="1" Text="{Binding RipFolder}" IsReadOnly="True" />
+          <Button Grid.Column="2" Classes="hifi" Margin="6,0,0,0"
+                  Content="{loc:Loc OptionsRipFolderChange}" Click="OnChooseRipFolder" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsRipFormat}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding RipFormats}" SelectedItem="{Binding SelectedRipFormat}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*" IsVisible="{Binding IsFlac}">
+          <TextBlock Text="{loc:Loc OptionsFlacLevel}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding FlacLevelChoices}" SelectedItem="{Binding FlacLevel}"
+                    ToolTip.Tip="{loc:Loc OptionsFlacLevelHint}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*" IsVisible="{Binding IsMp3}">
+          <TextBlock Text="{loc:Loc OptionsMp3Mode}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Mp3Modes}" SelectedItem="{Binding SelectedMp3Mode}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="vm:ILabeled"><TextBlock Text="{Binding Label}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*" IsVisible="{Binding IsMp3Vbr}">
+          <TextBlock Text="{loc:Loc OptionsMp3VbrQuality}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Mp3VbrQualityChoices}" SelectedItem="{Binding Mp3VbrQuality}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat='V{0}'}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*" IsVisible="{Binding IsMp3Cbr}">
+          <TextBlock Text="{loc:Loc OptionsMp3CbrBitrate}" />
+          <ComboBox Grid.Column="1" ItemsSource="{Binding Mp3CbrChoices}" SelectedItem="{Binding Mp3CbrKbps}">
+            <ComboBox.ItemTemplate>
+              <DataTemplate x:DataType="x:Int32"><TextBlock Text="{Binding StringFormat={}{0} kbps}" /></DataTemplate>
+            </ComboBox.ItemTemplate>
+          </ComboBox>
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Text="{loc:Loc OptionsReadOffset}" />
+          <NumericUpDown Grid.Column="1" HorizontalAlignment="Left" Width="160" Increment="1" FormatString="0"
+                         Minimum="{Binding MinReadOffset}" Maximum="{Binding MaxReadOffset}"
+                         Value="{Binding ReadOffsetValue}" IsEnabled="{Binding ReadOffsetEnabled}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <TextBlock Grid.Column="1" TextWrapping="Wrap" Text="{loc:Loc OptionsReadOffsetHint}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*" IsVisible="{Binding ReadOffsetUnknownDrive}">
+          <TextBlock Grid.Column="1" TextWrapping="Wrap" Foreground="{DynamicResource NoticeBrush}"
+                     Text="{loc:Loc OptionsReadOffsetUnknown}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*">
+          <CheckBox Grid.Column="1" Content="{loc:Loc OptionsMusicBrainzLookup}" IsChecked="{Binding MusicBrainzLookup}" />
+        </Grid>
+        <Grid Classes="row" ColumnDefinitions="170,*,Auto">
+          <TextBlock Text="{loc:Loc OptionsRipLogs}" />
+          <SelectableTextBlock Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Text="{Binding RipLogFolderPath}" />
+          <Button Grid.Column="2" Classes="hifi" Margin="6,0,0,0"
+                  Content="{loc:Loc OptionsOpenFolder}" Click="OnOpenRipLogs" />
+        </Grid>
+
         <!-- Save failure (neither the program folder nor ApplicationData is writable) -->
         <StackPanel IsVisible="{Binding HasSaveError}" Margin="0,14,0,0">
           <TextBlock Foreground="{DynamicResource NoticeBrush}" TextWrapping="Wrap" Text="{loc:Loc OptionsSaveError}" />

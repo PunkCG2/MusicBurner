@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using MusicBurner.Audio.Encoding;
 using MusicBurner.Audio.Native;
 using MusicBurner.Audio.Playback;
 using MusicBurner.App.Fakes;
@@ -8,12 +9,15 @@ using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using MusicBurner.Core.Audio;
 using MusicBurner.Core.CdText;
+using MusicBurner.Core.Metadata;
 using MusicBurner.Core.Model;
 using MusicBurner.Optical;
 using MusicBurner.Optical.Burn;
 using MusicBurner.Optical.Mmc;
 using MusicBurner.Optical.Play;
+using MusicBurner.Optical.Rip;
 using MusicBurner.Optical.Verify;
+using MusicBurner.Tags;
 
 namespace MusicBurner.App;
 
@@ -62,6 +66,7 @@ public static class Composition
         services.AddSingleton<LcdViewModel>();
         services.AddSingleton<ActionBarViewModel>();
         RegisterPlayer(services, demo);
+        RegisterRip(services, demo);
         services.AddSingleton<MainWindowViewModel>();
         return services.BuildServiceProvider();
     }
@@ -92,6 +97,41 @@ public static class Composition
             var monitor = sp.GetRequiredService<DriveMonitor>();
             return new PlayerViewModel(sp.GetRequiredService<ICdPlayer>(), sp.GetRequiredService<AppSettings>(),
                                        monitor.SuspendAsync);
+        });
+    }
+
+    /// <summary>
+    /// Rip mode (CD rip design §6.1): the rip engine over the selected drive (opened like the player's: at each read,
+    /// the drive selected now; the demo drive has no disc, so the demo shows NO DISC), FFmpeg encoders, the tagger,
+    /// MusicBrainz over one shared <see cref="HttpClient"/> (no cookies; the <c>User-Agent</c> carries the version without
+    /// its <c>+&lt;commit&gt;</c> build metadata, see <see cref="MusicBrainzClient.UserAgent"/>), the log folder beside the app and the view model, which
+    /// suspends the drive monitor while it reads and saves the settings it changes. The view model is resolved with
+    /// the window model, on the UI thread, and disposed with the provider.
+    /// </summary>
+    private static void RegisterRip(IServiceCollection services, bool demo)
+    {
+        // No cookie jar: MusicBrainz and the Cover Art Archive need none, and nothing is kept between requests.
+        services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler { UseCookies = false }));
+        services.AddSingleton<IReleaseLookup>(sp =>
+            new MusicBrainzClient(sp.GetRequiredService<HttpClient>(), BurnReportInfo.CurrentAppVersion));
+        services.AddSingleton<IRipEngine>(sp =>
+        {
+            var source = sp.GetRequiredService<DriveMediaSource>();
+            var settings = sp.GetRequiredService<AppSettings>();
+            Func<IMmcTransport> open = demo
+                ? () => throw new InvalidOperationException("The demo drive has no disc to rip.")
+                : () => source.Drives.Open(source.Select(settings)
+                                           ?? throw new InvalidOperationException("No drive to rip from."));
+            return new RipEngine(open, new FfmpegEncoderFactory(), new RipTagger());
+        });
+        services.AddSingleton(_ => new RipLogFolder());
+        services.AddSingleton(sp =>
+        {
+            var settings = sp.GetRequiredService<AppSettings>();
+            var store = sp.GetRequiredService<SettingsStore>();
+            return new RipViewModel(sp.GetRequiredService<IRipEngine>(), sp.GetRequiredService<IReleaseLookup>(), settings,
+                                    sp.GetRequiredService<RipLogFolder>(), sp.GetRequiredService<DriveMonitor>().SuspendAsync,
+                                    appVersion: BurnReportInfo.CurrentAppVersion, saveSettings: () => store.Save(settings));
         });
     }
 

@@ -7,6 +7,7 @@ using MusicBurner.App.Localization;
 using MusicBurner.App.Services;
 using MusicBurner.App.ViewModels;
 using MusicBurner.App.Views;
+using MusicBurner.Core.Metadata;
 using MusicBurner.Core.Project;
 using MusicBurner.Optical;
 
@@ -35,6 +36,12 @@ public partial class MainWindow : Window
             _vm.ActionBar.RecRequested -= OnRecRequested;
             _vm.ActionBar.CancelRequested -= OnCancelRequested;
             _vm.ActionBar.ActionFailed -= OnActionFailed;
+            if (_vm.Rip is { } oldRip)
+            {
+                oldRip.ConfirmOverwrite -= OnRipConfirmOverwrite;
+                oldRip.PickRelease -= OnRipPickRelease;
+                oldRip.PickCoverFile -= OnRipPickCover;
+            }
         }
 
         _vm = DataContext as MainWindowViewModel;
@@ -44,6 +51,13 @@ public partial class MainWindow : Window
             _vm.ActionBar.RecRequested += OnRecRequested;
             _vm.ActionBar.CancelRequested += OnCancelRequested;
             _vm.ActionBar.ActionFailed += OnActionFailed;
+            if (_vm.Rip is { } rip)
+            {
+                // The rip's questions are modal dialogs over this window (CD rip design §5.1, §5.3).
+                rip.ConfirmOverwrite += OnRipConfirmOverwrite;
+                rip.PickRelease += OnRipPickRelease;
+                rip.PickCoverFile += OnRipPickCover;
+            }
         }
 
         base.OnDataContextChanged(e);
@@ -134,10 +148,28 @@ public partial class MainWindow : Window
         }
     }
 
+    // ---- Rip mode (CD rip design §5) ---------------------------------------------------------------------
+
+    /// <summary>"Replace files?" before a rip that would overwrite files (once per rip); false cancels the rip.</summary>
+    private Task<bool> OnRipConfirmOverwrite(IReadOnlyList<string> files)
+    {
+        const int Shown = 10;
+        var loc = Localizer.Instance;
+        var names = string.Join(Environment.NewLine, files.Take(Shown).Select(Path.GetFileName));
+        if (files.Count > Shown) names += Environment.NewLine + "…";
+        return Dialogs.ConfirmAsync(this, loc["RipOverwriteTitle"], loc.Format("RipOverwriteText", files.Count, names));
+    }
+
+    /// <summary>The release picker; null is "None (type the names)".</summary>
+    private Task<ReleasePick?> OnRipPickRelease(ReleasePickRequest request) => ReleasePickerDialog.PickAsync(this, request);
+
+    /// <summary>Cover image file (JPEG or PNG); null when cancelled.</summary>
+    private Task<string?> OnRipPickCover() => Dialogs.PickImageFileAsync(this, Localizer.Instance["RipCoverPickTitle"]);
+
     /// <summary>Opens Options (footer button or a click on the drive status line, spec §9.1).</summary>
     private async void OnOptions(object? sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel vm || vm.IsBurning) return;
+        if (DataContext is not MainWindowViewModel vm || vm.IsDriveInUse) return;
         using var options = vm.CreateOptions();
         options.AppearanceChanged += (_, _) => (Application.Current as App)?.ApplyAppearance(vm.Settings);
         await new OptionsWindow { DataContext = options }.ShowDialog(this);
@@ -306,13 +338,15 @@ public partial class MainWindow : Window
         await Dialogs.ShowMessageAsync(this, title, text + Environment.NewLine + loc["TagsFailed"], details);
     }
 
-    /// <summary>Closing: confirm cancelling a running burn, then offer to save unsaved changes.</summary>
+    /// <summary>
+    /// Closing: confirm cancelling a running burn or stopping a running rip, then offer to save unsaved changes.
+    /// </summary>
     protected override async void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
         if (_closeConfirmed || _vm is null) return;
         var dirty = _vm.Session?.IsDirty == true;
-        if (!_vm.IsBurning && !dirty) return;
+        if (_vm.CloseConfirmTextKey is null && !dirty) return;
 
         e.Cancel = true;
         if (_busy) return;
@@ -337,6 +371,13 @@ public partial class MainWindow : Window
                         Trace.TraceError($"REC ended with an error while closing: {ex}");
                     }
                 }
+            }
+            else if (_vm.IsRipping)
+            {
+                // "Yes" stops the rip (the finished tracks are kept, the log is written) before the window closes.
+                var loc = Localizer.Instance;
+                if (!await Dialogs.ConfirmAsync(this, loc["RipStopConfirmTitle"], loc[_vm.CloseRippingTextKey])) return;
+                await _vm.StopRipAsync();
             }
 
             _busy = false;

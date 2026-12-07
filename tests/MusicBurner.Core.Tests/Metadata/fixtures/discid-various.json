@@ -1,0 +1,58 @@
+{
+  "id": "I5l9cCSFccLKFEKS.7wqSZAorPU-",
+  "sectors": 95462,
+  "offset-count": 2,
+  "offsets": [150, 15363],
+  "releases": [
+    {
+      "id": "7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e",
+      "title": "Compilation Hits",
+      "status": "Official",
+      "date": "2001",
+      "country": "XE",
+      "artist-credit": [
+        {
+          "name": "Various Artists",
+          "joinphrase": "",
+          "artist": {
+            "id": "89ad4ac3-39f7-470e-963a-56509c546377",
+            "name": "Various Artists",
+            "sort-name": "Various Artists",
+            "type": "Other"
+          }
+        }
+      ],
+      "label-info": [],
+      "cover-art-archive": { "artwork": false, "count": 0, "front": false, "back": false, "darkened": false },
+      "media": [
+        {
+          "position": 1,
+          "title": "",
+          "format": "CD",
+          "track-count": 2,
+          "discs": [ { "id": "I5l9cCSFccLKFEKS.7wqSZAorPU-", "sectors": 95462, "offset-count": 2, "offsets": [150, 15363] } ],
+          "tracks": [
+            {
+              "id": "c0000000-0000-4000-8000-000000000001",
+              "number": "1",
+              "position": 1,
+              "title": "Hit One",
+              "length": 180000,
+              "artist-credit": [ { "name": "Band One", "joinphrase": "", "artist": { "id": "55555555-5555-4555-8555-555555555555", "name": "Band One", "sort-name": "Band One" } } ],
+              "recording": { "id": "d0000000-0000-4000-8000-000000000001", "title": "Hit One", "length": 180000 }
+            },
+            {
+              "id": "c0000000-0000-4000-8000-000000000002",
+              "number": "2",
+              "position": 2,
+              "title": "Hit Two",
+              "length": 190000,
+              "artist-credit": [ { "name": "Band Two", "joinphrase": "", "artist": { "id": "66666666-6666-4666-8666-666666666666", "name": "Band Two", "sort-name": "Band Two" } } ],
+              "recording": { "id": "d0000000-0000-4000-8000-000000000002", "title": "Hit Two", "length": 190000 }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

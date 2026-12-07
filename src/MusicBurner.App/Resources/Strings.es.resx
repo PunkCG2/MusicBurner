@@ -369,7 +369,7 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="LcdPlayCdText" xml:space="preserve"><value>CD-TEXT</value></data>
   <data name="LcdSeekTip" xml:space="preserve"><value>Pulsa o arrastra para moverte por la pista</value></data>
   <data name="ColStart" xml:space="preserve"><value>Inicio</value></data>
-  <data name="ModeSelectorTip" xml:space="preserve"><value>Grabar un proyecto o escuchar el disco de la unidad</value></data>
+  <data name="ModeSelectorTip" xml:space="preserve"><value>Grabar un proyecto, escuchar el disco de la unidad o ripearlo</value></data>
   <data name="PlayPreviousTip" xml:space="preserve"><value>Pista anterior (Ctrl+Izquierda)</value></data>
   <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
   <data name="PlayBackTip" xml:space="preserve"><value>Retroceder 5 s</value></data>
@@ -383,4 +383,100 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="PlayNextTip" xml:space="preserve"><value>Pista siguiente (Ctrl+Derecha)</value></data>
   <data name="PlayIntroScanTip" xml:space="preserve"><value>Reproduce el inicio de cada pista</value></data>
   <data name="PlayAcrossChangesTip" xml:space="preserve"><value>Reproduce cada cambio de una pista a la siguiente</value></data>
+  <data name="OptionsRip" xml:space="preserve"><value>Ripeo</value></data>
+  <data name="OptionsRipFolder" xml:space="preserve"><value>Carpeta base</value></data>
+  <data name="OptionsRipFolderChange" xml:space="preserve"><value>Cambiar…</value></data>
+  <data name="OptionsRipFolderPickTitle" xml:space="preserve"><value>Elige la carpeta base de los ripeos</value></data>
+  <data name="OptionsRipFormat" xml:space="preserve"><value>Formato</value></data>
+  <data name="RipFormatFlac" xml:space="preserve"><value>FLAC</value></data>
+  <data name="RipFormatMp3" xml:space="preserve"><value>MP3</value></data>
+  <data name="OptionsFlacLevel" xml:space="preserve"><value>Nivel FLAC</value></data>
+  <data name="OptionsFlacLevelHint" xml:space="preserve"><value>Todos los niveles son sin pérdidas: solo cambian el tamaño del archivo y el tiempo de codificación.</value></data>
+  <data name="OptionsMp3Mode" xml:space="preserve"><value>Modo MP3</value></data>
+  <data name="Mp3ModeVbr" xml:space="preserve"><value>VBR (tasa variable)</value></data>
+  <data name="Mp3ModeCbr" xml:space="preserve"><value>CBR (tasa constante)</value></data>
+  <data name="OptionsMp3VbrQuality" xml:space="preserve"><value>Calidad VBR</value></data>
+  <data name="OptionsMp3CbrBitrate" xml:space="preserve"><value>Tasa de bits</value></data>
+  <data name="OptionsReadOffset" xml:space="preserve"><value>Desfase de lectura (muestras)</value></data>
+  <data name="OptionsReadOffsetHint" xml:space="preserve"><value>Busca tu unidad en la lista de desfases de AccurateRip. Un valor por modelo de unidad.</value></data>
+  <data name="OptionsReadOffsetUnknown" xml:space="preserve"><value>Inserta un disco en esta unidad para identificarla; después podrás fijar su desfase de lectura.</value></data>
+  <data name="OptionsMusicBrainzLookup" xml:space="preserve"><value>Buscar en MusicBrainz automáticamente</value></data>
+  <data name="OptionsRipLogs" xml:space="preserve"><value>Logs del ripeo</value></data>
+  <data name="OptionsOpenFolder" xml:space="preserve"><value>Abrir carpeta</value></data>
+  <data name="RipUnknownArtist" xml:space="preserve"><value>Artista desconocido</value></data>
+  <data name="RipUnknownAlbum" xml:space="preserve"><value>Álbum desconocido</value></data>
+  <data name="RipTrackN" xml:space="preserve"><value>Pista {0}</value></data>
+  <data name="RipStateWaiting" xml:space="preserve"><value>en espera</value></data>
+  <data name="RipStateRead" xml:space="preserve"><value>lectura {0} · {1}%</value></data>
+  <data name="RipStateReread" xml:space="preserve"><value>relectura · {0}%</value></data>
+  <data name="RipStateEncoding" xml:space="preserve"><value>codificando</value></data>
+  <data name="RipStateMatched" xml:space="preserve"><value>✓ lecturas coinciden</value></data>
+  <data name="RipStateSuspect" xml:space="preserve"><value>⚠ sospechosa</value></data>
+  <data name="RipStateCancelled" xml:space="preserve"><value>cancelada</value></data>
+  <data name="RipMatchedDetail" xml:space="preserve"><value>Las lecturas coinciden</value></data>
+  <data name="RipSuspectSectors" xml:space="preserve"><value>{0} sectores difieren o son ilegibles ({1} ilegibles)</value></data>
+  <data name="RipSuspectCacheFlush" xml:space="preserve"><value>No se pudo vaciar la caché de la unidad (el disco es demasiado pequeño): una coincidencia puede venir de la caché.</value></data>
+  <data name="RipSummaryOk" xml:space="preserve"><value>RIP OK · {0}/{1}</value></data>
+  <data name="RipSummarySuspect" xml:space="preserve"><value>RIP · {0} OK · {1} ⚠</value></data>
+  <data name="RipSummaryCancelled" xml:space="preserve"><value>RIP CANCELADO</value></data>
+  <data name="RipSummaryFailed" xml:space="preserve"><value>ERROR DE RIPEO</value></data>
+  <data name="RipDiscNumberRequired" xml:space="preserve"><value>Escribe el número de disco, del 1 al {0}.</value></data>
+  <data name="RipNoSpace" xml:space="preserve"><value>No hay espacio libre suficiente: hacen falta {0} y hay {1}.</value></data>
+  <data name="RipNoTempSpace" xml:space="preserve"><value>No hay espacio libre suficiente para el audio temporal en {2}: hacen falta {0} y hay {1}.</value></data>
+  <data name="RipFolderInvalid" xml:space="preserve"><value>La carpeta base no es válida o su ruta es demasiado larga.</value></data>
+  <data name="RipFailed" xml:space="preserve"><value>El ripeo falló: {0}</value></data>
+  <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>
+  <data name="CloseRippingText" xml:space="preserve"><value>Hay un ripeo en curso. ¿Detenerlo y cerrar? Las pistas ya ripeadas se conservan; la pista en curso se descarta.</value></data>
+  <data name="RipStopConfirmTitle" xml:space="preserve"><value>Detener el ripeo</value></data>
+  <data name="LcdRipTrack" xml:space="preserve"><value>RIP · PISTA</value></data>
+  <data name="LcdRipRead" xml:space="preserve"><value>LECTURA {0}/2 · {1}%</value></data>
+  <data name="LcdRipReread" xml:space="preserve"><value>RELECTURA · {0}%</value></data>
+  <data name="LcdRipEncoding" xml:space="preserve"><value>CODIFICANDO</value></data>
+  <data name="LcdRipDisc" xml:space="preserve"><value>DISCO {0} · {1}</value></data>
+  <data name="LcdRipEta" xml:space="preserve"><value>RESTA {0}</value></data>
+  <data name="LcdRipReadingTip" xml:space="preserve"><value>Leyendo el disco</value></data>
+  <data name="RipHeaderAlbumArtist" xml:space="preserve"><value>Artista del álbum</value></data>
+  <data name="RipHeaderYear" xml:space="preserve"><value>Año</value></data>
+  <data name="RipCompilation" xml:space="preserve"><value>Recopilación</value></data>
+  <data name="RipCompilationTip" xml:space="preserve"><value>Varios artistas: los archivos van a "Various Artists" y se nombran con el artista de cada pista</value></data>
+  <data name="RipDisc" xml:space="preserve"><value>Disco</value></data>
+  <data name="RipDiscOf" xml:space="preserve"><value>de</value></data>
+  <data name="RipDiscTip" xml:space="preserve"><value>Número de disco y número de discos de una edición de varios discos; vacío para un solo disco</value></data>
+  <data name="RipSourceMusicBrainz" xml:space="preserve"><value>MusicBrainz ✓</value></data>
+  <data name="RipSourceCdText" xml:space="preserve"><value>CD-Text</value></data>
+  <data name="RipSourceManual" xml:space="preserve"><value>Manual</value></data>
+  <data name="RipSourceNoMatch" xml:space="preserve"><value>MusicBrainz: sin coincidencia</value></data>
+  <data name="RipSourceOffline" xml:space="preserve"><value>Sin conexión</value></data>
+  <data name="RipSourceBusy" xml:space="preserve"><value>MusicBrainz ocupado</value></data>
+  <data name="RipSourceDisabled" xml:space="preserve"><value>Búsqueda en MusicBrainz desactivada</value></data>
+  <data name="RipSourceMatches" xml:space="preserve"><value>{0} coincidencias</value></data>
+  <data name="RipSourceLooking" xml:space="preserve"><value>Buscando el disco…</value></data>
+  <data name="RipChangeRelease" xml:space="preserve"><value>Cambiar…</value></data>
+  <data name="RipChangeReleaseTip" xml:space="preserve"><value>Elegir otra edición de este disco</value></data>
+  <data name="RipCoverTip" xml:space="preserve"><value>Pulsa para elegir una imagen de carátula o quitarla</value></data>
+  <data name="RipCoverChoose" xml:space="preserve"><value>Elegir imagen…</value></data>
+  <data name="RipCoverPickTitle" xml:space="preserve"><value>Elegir la imagen de carátula</value></data>
+  <data name="ColArtist" xml:space="preserve"><value>Artista</value></data>
+  <data name="ColStatus" xml:space="preserve"><value>Estado</value></data>
+  <data name="RipFormatTip" xml:space="preserve"><value>Formato de los archivos (uno por ripeo)</value></data>
+  <data name="RipQualityTip" xml:space="preserve"><value>Calidad del formato elegido</value></data>
+  <data name="RipFlacLevel" xml:space="preserve"><value>Nivel {0}</value></data>
+  <data name="RipMp3Vbr" xml:space="preserve"><value>VBR V{0}</value></data>
+  <data name="RipMp3Cbr" xml:space="preserve"><value>CBR {0} kbps</value></data>
+  <data name="RipFolderChoose" xml:space="preserve"><value>…</value></data>
+  <data name="RipFolderTip" xml:space="preserve"><value>Carpeta base de los ripeos: dentro se crea Artista\Álbum\</value></data>
+  <data name="RipLookUpAgain" xml:space="preserve"><value>Buscar de nuevo</value></data>
+  <data name="RipLookUpAgainTip" xml:space="preserve"><value>Buscar el disco en MusicBrainz otra vez</value></data>
+  <data name="RipStop" xml:space="preserve"><value>■ Detener</value></data>
+  <data name="RipStopTip" xml:space="preserve"><value>Detener el ripeo: las pistas terminadas se conservan</value></data>
+  <data name="RipRip" xml:space="preserve"><value>● RIP</value></data>
+  <data name="RipRipTip" xml:space="preserve"><value>Ripear el disco entero</value></data>
+  <data name="RipPickerTitle" xml:space="preserve"><value>Elegir la edición</value></data>
+  <data name="RipPickerText" xml:space="preserve"><value>MusicBrainz conoce varias ediciones de este disco. ¿Cuál es?</value></data>
+  <data name="RipPickerNone" xml:space="preserve"><value>Ninguna (escribir los nombres)</value></data>
+  <data name="RipPickerCover" xml:space="preserve"><value>carátula ✓</value></data>
+  <data name="RipPickerSuggestions" xml:space="preserve"><value>Sin coincidencia exacta: son coincidencias aproximadas (duraciones de pista parecidas). Elige una solo si es este disco.</value></data>
+  <data name="RipOverwriteTitle" xml:space="preserve"><value>¿Reemplazar archivos?</value></data>
+  <data name="RipOverwriteText" xml:space="preserve"><value>Ya existen {0} archivos de este ripeo. ¿Reemplazarlos?
+{1}</value></data>
 </root>

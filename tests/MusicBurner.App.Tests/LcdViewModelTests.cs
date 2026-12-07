@@ -1,9 +1,12 @@
 using System.Globalization;
 using MusicBurner.App.Fakes;
 using MusicBurner.App.Localization;
+using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
 using MusicBurner.Optical;
+using MusicBurner.Optical.Play;
+using MusicBurner.Optical.Rip;
 
 namespace MusicBurner.App.Tests;
 
@@ -367,5 +370,100 @@ public sealed class LcdViewModelTests : IDisposable
 
         changed.Count(n => n == nameof(LcdViewModel.IsPercentScale)).Should().Be(2);
         changed.Should().Contain(nameof(LcdViewModel.IsVerifying));
+    }
+
+    [Fact]
+    public async Task Rip_face_shows_track_pass_and_summary()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "mb-lcd-rip-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(root, "exe"));
+        try
+        {
+            var settings = new AppSettings(CultureInfo.InvariantCulture) { RipFolder = Path.Combine(root, "Music"), EjectWhenDone = false };
+            var engine = new FakeRipEngine
+            {
+                // Two audio tracks: 2:00 + 2:00.
+                NextInfo = new RipDiscInfo(new DiscToc([new TocTrack(1, 0, true, 9000), new TocTrack(2, 9000, true, 18000)], 18000),
+                                           "VENDOR PRODUCT", "1.00", "VENDOR|PRODUCT"),
+            };
+            using var rip = NoUiContext.Create(() => new RipViewModel(engine, new FakeReleaseLookup(), settings,
+                new RipLogFolder(Path.Combine(root, "exe"), Path.Combine(root, "appdata")),
+                () => Task.FromResult<IDisposable>(new NoScope()), Localizer.Instance, _ => { }, freeSpace: _ => long.MaxValue));
+
+            _lcd.RipFace = rip;
+            _lcd.IsRipFace = true;
+            _lcd.RipFace.Should().BeSameAs(rip);
+
+            rip.LcdStatusText.Should().Be("NO DISC");
+            rip.LcdTrackText.Should().Be("--");
+
+            await rip.EnterAsync();
+            rip.AlbumArtist = "Los Faros";
+
+            rip.LcdStatusText.Should().Be("RIP · TRACK");
+            rip.LcdDiscText.Should().Be("DISC 4:00 · 2 TRACKS");
+            rip.LcdPassText.Should().BeEmpty();
+            rip.IsLcdReading.Should().BeFalse();
+            rip.LcdTitleLine.Should().Be("LOS FAROS");
+
+            var gate = new TaskCompletionSource();
+            IProgress<RipProgress>? ticks = null;
+            engine.Rip = async (job, progress, _) =>
+            {
+                ticks = progress;
+                progress!.Report(new RipProgress(2, RipTrackState.Reading2, 0.62, 0.81, TimeSpan.FromSeconds(700)));
+                await gate.Task;
+                return FakeRipEngine.AllMatched(job);
+            };
+            var run = rip.RipCommand.ExecuteAsync(null);
+
+            rip.LcdTrackText.Should().Be("02");
+            rip.LcdPassText.Should().Be("READ 2/2 · 62%");
+            rip.IsLcdReading.Should().BeTrue("the ● shows while the drive reads");
+            rip.LcdTitleLine.Should().Be("Los Faros — Track 02");
+            rip.LcdEtaText.Should().Be("ETA 11:40");
+            rip.DiscFraction.Should().BeApproximately(0.81, 1e-9);
+
+            // The next tick of the same track: only the fractions move, and the LCD follows.
+            var raised = new List<string?>();
+            rip.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+            ticks!.Report(new RipProgress(2, RipTrackState.Reading2, 0.70, 0.85, TimeSpan.FromSeconds(650)));
+            rip.LcdPassText.Should().Be("READ 2/2 · 70%");
+            raised.Should().Contain(nameof(RipViewModel.LcdPassText)).And.Contain(nameof(RipViewModel.IsLcdReading));
+
+            engine.Rip = null;
+            gate.SetResult();
+            await run;
+
+            rip.LcdTitleLine.Should().Be("RIP OK · 2/2");
+            rip.LcdPassText.Should().BeEmpty();
+            rip.IsLcdReading.Should().BeFalse();
+            rip.LcdTrackText.Should().Be("--");
+            rip.LcdEtaText.Should().BeEmpty();
+
+            Localizer.Instance.Language = "es";
+            rip.LcdStatusText.Should().Be("RIP · PISTA");
+            Localizer.Instance.Language = "en";
+
+            engine.NextInfo = engine.NextInfo with { Toc = new DiscToc([new TocTrack(1, 0, false, 9000)], 9000) };
+            await rip.OnMediaChangedAsync();
+            rip.LcdStatusText.Should().Be("NOT AN AUDIO CD");
+            rip.LcdDiscText.Should().BeEmpty();
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch (IOException)
+            {
+            }
+        }
+    }
+
+    private sealed class NoScope : IDisposable
+    {
+        public void Dispose() { }
     }
 }
