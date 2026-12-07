@@ -1,5 +1,7 @@
 # MusicBurner
 
+**English** · [Español](README.es.md)
+
 A portable Windows app for **audio CDs**: burn them with CD-Text, play them, and rip them to FLAC or MP3.
 
 - **Burn** Red Book audio CDs in Disc-At-Once from MP3, FLAC, WAV and WMA files, with CD-Text that car stereos and
