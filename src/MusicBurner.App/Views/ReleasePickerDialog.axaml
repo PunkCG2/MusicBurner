@@ -12,11 +12,14 @@
         Background="{DynamicResource DialogBrush}"
         Foreground="{DynamicResource DialogForegroundBrush}">
   <!-- CD rip design §5.1: one line per edition (album — artist · country · year · format · label · cover ✓) and
-       "None (type the names)". OK applies the selected line; Cancel or closing the window is "None". -->
+       "None (type the names)". The applied edition is preselected ("Change…"); approximate matches (TOC suggestions)
+       preselect "None" and say so. OK applies the selected line; Cancel, Esc or closing the window changes nothing. -->
   <StackPanel Margin="16" Spacing="10" MinWidth="460" MaxWidth="640">
     <TextBlock Text="{loc:Loc RipPickerText}" TextWrapping="Wrap" />
-    <ListBox x:Name="List" ItemsSource="{Binding Options}" SelectedIndex="0" MaxHeight="320"
-             DoubleTapped="OnDoubleTapped">
+    <TextBlock Text="{loc:Loc RipPickerSuggestions}" TextWrapping="Wrap" FontStyle="Italic"
+               IsVisible="{Binding AreSuggestions}" />
+    <ListBox x:Name="List" ItemsSource="{Binding Options}"
+             MaxHeight="320" DoubleTapped="OnDoubleTapped">
       <ListBox.ItemTemplate>
         <DataTemplate x:DataType="v:ReleaseOption">
           <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Label}" />

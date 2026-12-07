@@ -161,7 +161,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The release picker; null is "None (type the names)".</summary>
-    private Task<MbRelease?> OnRipPickRelease(IReadOnlyList<MbRelease> releases) => ReleasePickerDialog.PickAsync(this, releases);
+    private Task<ReleasePick?> OnRipPickRelease(ReleasePickRequest request) => ReleasePickerDialog.PickAsync(this, request);
 
     /// <summary>Cover image file (JPEG or PNG); null when cancelled.</summary>
     private Task<string?> OnRipPickCover() => Dialogs.PickImageFileAsync(this, Localizer.Instance["RipCoverPickTitle"]);

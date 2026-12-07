@@ -472,7 +472,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
             if (Mode == AppMode.Play) _ = SyncPlayerAsync(mediumChanged: false);
         }
 
-        // A drive chosen in Options while in Rip mode: the rip reads that drive.
+        // Folder, format and quality changed in Options reach the Rip bar; a drive chosen in Options while in Rip mode:
+        // the rip reads that drive.
+        Rip?.ApplyOptions();
         if (Mode == AppMode.Rip) _ = SyncPlayerAsync(mediumChanged: false);
 
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))

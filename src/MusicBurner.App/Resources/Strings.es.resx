@@ -422,6 +422,7 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="RipSummaryFailed" xml:space="preserve"><value>ERROR DE RIPEO</value></data>
   <data name="RipDiscNumberRequired" xml:space="preserve"><value>Escribe el número de disco, del 1 al {0}.</value></data>
   <data name="RipNoSpace" xml:space="preserve"><value>No hay espacio libre suficiente: hacen falta {0} y hay {1}.</value></data>
+  <data name="RipNoTempSpace" xml:space="preserve"><value>No hay espacio libre suficiente para el audio temporal en {2}: hacen falta {0} y hay {1}.</value></data>
   <data name="RipFolderInvalid" xml:space="preserve"><value>La carpeta base no es válida o su ruta es demasiado larga.</value></data>
   <data name="RipFailed" xml:space="preserve"><value>El ripeo falló: {0}</value></data>
   <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>
@@ -473,6 +474,7 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="RipPickerText" xml:space="preserve"><value>MusicBrainz conoce varias ediciones de este disco. ¿Cuál es?</value></data>
   <data name="RipPickerNone" xml:space="preserve"><value>Ninguna (escribir los nombres)</value></data>
   <data name="RipPickerCover" xml:space="preserve"><value>carátula ✓</value></data>
+  <data name="RipPickerSuggestions" xml:space="preserve"><value>Sin coincidencia exacta: son coincidencias aproximadas (duraciones de pista parecidas). Elige una solo si es este disco.</value></data>
   <data name="RipOverwriteTitle" xml:space="preserve"><value>¿Reemplazar archivos?</value></data>
   <data name="RipOverwriteText" xml:space="preserve"><value>Ya existen {0} archivos de este ripeo. ¿Reemplazarlos?
 {1}</value></data>
