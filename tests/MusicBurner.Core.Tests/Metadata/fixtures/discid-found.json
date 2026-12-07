@@ -1,0 +1,149 @@
+{
+  "id": "I5l9cCSFccLKFEKS.7wqSZAorPU-",
+  "sectors": 95462,
+  "offset-count": 3,
+  "offsets": [150, 15363, 32314],
+  "releases": [
+    {
+      "id": "6a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+      "title": "Double Album",
+      "status": "Official",
+      "quality": "normal",
+      "date": "1994-03-01",
+      "country": "GB",
+      "barcode": "0123456789012",
+      "disambiguation": "",
+      "artist-credit": [
+        {
+          "name": "Artist A",
+          "joinphrase": " & ",
+          "artist": {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "Artist A",
+            "sort-name": "A, Artist",
+            "disambiguation": ""
+          }
+        },
+        {
+          "name": "Artist B",
+          "joinphrase": "",
+          "artist": {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "Artist B",
+            "sort-name": "B, Artist",
+            "disambiguation": ""
+          }
+        }
+      ],
+      "label-info": [
+        {
+          "catalog-number": "LBL 001",
+          "label": {
+            "id": "33333333-3333-4333-8333-333333333333",
+            "name": "Label A",
+            "sort-name": "Label A",
+            "disambiguation": ""
+          }
+        }
+      ],
+      "cover-art-archive": {
+        "artwork": true,
+        "count": 2,
+        "front": true,
+        "back": true,
+        "darkened": false
+      },
+      "media": [
+        {
+          "position": 1,
+          "title": "",
+          "format": "CD",
+          "format-id": "9712d52a-4509-3d4b-a1a2-67c88c643e31",
+          "track-count": 2,
+          "track-offset": 0,
+          "discs": [
+            {
+              "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "sectors": 50000,
+              "offset-count": 2,
+              "offsets": [150, 25000]
+            }
+          ],
+          "tracks": [
+            {
+              "id": "a0000000-0000-4000-8000-000000000001",
+              "number": "1",
+              "position": 1,
+              "title": "Disc One Opener",
+              "length": 200000,
+              "artist-credit": [
+                { "name": "Artist A", "joinphrase": "", "artist": { "id": "11111111-1111-4111-8111-111111111111", "name": "Artist A", "sort-name": "A, Artist" } }
+              ],
+              "recording": { "id": "b0000000-0000-4000-8000-000000000001", "title": "Disc One Opener", "length": 200000, "video": false }
+            },
+            {
+              "id": "a0000000-0000-4000-8000-000000000002",
+              "number": "2",
+              "position": 2,
+              "title": "Disc One Closer",
+              "length": 210000,
+              "artist-credit": [
+                { "name": "Artist A", "joinphrase": "", "artist": { "id": "11111111-1111-4111-8111-111111111111", "name": "Artist A", "sort-name": "A, Artist" } }
+              ],
+              "recording": { "id": "b0000000-0000-4000-8000-000000000002", "title": "Disc One Closer", "length": 210000, "video": false }
+            }
+          ]
+        },
+        {
+          "position": 2,
+          "title": "",
+          "format": "CD",
+          "format-id": "9712d52a-4509-3d4b-a1a2-67c88c643e31",
+          "track-count": 3,
+          "track-offset": 0,
+          "discs": [
+            {
+              "id": "I5l9cCSFccLKFEKS.7wqSZAorPU-",
+              "sectors": 95462,
+              "offset-count": 3,
+              "offsets": [150, 15363, 32314]
+            }
+          ],
+          "tracks": [
+            {
+              "id": "a0000000-0000-4000-8000-000000000011",
+              "number": "1",
+              "position": 1,
+              "title": "First Song",
+              "length": 203000,
+              "artist-credit": [
+                { "name": "Artist A", "joinphrase": " feat. ", "artist": { "id": "11111111-1111-4111-8111-111111111111", "name": "Artist A", "sort-name": "A, Artist" } },
+                { "name": "Guest", "joinphrase": "", "artist": { "id": "44444444-4444-4444-8444-444444444444", "name": "Guest Real Name", "sort-name": "Guest" } }
+              ],
+              "recording": { "id": "b0000000-0000-4000-8000-000000000011", "title": "First Song", "length": 203000, "video": false }
+            },
+            {
+              "id": "a0000000-0000-4000-8000-000000000012",
+              "number": "2",
+              "position": 2,
+              "title": "Second Song",
+              "length": 226000,
+              "artist-credit": [
+                { "name": "Artist B", "joinphrase": "", "artist": { "id": "22222222-2222-4222-8222-222222222222", "name": "Artist B", "sort-name": "B, Artist" } }
+              ],
+              "recording": { "id": "b0000000-0000-4000-8000-000000000012", "title": "Second Song", "length": 226000, "video": false }
+            },
+            {
+              "id": "a0000000-0000-4000-8000-000000000013",
+              "number": "3",
+              "position": 3,
+              "title": "Third Song",
+              "length": 841000,
+              "recording": { "id": "b0000000-0000-4000-8000-000000000013", "title": "Third Song", "length": 841000, "video": false }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

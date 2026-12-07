@@ -1,0 +1,56 @@
+{
+  "release-count": 2,
+  "release-offset": 0,
+  "releases": [
+    {
+      "id": "9d0e1f2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a",
+      "title": "Fuzzy Match One",
+      "date": "1999",
+      "country": "DE",
+      "artist-credit": [ { "name": "Fuzzy Band", "joinphrase": "", "artist": { "id": "99999999-9999-4999-8999-999999999999", "name": "Fuzzy Band", "sort-name": "Fuzzy Band" } } ],
+      "label-info": [ { "catalog-number": "FZ 1", "label": { "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "name": "Fuzzy Label" } } ],
+      "cover-art-archive": { "artwork": false, "count": 0, "front": false, "back": false, "darkened": false },
+      "media": [
+        {
+          "position": 1,
+          "format": "CD",
+          "track-count": 2,
+          "discs": [],
+          "tracks": [
+            { "id": "10000000-0000-4000-8000-000000000001", "number": "1", "position": 1, "title": "Other Disc 1", "recording": { "id": "20000000-0000-4000-8000-000000000001", "title": "Other Disc 1" } },
+            { "id": "10000000-0000-4000-8000-000000000002", "number": "2", "position": 2, "title": "Other Disc 2", "recording": { "id": "20000000-0000-4000-8000-000000000002", "title": "Other Disc 2" } }
+          ]
+        },
+        {
+          "position": 2,
+          "format": "Enhanced CD",
+          "track-count": 3,
+          "discs": [],
+          "tracks": [
+            { "id": "10000000-0000-4000-8000-000000000011", "number": "1", "position": 1, "title": "Fuzzy 1", "recording": { "id": "20000000-0000-4000-8000-000000000011", "title": "Fuzzy 1" } },
+            { "id": "10000000-0000-4000-8000-000000000012", "number": "2", "position": 2, "title": "Fuzzy 2", "recording": { "id": "20000000-0000-4000-8000-000000000012", "title": "Fuzzy 2" } },
+            { "id": "10000000-0000-4000-8000-000000000013", "number": "3", "position": 3, "title": "Fuzzy 3", "recording": { "id": "20000000-0000-4000-8000-000000000013", "title": "Fuzzy 3" } }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "0e1f2a3b-4c5d-4e6f-8a7b-8c9d0e1f2a3b",
+      "title": "Fuzzy Match Two",
+      "artist-credit": [ { "name": "Fuzzy Band", "joinphrase": "", "artist": { "id": "99999999-9999-4999-8999-999999999999", "name": "Fuzzy Band", "sort-name": "Fuzzy Band" } } ],
+      "media": [
+        {
+          "position": 1,
+          "format": "CD",
+          "track-count": 3,
+          "discs": [],
+          "tracks": [
+            { "id": "10000000-0000-4000-8000-000000000021", "number": "1", "position": 1, "title": "Alt 1", "recording": { "id": "20000000-0000-4000-8000-000000000021", "title": "Alt 1" } },
+            { "id": "10000000-0000-4000-8000-000000000022", "number": "2", "position": 2, "title": "Alt 2", "recording": { "id": "20000000-0000-4000-8000-000000000022", "title": "Alt 2" } },
+            { "id": "10000000-0000-4000-8000-000000000023", "number": "3", "position": 3, "title": "Alt 3", "recording": { "id": "20000000-0000-4000-8000-000000000023", "title": "Alt 3" } }
+          ]
+        }
+      ]
+    }
+  ]
+}
