@@ -34,35 +34,48 @@ public static class DiscContentReader
         for (var attempt = 0; attempt < reads; attempt++)
         {
             ct.ThrowIfCancellationRequested();
-            byte[] reply;
-            try
-            {
-                reply = dev.ReadToc(5, 0, DiscVerifier.CdTextReadTimeout);
-            }
-            catch (OpticalException ex)
-            {
-                if (MediumLostException.From(ex.Sense, "READ TOC format 5") is { } lost)
-                {
-                    throw lost;
-                }
-
-                break; // the drive cannot read CD-Text (ILLEGAL REQUEST, timeout…)
-            }
-
-            var packs = CdTextPackMerger.Format5Packs(reply);
-            if (packs.Length < CdTextEncoder.PackSize)
-            {
-                break;
-            }
-
-            var before = merger.ValidSequences.Count;
-            merger.Add(packs);
-            if (merger.ValidSequences.Count == before)
+            if (!ReadCdTextOnce(dev, merger))
             {
                 break;
             }
         }
 
         return merger.ValidSequences.Count == 0 ? new Dictionary<(CdTextField, int), string>() : merger.Decode();
+    }
+
+    /// <summary>
+    /// One READ TOC format 5 of <see cref="ReadCdText"/>, merged into <paramref name="merger"/>. Returns true when the
+    /// read added a new valid sequence number (another read may recover more); false when it added none, the reply was
+    /// empty or the drive failed (any <see cref="OpticalException"/> other than a lost disc): reading more is pointless.
+    /// </summary>
+    /// <exception cref="MediumLostException">The disc was removed or changed (02/3Ah, 06/28h, 06/29h).</exception>
+    public static bool ReadCdTextOnce(MmcDevice dev, CdTextPackMerger merger)
+    {
+        ArgumentNullException.ThrowIfNull(dev);
+        ArgumentNullException.ThrowIfNull(merger);
+        byte[] reply;
+        try
+        {
+            reply = dev.ReadToc(5, 0, DiscVerifier.CdTextReadTimeout);
+        }
+        catch (OpticalException ex)
+        {
+            if (MediumLostException.From(ex.Sense, "READ TOC format 5") is { } lost)
+            {
+                throw lost;
+            }
+
+            return false; // the drive cannot read CD-Text (ILLEGAL REQUEST, timeout…)
+        }
+
+        var packs = CdTextPackMerger.Format5Packs(reply);
+        if (packs.Length < CdTextEncoder.PackSize)
+        {
+            return false;
+        }
+
+        var before = merger.ValidSequences.Count;
+        merger.Add(packs);
+        return merger.ValidSequences.Count != before;
     }
 }

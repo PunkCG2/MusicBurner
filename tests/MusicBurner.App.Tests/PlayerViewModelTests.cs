@@ -138,6 +138,24 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Monitor_stays_suspended_until_the_cdtext_is_read()
+    {
+        _player.CdTextPendingAfterLoad = true;
+        await EnteredAsync();
+        _openScopes.Should().Be(1, "the player reads the CD-Text while stopped");
+        _scopesTaken.Should().Be(1, "the suspension of the TOC read is kept, with no gap");
+
+        _player.SetState(PlayerState.Playing);
+        _player.SetState(PlayerState.Paused);
+        _openScopes.Should().Be(1, "paused, the CD-Text is still to be read");
+
+        _player.RaiseCdText(new Dictionary<(CdTextField, int), string>());
+
+        _openScopes.Should().Be(0);
+        _scopesTaken.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Media_change_while_paused_reloads_disc()
     {
         var vm = await EnteredAsync();

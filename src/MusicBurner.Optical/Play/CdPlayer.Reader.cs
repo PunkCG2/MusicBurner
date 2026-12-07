@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using MusicBurner.Core.Audio;
+using MusicBurner.Core.CdText;
 using MusicBurner.Optical.Mmc;
 using MusicBurner.Optical.Read;
 using MusicBurner.Optical.Verify;
@@ -57,6 +58,7 @@ public sealed partial class CdPlayer
                 return false;
             }
 
+            _lastCommand = _time.GetTimestamp(); // before handling: a failing command still counts
             Handle(command);
         }
 
@@ -77,16 +79,16 @@ public sealed partial class CdPlayer
             return true;
         }
 
-        if (_cdTextPending)
+        if (CdTextDue(out var wait))
         {
-            ReadCdText();
+            ReadCdTextOnce();
             return true;
         }
 
         Volatile.Write(ref _waitingForSpace, 1);
         if (!CanRead())
         {
-            _wake.WaitOne(IdleWait);
+            _wake.WaitOne(wait);
         }
 
         Volatile.Write(ref _waitingForSpace, 0);
@@ -179,7 +181,7 @@ public sealed partial class CdPlayer
         _toc = null;
         _plan = null;
         _cdText = NoCdText;
-        _cdTextPending = false;
+        ForgetCdText();
         SetState(PlayerState.Loading);
         try
         {
@@ -264,7 +266,7 @@ public sealed partial class CdPlayer
         _ring.Clear();
         _toc = null;
         _plan = null;
-        _cdTextPending = false;
+        ForgetCdText();
         if (eject && _dev is null)
         {
             _transport = _open();
@@ -328,30 +330,62 @@ public sealed partial class CdPlayer
         }
     }
 
-    private void ReadCdText()
+    // The CD-Text is read only while stopped or paused and after CdTextIdleGrace without commands: READ TOC format 5
+    // takes ~8 s on the GU90N and the ring cannot cover that while playing. `wait` is how long the reader may sleep.
+    private bool CdTextDue(out TimeSpan wait)
     {
-        _cdTextPending = false;
-        if (_dev is null || BeginRead() is not { } read)
+        wait = IdleWait;
+        if (!_cdTextPending || _dev is null || _state is not (PlayerState.Stopped or PlayerState.Paused))
         {
-            _cdTextPending = _dev is not null;
-            return;
+            return false;
         }
 
+        var left = CdTextIdleGrace - _time.GetElapsedTime(_lastCommand);
+        if (left <= TimeSpan.Zero)
+        {
+            return true;
+        }
+
+        if (left < wait)
+        {
+            wait = left;
+        }
+
+        return false;
+    }
+
+    // One READ TOC format 5, merged into the packs kept from the reads before. It is not cancelled: a command posted
+    // meanwhile waits for it (one SCSI command cannot be aborted anyway) and is handled before the next read, so no
+    // completed read is ever thrown away. The CD-Text is published once a read adds nothing, fails, or after
+    // CdTextReads reads.
+    private void ReadCdTextOnce()
+    {
+        var merger = _cdTextMerger ??= new CdTextPackMerger();
+        bool more;
         try
         {
-            _cdText = DiscContentReader.ReadCdText(_dev, ct: read.Token);
+            more = DiscContentReader.ReadCdTextOnce(_dev!, merger);
         }
-        catch (OperationCanceledException) when (Abandoned(read))
+        catch (Exception ex) when (ex is not (MediumLostException or OperationCanceledException))
         {
-            _cdTextPending = true; // read again once idle
-            return;
-        }
-        finally
-        {
-            EndRead();
+            more = false; // a transport failure: keep what was merged rather than retry forever
         }
 
+        if (more && ++_cdTextReadsDone < CdTextReads)
+        {
+            return;
+        }
+
+        _cdText = merger.ValidSequences.Count == 0 ? NoCdText : merger.Decode();
+        ForgetCdText();
         CdTextLoaded?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ForgetCdText()
+    {
+        _cdTextPending = false;
+        _cdTextMerger = null;
+        _cdTextReadsDone = 0;
     }
 
     // Publishes the token source of the read about to start; null when a command is already waiting (the read is

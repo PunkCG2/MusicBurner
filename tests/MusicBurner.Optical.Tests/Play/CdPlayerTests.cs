@@ -1,4 +1,7 @@
 using System.Buffers.Binary;
+using System.Diagnostics;
+using MusicBurner.Core.CdText;
+using MusicBurner.Core.Model;
 using MusicBurner.Optical.Play;
 
 namespace MusicBurner.Optical.Tests.Play;
@@ -558,6 +561,188 @@ public sealed class CdPlayerTests
 
         loaded.Wait(Timeout).Should().BeTrue();
         rig.Player.CdText.Should().BeEmpty();
+        rig.Player.CdTextPending.Should().BeFalse();
+    }
+
+    // ---- CD-Text never competes with playback (READ TOC format 5 takes ~8 s on the GU90N) ----
+
+    private static bool IsCdTextRead(byte[] c) => c[0] == 0x43 && (c[2] & 0x0F) == 5;
+
+    private static byte[] TextPacks()
+    {
+        var p = new BurnProject();
+        p.Disc.Values[CdTextField.Title] = "Noches de ruta";
+        foreach (var title in new[] { "Uno", "Dos", "Tres" })
+        {
+            var t = new TrackItem { SourcePath = title + ".flac" };
+            t.Own[CdTextField.Title] = title;
+            p.Tracks.Add(t);
+        }
+
+        return CdTextEncoder.Encode(p, new CdTextOptions()).Packs.ToArray();
+    }
+
+    private static byte[] Format5(ReadOnlySpan<byte> packs)
+    {
+        var r = new byte[4 + packs.Length];
+        BinaryPrimitives.WriteUInt16BigEndian(r, (ushort)(r.Length - 2));
+        packs.CopyTo(r.AsSpan(4));
+        return r;
+    }
+
+    // The packs with a bad CRC on every pack whose index is in [from, to).
+    private static byte[] Broken(byte[] packs, int from, int to)
+    {
+        var b = packs.ToArray();
+        for (var i = from; i < to; i++)
+        {
+            b[i * CdTextEncoder.PackSize + 5] ^= 0xFF;
+        }
+
+        return b;
+    }
+
+    // Format 5 reads set `started`, are counted in `count[0]` and are held until `release` is set.
+    private static FakeTransport SlowCdTextDisc(int[] count, ManualResetEventSlim release,
+                                                ManualResetEventSlim? started = null)
+    {
+        var t = AudioDisc();
+        t.On(IsCdTextRead, _ =>
+        {
+            Interlocked.Increment(ref count[0]);
+            started?.Set();
+            release.Wait(Timeout);
+            return FakeResponse.Data(Format5(TextPacks()));
+        });
+        return t;
+    }
+
+    [Fact]
+    public async Task Cd_text_is_never_read_while_playing()
+    {
+        var format5 = new int[1];
+        using var release = new ManualResetEventSlim();
+        using var rig = new Rig(SlowCdTextDisc(format5, release));
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.Play();
+            rig.Output.WaitForStarts(1);
+
+            // The ring is full: the reader has nothing to read for longer than the idle grace.
+            Thread.Sleep(CdPlayer.CdTextIdleGrace * 3);
+
+            Volatile.Read(ref format5[0]).Should().Be(0, "a CD-Text read would starve the ring");
+            rig.Player.CdTextPending.Should().BeTrue();
+            rig.Output.Pull(FramesPerSector * 150).Should().BeTrue();
+            rig.Alerts.Should().BeEmpty();
+            rig.Output.StopCount.Should().Be(0);
+            rig.Player.State.Should().Be(PlayerState.Playing);
+            for (var s = 0; s < 150; s++)
+            {
+                Sector(rig.Output.Received, s).Should().OnlyContain(v => v == s);
+            }
+        }
+        finally
+        {
+            release.Set();
+        }
+    }
+
+    [Fact]
+    public async Task Play_right_after_load_does_not_wait_for_cd_text_and_pause_reads_it()
+    {
+        var format5 = new int[1];
+        using var release = new ManualResetEventSlim();
+        using var started = new ManualResetEventSlim();
+        using var loaded = new ManualResetEventSlim();
+        using var rig = new Rig(SlowCdTextDisc(format5, release, started));
+        rig.Player.CdTextLoaded += (_, _) => loaded.Set();
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            rig.Player.PlayTrack(1); // "Listen now?"
+
+            rig.Output.WaitForStarts(1);
+            Volatile.Read(ref format5[0]).Should().Be(0);
+
+            // Paused for longer than the grace: now the CD-Text is read (the drive is busy meanwhile).
+            rig.Player.Pause();
+            started.Wait(Timeout).Should().BeTrue();
+            rig.Player.CdTextPending.Should().BeTrue();
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        loaded.Wait(Timeout).Should().BeTrue();
+        rig.Player.CdText[(CdTextField.Title, 2)].Should().Be("Dos");
+        rig.Player.CdTextPending.Should().BeFalse();
+        rig.Player.State.Should().Be(PlayerState.Paused);
+    }
+
+    [Fact]
+    public async Task Cd_text_is_read_once_stopped_for_the_idle_grace()
+    {
+        var t = AudioDisc();
+        t.On(IsCdTextRead, _ => FakeResponse.Data(Format5(TextPacks())));
+        using var rig = new Rig(t);
+        using var loaded = new ManualResetEventSlim();
+        rig.Player.CdTextLoaded += (_, _) => loaded.Set();
+
+        await rig.Player.LoadAsync(CancellationToken.None);
+        var stopped = Stopwatch.StartNew();
+
+        loaded.Wait(Timeout).Should().BeTrue();
+        stopped.Elapsed.Should().BeGreaterThanOrEqualTo(CdPlayer.CdTextIdleGrace - TimeSpan.FromMilliseconds(50));
+        rig.Player.CdText.Should().BeEquivalentTo(CdTextEncoder.Decode(TextPacks()));
+        rig.Player.CdTextPending.Should().BeFalse();
+        rig.Player.State.Should().Be(PlayerState.Stopped);
+    }
+
+    [Fact]
+    public async Task Command_during_a_cd_text_read_keeps_the_merged_packs()
+    {
+        var packs = TextPacks();
+        var count = packs.Length / CdTextEncoder.PackSize;
+        var calls = 0;
+        using var reached = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        using var loaded = new ManualResetEventSlim();
+        var t = AudioDisc();
+        t.On(IsCdTextRead, _ =>
+        {
+            switch (Interlocked.Increment(ref calls))
+            {
+                case 1:
+                    return FakeResponse.Data(Format5(Broken(packs, count / 2, count))); // first half only
+                case 2:
+                    reached.Set();
+                    release.Wait(Timeout);
+                    return FakeResponse.Data(Format5(Broken(packs, 0, count / 2))); // second half only
+                default:
+                    return FakeResponse.Data(Format5([])); // nothing more
+            }
+        });
+        using var rig = new Rig(t);
+        rig.Player.CdTextLoaded += (_, _) => loaded.Set();
+        try
+        {
+            await rig.Player.LoadAsync(CancellationToken.None);
+            reached.Wait(Timeout).Should().BeTrue();
+
+            rig.Player.Next(); // waits for the read in progress; must not throw away what was merged
+        }
+        finally
+        {
+            release.Set();
+        }
+
+        loaded.Wait(Timeout).Should().BeTrue();
+        rig.Player.CdText.Should().BeEquivalentTo(CdTextEncoder.Decode(packs), "both halves are kept");
+        rig.Player.SelectedTrack.Should().Be(2, "the command was handled");
+        Volatile.Read(ref calls).Should().Be(3);
     }
 
     /// <summary>A player on a fake transport and output, recording alerts.</summary>

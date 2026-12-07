@@ -229,7 +229,7 @@ public sealed partial class CdPlayer
         _ring.Clear();
         _toc = null;
         _plan = null;
-        _cdTextPending = false;
+        ForgetCdText();
         Volatile.Write(ref _endOfData, 0);
         SetState(PlayerState.NoDisc);
         Alert?.Invoke(this, PlayerAlert.DiscLost);

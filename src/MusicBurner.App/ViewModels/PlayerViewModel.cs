@@ -14,9 +14,10 @@ namespace MusicBurner.App.ViewModels;
 /// Play mode (design §5): LCD texts, the read-only track table and the transport over an <see cref="ICdPlayer"/>.
 /// Player events arrive on worker threads and are applied on the UI context captured at construction (inline when
 /// there is none, as in tests); an exception in a handler is logged and never reaches the player's threads.
-/// While the player is playing or loading, a <c>DriveMonitor.SuspendAsync</c> scope is held so the monitor's medium
-/// query (with MODE SELECT) never runs between audio reads; paused, stopped or without a disc the monitor polls again
-/// and detects a disc change (design §6.3). The player itself is owned by the caller and not disposed here.
+/// While the player is playing or loading, or still has the CD-Text to read (it reads it while stopped or paused), a
+/// <c>DriveMonitor.SuspendAsync</c> scope is held so the monitor's medium query (with MODE SELECT) never runs between
+/// the player's drive commands; otherwise, paused, stopped or without a disc, the monitor polls again and detects a disc
+/// change (design §6.3). The player itself is owned by the caller and not disposed here.
 /// </summary>
 public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 {
@@ -335,6 +336,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     {
         ApplyRowTexts();
         RefreshPosition();
+        SyncMonitor(); // the CD-Text read is over: the monitor may poll again
     }));
 
     private void OnPlayerAlert(object? sender, PlayerAlert alert) => Guarded(() =>
@@ -482,10 +484,14 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     // --- Monitor coordination (design §6.3) ---
 
-    /// <summary>Holds a monitor suspension while playing or loading; releases it otherwise. Operations run in order.</summary>
+    /// <summary>
+    /// Holds a monitor suspension while playing, loading or with the CD-Text still to be read; releases it otherwise.
+    /// Operations run in order.
+    /// </summary>
     private void SyncMonitor()
     {
-        var want = !_disposed && (_loadsInFlight > 0 || State is PlayerState.Playing or PlayerState.Loading);
+        var want = !_disposed && (_loadsInFlight > 0 || State is PlayerState.Playing or PlayerState.Loading
+                                  || HasAudio && _player.CdTextPending);
         if (want == _wantSuspended) return;
         _wantSuspended = want;
         _monitorOp = ApplyMonitorAsync(_monitorOp);

@@ -84,12 +84,21 @@ public interface ICdPlayer : IDisposable
     /// <summary>Position of what is being heard; null with no audio disc loaded.</summary>
     PlayerPosition? Position { get; }
 
+    /// <summary>
+    /// The CD-Text of the loaded disc is still to be read (or being read). READ TOC format 5 takes seconds, so the player
+    /// never reads it while playing: only while stopped or paused, after a short idle time without commands. Until it
+    /// becomes false (<see cref="CdTextLoaded"/>, or <see cref="StateChanged"/> on unload or disc loss) the player may
+    /// send commands to the drive even when not playing.
+    /// </summary>
+    bool CdTextPending { get; }
+
     /// <summary>Settings. Durations apply to the next scan; buffer sizes to the next <see cref="LoadAsync"/>.</summary>
     CdPlayerOptions Options { get; set; }
 
     /// <summary>
     /// Reads the TOC: the state becomes <see cref="PlayerState.Stopped"/>, <see cref="PlayerState.NotAudio"/> or
-    /// <see cref="PlayerState.NoDisc"/>. The CD-Text is read afterwards in the background (<see cref="CdTextLoaded"/>).
+    /// <see cref="PlayerState.NoDisc"/>. The CD-Text is read afterwards, while not playing (<see cref="CdTextPending"/>,
+    /// <see cref="CdTextLoaded"/>).
     /// </summary>
     Task LoadAsync(CancellationToken ct);
 

@@ -26,6 +26,11 @@ internal sealed class FakeCdPlayer : ICdPlayer
 
     public PlayMode Mode { get; private set; }
 
+    public bool CdTextPending { get; set; }
+
+    /// <summary>Value of <see cref="CdTextPending"/> after a load of an audio disc (the real player reads it later).</summary>
+    public bool CdTextPendingAfterLoad { get; set; }
+
     public int SelectedTrack { get; set; } = 1;
 
     public PlayerPosition? Position { get; set; }
@@ -45,6 +50,7 @@ internal sealed class FakeCdPlayer : ICdPlayer
         _cdText = new Dictionary<(CdTextField, int), string>();
         Toc = NextToc;
         State = Toc is null ? PlayerState.NoDisc : Toc.HasAudio ? PlayerState.Stopped : PlayerState.NotAudio;
+        CdTextPending = CdTextPendingAfterLoad && State == PlayerState.Stopped;
         SelectedTrack = 1;
         StateChanged?.Invoke(this, EventArgs.Empty);
         return Task.CompletedTask;
@@ -65,6 +71,7 @@ internal sealed class FakeCdPlayer : ICdPlayer
     public void RaiseCdText(IReadOnlyDictionary<(CdTextField, int), string> text)
     {
         _cdText = text;
+        CdTextPending = false;
         CdTextLoaded?.Invoke(this, EventArgs.Empty);
     }
 

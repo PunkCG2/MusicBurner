@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using MusicBurner.Core.Audio;
+using MusicBurner.Core.CdText;
 using MusicBurner.Core.Model;
 using MusicBurner.Optical.Mmc;
 using MusicBurner.Optical.Read;
@@ -11,7 +12,8 @@ namespace MusicBurner.Optical.Play;
 /// <list type="bullet">
 /// <item>The <b>reader thread</b> (long-running task) is the only one that touches the drive. It takes the commands of
 /// the public methods from a channel, reads the current <see cref="PlaybackPlan"/> with <see cref="CdAudioReader"/>
-/// into a <see cref="PcmRing"/>, starts and stops the output, reads the CD-Text, and raises most events.</item>
+/// into a <see cref="PcmRing"/>, starts and stops the output, reads the CD-Text (only while stopped or paused: READ TOC
+/// format 5 takes seconds and would starve the ring), and raises most events.</item>
 /// <item>The <b>audio callback</b> (<see cref="Fill"/>) only copies from the ring. When the ring runs dry it fills the
 /// rest with silence, records whether a READ CD was in progress, and signals; it never blocks, allocates or raises
 /// events.</item>
@@ -30,6 +32,7 @@ public sealed partial class CdPlayer : ICdPlayer
     private const int MaxSpeed = 0xFFFF;
     private const int MaxNoSense = 3;
     private const int TocAttempts = 3;
+    private const int CdTextReads = 3;
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(30);
 
     // Safety net only: the reader is woken by commands and by the audio callback.
@@ -61,6 +64,7 @@ public sealed partial class CdPlayer : ICdPlayer
     private volatile int _selectedTrack;
     private volatile int _chunkFrames = FramesPerSector;
     private volatile bool _disposed;
+    private volatile bool _cdTextPending;
 
     // Flags shared with the audio callback (0/1; _starved: 1 = underrun, 2 = slow read).
     private int _endOfData;
@@ -72,7 +76,7 @@ public sealed partial class CdPlayer : ICdPlayer
     private bool _outputRunning; // under _outputLock
     private int _outputHolds;    // under _outputLock: posted Pause/Stop/Unload/Eject not handled yet; no restart meanwhile
 
-    // Token source of the READ CD (or CD-Text read) in progress; any posted command cancels it.
+    // Token source of the READ CD in progress; any posted command cancels it.
     private CancellationTokenSource? _readCts;
 
     // Reader thread only.
@@ -90,7 +94,9 @@ public sealed partial class CdPlayer : ICdPlayer
     private long _nextMapLba;
     private long _writtenFrames;
     private bool _speedSet;
-    private bool _cdTextPending;
+    private CdTextPackMerger? _cdTextMerger;
+    private int _cdTextReadsDone;
+    private long _lastCommand;       // timestamp of the last command handled
 
     /// <summary>Creates the player and starts its reader thread; nothing is sent to the drive before <see cref="LoadAsync"/>.</summary>
     /// <param name="open">Opens a (non-exclusive) transport to the drive; called on the reader thread.</param>
@@ -138,6 +144,15 @@ public sealed partial class CdPlayer : ICdPlayer
 
     /// <inheritdoc />
     public PlayMode Mode => _mode;
+
+    /// <inheritdoc />
+    public bool CdTextPending => _cdTextPending;
+
+    /// <summary>
+    /// Time without commands, while stopped or paused, before the CD-Text is read: an immediate command (the Play of
+    /// "Listen now?" right after loading) always comes first.
+    /// </summary>
+    internal static TimeSpan CdTextIdleGrace { get; } = TimeSpan.FromMilliseconds(500);
 
     /// <inheritdoc />
     public int SelectedTrack =>
