@@ -251,9 +251,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private bool _ripEntered;
 
     /// <summary>
-    /// The rip's latest disc read and lookup (enter or medium change). Not awaited by the chain: the MusicBrainz lookup
-    /// (seconds when offline) and its release picker must not hold up a mode switch. Leaving cancels it and then waits
-    /// for it, so the TOC read is over before the next drive user starts.
+    /// The rip's latest disc read and lookup (enter or medium change), observed for errors only. Not awaited by the
+    /// chain: the MusicBrainz lookup (seconds when offline) and its release picker must not hold up a mode switch.
+    /// Leaving cancels it and waits for the rip's drive reads instead (<see cref="RipViewModel.WhenDriveIdleAsync"/>).
     /// </summary>
     private Task _ripLoad = Task.CompletedTask;
 
@@ -349,10 +349,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         await previous.ConfigureAwait(true); // never faults: each sync catches its own errors
         try
         {
+            // One mode for every step: a switch made while this sync awaits queues its own sync, which then leaves
+            // this mode before entering the next one. Re-reading Mode here could enter the rip while the player that
+            // this sync just entered still holds the drive.
+            var mode = Mode;
+
             // The mode being left is left first: the rip outside Rip mode, then the player (which also enters Play).
-            if (Rip is { } leaving && Mode != AppMode.Rip) await LeaveRipAsync(leaving).ConfigureAwait(true);
-            if (Player is { } player) await SyncPlayerCoreAsync(player, mediumChanged).ConfigureAwait(true);
-            if (Rip is { } rip && Mode == AppMode.Rip) await SyncRipCoreAsync(rip, mediumChanged).ConfigureAwait(true);
+            if (Rip is { } leaving && mode != AppMode.Rip) await LeaveRipAsync(leaving).ConfigureAwait(true);
+            if (Player is { } player) await SyncPlayerCoreAsync(player, mode, mediumChanged).ConfigureAwait(true);
+            if (Rip is { } rip && mode == AppMode.Rip) await SyncRipCoreAsync(rip, mediumChanged).ConfigureAwait(true);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
@@ -367,11 +372,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     private async Task SyncRipCoreAsync(RipViewModel rip, bool mediumChanged)
     {
         var drive = SelectedDrive();
-        if (_ripEntered && drive != _ripDrive)
-        {
-            await LeaveRipAsync(rip).ConfigureAwait(true);
-            if (Mode != AppMode.Rip) return;
-        }
+        if (_ripEntered && drive != _ripDrive) await LeaveRipAsync(rip).ConfigureAwait(true);
 
         if (!_ripEntered)
         {
@@ -385,13 +386,16 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    /// <summary>Leaves the rip (a running rip is stopped and awaited) and waits for its last disc read to end.</summary>
+    /// <summary>
+    /// Leaves the rip (a running rip is stopped and awaited) and waits until it no longer uses the drive: its TOC
+    /// reads, superseded ones included, and its CD-Text read. Only then may the player or the burner take the drive.
+    /// </summary>
     private async Task LeaveRipAsync(RipViewModel rip)
     {
         if (!_ripEntered) return;
         _ripEntered = false;
         await rip.LeaveAsync().ConfigureAwait(true);
-        await _ripLoad.ConfigureAwait(true);
+        await rip.WhenDriveIdleAsync().ConfigureAwait(true);
     }
 
     /// <summary>A rip read that never faults (later syncs await it).</summary>
@@ -412,9 +416,9 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// reloads it from scratch (the player keeps its transport open between loads, so the old drive is unloaded
     /// first); the same drive only reloads the disc when the medium changed.
     /// </summary>
-    private async Task SyncPlayerCoreAsync(PlayerViewModel player, bool mediumChanged)
+    private async Task SyncPlayerCoreAsync(PlayerViewModel player, AppMode mode, bool mediumChanged)
     {
-        if (Mode != AppMode.Play)
+        if (mode != AppMode.Play)
         {
             if (!_playerEntered) return;
             _playerEntered = false;
@@ -427,7 +431,6 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             _playerEntered = false;
             await player.LeaveAsync().ConfigureAwait(true);
-            if (Mode != AppMode.Play) return;
         }
 
         if (!_playerEntered)

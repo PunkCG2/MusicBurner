@@ -261,7 +261,9 @@ public sealed partial class RipViewModel
                 NotifyLcd();
                 Raise(nameof(IsEditable));
                 break;
-            case nameof(CurrentTrack) or nameof(Remaining) or nameof(Summary) or nameof(AlbumArtist) or nameof(Album):
+            // DiscFraction changes on every progress tick: the pass and percentage of the current row follow it.
+            case nameof(CurrentTrack) or nameof(DiscFraction) or nameof(Remaining) or nameof(Summary) or nameof(AlbumArtist)
+                or nameof(Album):
                 NotifyLcd();
                 break;
             case nameof(NameSource) or nameof(Note) or nameof(SelectedRelease) or nameof(IsLoading):

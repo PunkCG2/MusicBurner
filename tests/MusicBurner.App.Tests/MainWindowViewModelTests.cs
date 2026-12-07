@@ -165,6 +165,47 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Rip_clicked_while_play_is_entering_waits_for_the_player_to_unload()
+    {
+        var vm = await CreateWithRipAsync();
+        var loadGate = new TaskCompletionSource();
+        _player.LoadGate = loadGate.Task;
+        bool? playerUnloadedAtRipLoad = null;
+        _ripEngine.OnLoad = () => playerUnloadedAtRipLoad = _player.Unloaded;
+
+        var play = vm.SetModeAsync(AppMode.Play); // the player is still loading the disc
+        var rip = vm.SetModeAsync(AppMode.Rip);
+        _ripEngine.LoadCalls.Should().Be(0);
+        loadGate.SetResult();
+        await Task.WhenAll(play, rip);
+
+        vm.Mode.Should().Be(AppMode.Rip);
+        _player.LoadCalls.Should().Be(1);
+        _ripEngine.LoadCalls.Should().Be(1);
+        playerUnloadedAtRipLoad.Should().BeTrue("the rip never reads the drive while the player holds it");
+        _player.HoldsDrive.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Leaving_rip_waits_for_the_cd_text_read_before_the_player_loads()
+    {
+        var vm = await CreateWithRipAsync();
+        var cdText = new TaskCompletionSource<IReadOnlyDictionary<(CdTextField, int), string>>();
+        _ripEngine.CdTextSource = cdText;
+        await vm.SetModeAsync(AppMode.Rip);
+        _ripEngine.CdTextCalls.Should().Be(1, "the CD-Text read is still running");
+
+        var play = vm.SetModeAsync(AppMode.Play);
+
+        vm.Mode.Should().Be(AppMode.Play);
+        _player.LoadCalls.Should().Be(0, "the rip's CD-Text read still uses the drive");
+        play.IsCompleted.Should().BeFalse();
+        cdText.SetResult(FakeRipEngine.NoCdText);
+        await play;
+        _player.LoadCalls.Should().Be(1);
+    }
+
+    [Fact]
     public async Task Mode_switch_and_rec_blocked_while_ripping()
     {
         var vm = await CreateWithRipAsync(withBurner: true);

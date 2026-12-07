@@ -407,8 +407,10 @@ public sealed class LcdViewModelTests : IDisposable
             rip.LcdTitleLine.Should().Be("LOS FAROS");
 
             var gate = new TaskCompletionSource();
+            IProgress<RipProgress>? ticks = null;
             engine.Rip = async (job, progress, _) =>
             {
+                ticks = progress;
                 progress!.Report(new RipProgress(2, RipTrackState.Reading2, 0.62, 0.81, TimeSpan.FromSeconds(700)));
                 await gate.Task;
                 return FakeRipEngine.AllMatched(job);
@@ -421,6 +423,13 @@ public sealed class LcdViewModelTests : IDisposable
             rip.LcdTitleLine.Should().Be("Los Faros — Track 02");
             rip.LcdEtaText.Should().Be("ETA 11:40");
             rip.DiscFraction.Should().BeApproximately(0.81, 1e-9);
+
+            // The next tick of the same track: only the fractions move, and the LCD follows.
+            var raised = new List<string?>();
+            rip.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+            ticks!.Report(new RipProgress(2, RipTrackState.Reading2, 0.70, 0.85, TimeSpan.FromSeconds(650)));
+            rip.LcdPassText.Should().Be("READ 2/2 · 70%");
+            raised.Should().Contain(nameof(RipViewModel.LcdPassText)).And.Contain(nameof(RipViewModel.IsLcdReading));
 
             engine.Rip = null;
             gate.SetResult();
