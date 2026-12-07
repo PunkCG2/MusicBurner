@@ -7,6 +7,10 @@
     <AnalysisLevel>latest</AnalysisLevel>
     <!-- Platform compatibility analyzer is always an error (spec §5.3, rule 1). -->
     <WarningsAsErrors>$(WarningsAsErrors);CA1416</WarningsAsErrors>
+    <!-- The repository uses SHA-256 object IDs; the SDK's SourceLink only accepts 40-character SHA-1 commit hashes and
+         fails the build once a GitHub remote exists. The source revision is not embedded anyway (see
+         MusicBurner.App.csproj, IncludeSourceRevisionInInformationalVersion). -->
+    <EnableSourceLink>false</EnableSourceLink>
   </PropertyGroup>
   <PropertyGroup Label="Supply chain">
     <!-- packages.lock.json pins every package, transitive ones included, with its content hash. CI (CI=true) and
