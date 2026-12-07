@@ -37,8 +37,15 @@ const char* mbp_version(void);   /* MA_VERSION_STRING */
 - `mbp_open`: `ma_device_type_playback`, `ma_format_s16`, 2 channels, 44 100 Hz, default
   device, shared mode. `nullBackend = 1` uses `ma_backend_null` (tests, no sound card).
 - `fill` runs on miniaudio's real-time thread and must fill `frameCount * 2` samples.
+- `mbp_open` uses `ma_performance_profile_conservative` (100 ms periods): latency does not
+  matter for a CD player, and a larger device buffer absorbs GC and scheduler stalls of the
+  managed `fill`.
 - A `ma_device_notification_type_stopped` that the app did not request (`mbp_stop`,
-  `mbp_close`) calls `notify(user, 1)`: the device was lost.
+  `mbp_close`) is only a candidate loss: miniaudio 0.11.26 (WASAPI) follows a default-device
+  change by stopping the device, rerouting it (`rerouted`) and starting it again (`started`),
+  see `ma_IMMNotificationClient_OnDefaultDeviceChanged`. A watcher thread calls
+  `notify(user, 1)` (device lost) only when neither `started` nor `rerouted` follows within
+  2 s. `mbp_close` joins that thread: no `notify` call follows it.
 - `mbp_stop` returns when miniaudio's worker thread has stopped: no `fill` call is in
   progress afterwards.
 - Return values are `ma_result`: 0 = success.
@@ -75,11 +82,11 @@ For linux-x64 (port), copy the script and replace only the target block (the com
 command, `-fPIC`, output `libmbaudio.so`) and the import check; `MiniaudioLoader` already
 maps the library name per OS.
 
-## Output (2026-12-06 build)
+## Output (2026-12-06 build, final review fixes)
 
 | File | Bytes | Exports | Imports |
 |---|---:|---|---|
-| `mbaudio.dll` | 329 611 | `mbp_close`, `mbp_open`, `mbp_start`, `mbp_stop`, `mbp_version` | KERNEL32, msvcrt |
+| `mbaudio.dll` | 330 123 | `mbp_close`, `mbp_open`, `mbp_start`, `mbp_stop`, `mbp_version` | KERNEL32, msvcrt |
 
 ## Loading (`MiniaudioLoader`)
 

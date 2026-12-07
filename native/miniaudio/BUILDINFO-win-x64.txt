@@ -2,7 +2,7 @@ miniaudio 0.11.26
 source: https://github.com/mackron/miniaudio/archive/refs/tags/0.11.26.tar.gz
 sha256: 838ba55a21c9142adf7b76bdc4351e5cd8b7ae128f46b25ec25f94ae9969c600
 miniaudio.h sha256: 6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
-mbaudio.c sha256 (LF): edab3f8044c2e60d82de06c3000c753b3b9c0f9892a71b00e7856a339fa18d2f
+mbaudio.c sha256 (LF): 4e104d2739ad7752061a65173f09e6daff868ebae940e700916ec4f82032e9dc
 SOURCE_DATE_EPOCH: 1793418231
 compiler: x86_64-w64-mingw32-gcc (GCC) 13-win32
 packages:
@@ -12,7 +12,7 @@ packages:
 command: x86_64-w64-mingw32-gcc -O2 -shared -static-libgcc -Wl,--no-insert-timestamp -DMA_NO_DECODING -DMA_NO_ENCODING -DMA_NO_GENERATION -o mbaudio.dll mbaudio.c
 post: x86_64-w64-mingw32-strip --strip-unneeded mbaudio.dll
 
-mbaudio.dll 329611 bytes sha256=5cdcf08fe701325083f2cfdeede3e40409e3e20717c93babdd3a7ebe6e068e89
+mbaudio.dll 330123 bytes sha256=294ea9330bf8427b0d07750dc41183584ef5b677ba3b956bf86ce7806b28ea16
     exports mbp_close
     exports mbp_open
     exports mbp_start
