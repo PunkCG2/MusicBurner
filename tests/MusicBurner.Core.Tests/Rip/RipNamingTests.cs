@@ -153,6 +153,28 @@ public class RipNamingTests
     }
 
     [Fact]
+    public void LogPath_fits_max_path()
+    {
+        var logDir = @"D:\" + string.Join(S, Enumerable.Repeat(new string('d', 30), 5)) + S + "Rip logs";
+        var longText = new string('a', 300);
+        var path = RipNaming.LogPath(logDir, new DateTime(2026, 12, 7, 14, 3, 9),
+            Album(artist: longText, album: longText, discNumber: 2, discCount: 3), D);
+        path.Length.Should().BeLessThanOrEqualTo(RipNaming.MaxPath);
+        path.Should().EndWith(" (Disc 2).log");
+        path.Should().StartWith(logDir + S + "2026-12-07 140309 a");
+
+        RipNaming.LogPath(@"D:\L", new DateTime(2026, 12, 7, 14, 3, 9), Album(), D)
+            .Should().Be($@"D:\L{S}2026-12-07 140309 Artist - Album.log");
+    }
+
+    [Fact]
+    public void LogPath_dir_too_long_throws()
+    {
+        var act = () => RipNaming.LogPath(@"D:\" + new string('m', 225), new DateTime(2026, 12, 7), Album(), D);
+        act.Should().Throw<PathTooLongException>();
+    }
+
+    [Fact]
     public void LogFileName_format()
     {
         RipNaming.LogFileName(new DateTime(2026, 12, 7, 14, 3, 9), Album(discNumber: 2, discCount: 3), D)

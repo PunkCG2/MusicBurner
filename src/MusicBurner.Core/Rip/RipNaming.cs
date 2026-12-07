@@ -112,6 +112,21 @@ public static class RipNaming
     /// at most <see cref="MaxLogFileName"/> characters.
     /// </summary>
     public static string LogFileName(DateTime localTime, RipAlbum album, RipNamingDefaults d)
+        => BuildLogFileName(localTime, album, d, MaxLogFileName);
+
+    /// <summary>
+    /// Full log path: <paramref name="logDir"/> joined (same rule as <see cref="TrackPath"/>) with the
+    /// <see cref="LogFileName"/>, its artist/album trimmed so the whole path is at most <see cref="MaxPath"/>.
+    /// </summary>
+    /// <exception cref="PathTooLongException">The log folder leaves no room for the name.</exception>
+    public static string LogPath(string logDir, DateTime localTime, RipAlbum album, RipNamingDefaults d)
+    {
+        var root = TrimBase(logDir);
+        var name = BuildLogFileName(localTime, album, d, Math.Min(MaxLogFileName, MaxPath - root.Length - 1));
+        return $"{root}{Path.DirectorySeparatorChar}{name}";
+    }
+
+    private static string BuildLogFileName(DateTime localTime, RipAlbum album, RipNamingDefaults d, int maxLength)
     {
         ArgumentNullException.ThrowIfNull(album);
         ArgumentNullException.ThrowIfNull(d);
@@ -121,7 +136,7 @@ public static class RipNaming
 
         var prefix = localTime.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture) + " ";
         var suffix = (disc is null ? "" : $" ({disc})") + ".log";
-        var parts = Fit([Sanitize(artist), Sanitize(albumName)], MaxLogFileName - prefix.Length - Separator.Length - suffix.Length);
+        var parts = Fit([Sanitize(artist), Sanitize(albumName)], maxLength - prefix.Length - Separator.Length - suffix.Length);
         return prefix + parts[0] + Separator + parts[1] + suffix;
     }
 
