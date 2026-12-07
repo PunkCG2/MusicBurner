@@ -141,6 +141,7 @@ Selector de ediciones (cuando MusicBrainz devuelve más de una):
 - **Saneado** (decisión propia): los caracteres que Windows no admite (`\ / : * ? " < > |` y de control) se cambian por `_`; se quitan los espacios y puntos finales; los nombres reservados (`CON`, `NUL`, `COM1`…) reciben un `_` al final; cada componente se recorta para que la ruta completa no pase de 240 caracteres. Las mismas reglas se aplican en Linux, para que una colección sea portable.
 - **Archivos existentes** (decisión propia): si alguno de los archivos que se van a escribir ya existe, se pregunta una vez antes de empezar: "Sobrescribir" o "Cancelar". Nunca se sobrescribe sin preguntar.
 - Ripear el mismo disco otra vez en el otro formato escribe en la misma carpeta del álbum, con otra extensión: no hay conflicto de nombres.
+- **Nombre temporal**: cada pista se escribe primero como `<stem>.part<ext>` en la carpeta del álbum (por ejemplo `01 - Título.part.flac`) y se renombra al nombre final al terminar (§6.3). Detener o perder el disco borra el de la pista en curso. Un cierre brusco (proceso terminado, corte de luz) puede dejar archivos `*.part.flac` / `*.part.mp3`: están incompletos o sin etiquetas, nunca se renombran y se pueden borrar a mano.
 
 ### 5.4 Opciones
 
@@ -193,7 +194,8 @@ Nueva sección **Ripeo**, guardada en el `.json` portable:
 - **FLAC**: `compression_level` según Opciones (0–8), 16 bits, estéreo.
 - **MP3**: LAME. VBR: `AV_CODEC_FLAG_QSCALE` con `global_quality = V × FF_QP2LAMBDA`. CBR: `bit_rate` fijo. Cabecera Xing/LAME escrita por el muxer (el archivo de salida debe ser buscable).
 - **Etiquetas**: el muxer no escribe metadatos; después de codificar, `TagWriter` escribe título, artista, álbum, artista del álbum, año, género, número de pista y total, y la carátula. FLAC → Vorbis comments + bloque PICTURE; MP3 → ID3v2 nuevo con la versión por defecto de TagLib#. Si MusicBrainz dio los IDs de edición y grabación, se guardan también como `MUSICBRAINZ_ALBUMID` / `MUSICBRAINZ_TRACKID` (decisión propia; necesita una clave nueva en `ExtraKeys` y su escritura en `TagWriter`).
-- Se escribe primero a un nombre temporal en la misma carpeta y se renombra al terminar, para no dejar archivos a medias con el nombre final.
+- Se escribe primero a un nombre temporal en la misma carpeta, `<stem>.part<ext>` (por ejemplo `01 - Título.part.flac`), y se renombra al terminar, para no dejar archivos a medias con el nombre final. El temporal conserva la extensión de audio porque TagLib# elige el tipo de archivo por la extensión; por eso un cierre brusco puede dejar `*.part.flac` / `*.part.mp3` que parecen audio (incompletos o sin etiquetas, nunca renombrados; §5.3).
+- El PCM de la pista que se está leyendo va a un archivo temporal en `%TEMP%` (`Path.GetTempFileName`, una pista cada vez, hasta ~850 MB para una pista de 80 min) y se borra al codificarla. La comprobación de espacio antes de RIP (§5.2 paso 3) incluye ese volumen: si es el mismo que el de la carpeta base, se suman la estimación de los archivos y el PCM de la pista más larga; si es otro, cada volumen debe tener lo suyo.
 - `FfmpegLoaderTests` comprueba que los codificadores `flac` y `libmp3lame` están presentes y que la licencia sigue siendo LGPL.
 
 ### 6.4 MusicBrainz y Cover Art Archive

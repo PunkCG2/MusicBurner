@@ -97,6 +97,10 @@ The MP3 encoder uses LAME (https://lame.sourceforge.io/), the LAME MP3 encoder l
 `libmp3lame`, under the GNU Library General Public License, version 2 or (at your option)
 any later version. This release uses it under the LGPL version 2.1 (Appendix A), as that
 "any later version" clause allows.
+Copyright (c) 1999-2000 Mark Taylor. Copyright (c) 2000-2005 Takehiro Tominaga.
+Copyright (c) 2000-2017 Robert Hegemann. Copyright (c) 2000-2005 Gabriel Bouvigne.
+(Header of `libmp3lame/lame.c` in LAME 3.100; the public header `include/lame.h` reads
+"Copyright (c) 1999 Mark Taylor". Other source files name further contributors.)
 
 - **Version:** LAME 3.100, unmodified upstream release.
 - **Corresponding source:** https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz
