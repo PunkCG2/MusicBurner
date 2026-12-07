@@ -68,11 +68,36 @@ public sealed class FakeAudioOutput : IAudioOutput
         }
     }
 
+    /// <summary>When set, <see cref="Start"/> throws it (no output device), without starting.</summary>
+    public Exception? StartFailure
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return field;
+            }
+        }
+
+        set
+        {
+            lock (_lock)
+            {
+                field = value;
+            }
+        }
+    }
+
     /// <inheritdoc />
     public void Start(AudioFill fill)
     {
         lock (_lock)
         {
+            if (StartFailure is { } failure)
+            {
+                throw failure;
+            }
+
             _fill = fill;
             _running = true;
             StartCount++;

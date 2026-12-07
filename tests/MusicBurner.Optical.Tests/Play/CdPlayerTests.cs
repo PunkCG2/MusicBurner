@@ -441,20 +441,62 @@ public sealed class CdPlayerTests
     }
 
     [Fact]
-    public async Task Device_lost_pauses()
+    public async Task Device_lost_restarts_the_output_and_keeps_playing()
     {
         using var rig = new Rig(AudioDisc());
         await rig.Player.LoadAsync(CancellationToken.None);
         rig.Player.Play();
         rig.Output.WaitForStarts(1);
+        rig.Output.Pull(FramesPerSector * 10);
+
+        rig.Output.RaiseDeviceLost();
+
+        rig.Output.WaitForStarts(2); // Start reopens the current default device
+        await rig.Player.FlushAsync();
+        rig.Player.State.Should().Be(PlayerState.Playing);
+        rig.Alerts.Should().NotContain(PlayerAlert.NoOutput);
+        rig.Output.Pull(FramesPerSector * 10);
+        for (var s = 0; s < 20; s++)
+        {
+            Sector(rig.Output.Received, s).Should().OnlyContain(v => v == s, "the restart continues where it was");
+        }
+    }
+
+    [Fact]
+    public async Task Device_lost_with_a_failing_restart_pauses()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+        rig.Output.StartFailure = new InvalidOperationException("no output device");
 
         rig.Output.RaiseDeviceLost();
 
         rig.WaitForAlert(PlayerAlert.NoOutput);
         rig.WaitUntil(() => rig.Player.State == PlayerState.Paused);
+        rig.Output.StartFailure = null;
         rig.Player.Play();
         rig.Output.WaitForStarts(2);
         rig.Player.State.Should().Be(PlayerState.Playing);
+    }
+
+    [Fact]
+    public async Task Second_device_loss_right_after_a_restart_pauses()
+    {
+        using var rig = new Rig(AudioDisc());
+        await rig.Player.LoadAsync(CancellationToken.None);
+        rig.Player.Play();
+        rig.Output.WaitForStarts(1);
+        rig.Output.RaiseDeviceLost();
+        rig.Output.WaitForStarts(2);
+
+        rig.Output.RaiseDeviceLost();
+
+        rig.WaitForAlert(PlayerAlert.NoOutput);
+        rig.WaitUntil(() => rig.Player.State == PlayerState.Paused);
+        rig.Output.IsRunning.Should().BeFalse();
+        rig.Output.StartCount.Should().Be(2, "no endless restart loop on a device that keeps failing");
     }
 
     [Fact]

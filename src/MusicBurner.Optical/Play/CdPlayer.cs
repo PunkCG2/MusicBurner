@@ -38,6 +38,9 @@ public sealed partial class CdPlayer : ICdPlayer
     // Safety net only: the reader is woken by commands and by the audio callback.
     private static readonly TimeSpan IdleWait = TimeSpan.FromMilliseconds(250);
 
+    // A second output loss this soon after restarting the output for the first one pauses with NoOutput.
+    private static readonly TimeSpan OutputLossWindow = TimeSpan.FromSeconds(5);
+
     private static readonly IReadOnlyDictionary<(CdTextField, int), string> NoCdText =
         new Dictionary<(CdTextField, int), string>();
 
@@ -97,6 +100,7 @@ public sealed partial class CdPlayer : ICdPlayer
     private CdTextPackMerger? _cdTextMerger;
     private int _cdTextReadsDone;
     private long _lastCommand;       // timestamp of the last command handled
+    private long _lastOutputLoss;    // timestamp of the last output loss answered with a restart; 0 = none
 
     /// <summary>Creates the player and starts its reader thread; nothing is sent to the drive before <see cref="LoadAsync"/>.</summary>
     /// <param name="open">Opens a (non-exclusive) transport to the drive; called on the reader thread.</param>

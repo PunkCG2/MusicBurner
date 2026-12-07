@@ -139,9 +139,7 @@ public sealed partial class CdPlayer
         switch (c.Kind)
         {
             case CommandKind.DeviceLost when _state == PlayerState.Playing:
-                StopOutput();
-                SetState(PlayerState.Paused);
-                Alert?.Invoke(this, PlayerAlert.NoOutput);
+                OutputLost();
                 break;
             case CommandKind.Play when _state == PlayerState.Stopped:
                 PlayFromStopped();
@@ -386,6 +384,24 @@ public sealed partial class CdPlayer
         _cdTextPending = false;
         _cdTextMerger = null;
         _cdTextReadsDone = 0;
+    }
+
+    // The output device went away and miniaudio did not reroute it. The output is restarted at once by TryStartOutput
+    // (Start reopens the current default device; the ring is still full); only a failing restart, or a second loss
+    // right after one, pauses with NoOutput.
+    private void OutputLost()
+    {
+        StopOutput();
+        var now = _time.GetTimestamp();
+        if (_lastOutputLoss != 0 && _time.GetElapsedTime(_lastOutputLoss, now) < OutputLossWindow)
+        {
+            _lastOutputLoss = 0;
+            SetState(PlayerState.Paused);
+            Alert?.Invoke(this, PlayerAlert.NoOutput);
+            return;
+        }
+
+        _lastOutputLoss = now;
     }
 
     // Publishes the token source of the read about to start; null when a command is already waiting (the read is
