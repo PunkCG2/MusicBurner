@@ -1,5 +1,8 @@
 using System.ComponentModel;
+using System.Windows.Input;
+using Avalonia.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
 using MusicBurner.App.Localization;
 using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
@@ -23,12 +26,14 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <param name="session">Project file document; null disables New/Open/Save.</param>
     /// <param name="tagSaver">"Save tags to files"; null disables it.</param>
     /// <param name="reports">Burn reports (one file per REC run); null writes none.</param>
+    /// <param name="player">Play mode; null leaves Play mode empty (no disc, transport disabled).</param>
     public MainWindowViewModel(AppSettings settings, SettingsStore store, IDriveWatcher drives, LcdViewModel lcd,
                                ActionBarViewModel actionBar, ProjectSummary project,
                                IMediaInfoProvider? mediaInfo = null, TrackListViewModel? tracks = null,
                                DriveMonitor? monitor = null, BurnCoordinator? burner = null,
                                DriveFlags? flags = null, ProjectSession? session = null,
-                               TagSaveService? tagSaver = null, BurnReportStore? reports = null)
+                               TagSaveService? tagSaver = null, BurnReportStore? reports = null,
+                               PlayerViewModel? player = null)
     {
         Settings = settings;
         Store = store;
@@ -44,6 +49,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         Session = session;
         TagSaver = tagSaver;
         Reports = reports;
+        Player = player;
         _appliedSpeedX = settings.SpeedX;
         if (tracks is not null)
         {
@@ -122,6 +128,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// <summary>Action bar.</summary>
     public ActionBarViewModel ActionBar { get; }
 
+    /// <summary>Play mode (design §5); null when no player is wired.</summary>
+    public PlayerViewModel? Player { get; }
+
+    /// <summary>Burn or Play (design §5.1); the app always starts in Burn.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsPlayMode), nameof(IsBurnMode), nameof(ShowAudioCdHint))]
+    private AppMode mode = AppMode.Burn;
+
+    /// <summary>Play mode is shown.</summary>
+    public bool IsPlayMode => Mode == AppMode.Play;
+
+    /// <summary>Burn mode is shown.</summary>
+    public bool IsBurnMode => Mode == AppMode.Burn;
+
+    /// <summary>The Burn/Play selector is enabled: not while a burn, erase, verify or project operation runs.</summary>
+    public bool CanSwitchMode => !IsBurning && !IsBusy;
+
+    /// <summary>
+    /// Burn mode with a project and an audio CD in the drive: the LCD only says "Audio CD · press Play" (design §5.3).
+    /// </summary>
+    public bool ShowAudioCdHint => Mode == AppMode.Burn && Project.Tracks > 0 && Media?.ClosedAudio == true;
+
     /// <summary>Album header and track table; null only in tests that feed <see cref="Project"/> directly.</summary>
     public TrackListViewModel? Tracks { get; }
 
@@ -149,7 +177,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     /// <summary>Loaded medium, or null (no disc or unreadable). May lag behind the drive: REC reads it again.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DriveStatus))]
+    [NotifyPropertyChangedFor(nameof(DriveStatus), nameof(ShowAudioCdHint))]
     private MediaInfo? media;
 
     /// <summary>Bottom bar drive status, e.g. <c>F: GU90N · ready</c> ("ready" only for a usable blank disc).</summary>
@@ -166,7 +194,116 @@ public sealed partial class MainWindowViewModel : ObservableObject
         }
     }
 
-    partial void OnProjectChanged(ProjectSummary value) => RefreshLcd();
+    partial void OnProjectChanged(ProjectSummary value)
+    {
+        OnPropertyChanged(nameof(ShowAudioCdHint));
+        RefreshLcd();
+    }
+
+    partial void OnModeChanged(AppMode value) => Lcd.AudioCdHint = ShowAudioCdHint;
+
+    /// <summary>Drive the player was loaded from (Play mode); a different selected drive reloads the player.</summary>
+    private DriveId? _playerDrive;
+
+    /// <summary>
+    /// Switches between Burn and Play (design §5.3). Entering Play loads the disc of the selected drive; leaving it
+    /// stops and unloads. The Burn project is never touched. Does nothing while <see cref="CanSwitchMode"/> is false.
+    /// </summary>
+    public async Task SetModeAsync(AppMode mode)
+    {
+        if (mode == Mode || !CanSwitchMode)
+        {
+            // A selector toggle clicked without effect has flipped itself: make it read the state again.
+            OnPropertyChanged(nameof(IsPlayMode));
+            OnPropertyChanged(nameof(IsBurnMode));
+            return;
+        }
+
+        Mode = mode;
+        if (Player is not { } player) return;
+        if (mode == AppMode.Play)
+        {
+            _playerDrive = SelectedDrive();
+            await player.EnterAsync().ConfigureAwait(true);
+        }
+        else
+        {
+            await player.LeaveAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>Selector button: <see cref="SetModeAsync"/>.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task SelectMode(AppMode mode) => SetModeAsync(mode);
+
+    /// <summary>
+    /// "Listen now?" after a burn (design §5.3): only for a finished burn (not a simulation) whose every verification
+    /// passed (or that was not verified), when "eject when done" is off. With several copies REC ends once, after the
+    /// last copy.
+    /// </summary>
+    public bool ShouldOfferListenNow(BurnOutcome o)
+    {
+        ArgumentNullException.ThrowIfNull(o);
+        return o.Result == BurnResult.Success && !Settings.EjectWhenDone && !Settings.TestWrite && o.Reports.All(r => r.Ok);
+    }
+
+    /// <summary>"Yes" to "Listen now?": switches to Play and starts track 1.</summary>
+    public async Task ListenNowAsync()
+    {
+        await SetModeAsync(AppMode.Play).ConfigureAwait(true);
+        if (Mode == AppMode.Play) Player?.PlayTrack(1);
+    }
+
+    /// <summary>
+    /// Keyboard shortcuts of Play mode (design §5.2): Space plays/pauses, Ctrl+Left / Ctrl+Right go to the previous /
+    /// next track. Null (not handled) in Burn mode, while a text box has the focus, or for any other key.
+    /// </summary>
+    public ICommand? PlayShortcut(Key key, KeyModifiers modifiers, bool textInputFocused)
+    {
+        if (Mode != AppMode.Play || Player is not { } player || textInputFocused) return null;
+        return (key, modifiers) switch
+        {
+            (Key.Space, KeyModifiers.None) => player.PlayPauseCommand,
+            (Key.Left, KeyModifiers.Control) => player.PreviousCommand,
+            (Key.Right, KeyModifiers.Control) => player.NextCommand,
+            _ => null,
+        };
+    }
+
+    /// <summary>The recorder the window and the player use: the settings choice, else the first one.</summary>
+    private DriveId? SelectedDrive()
+    {
+        var list = Drives.Drives;
+        return list.FirstOrDefault(d => d.Id == Settings.DriveId) ?? list.FirstOrDefault();
+    }
+
+    /// <summary>
+    /// Play mode after a medium or drive change: another selected drive reloads the player from scratch (the player
+    /// keeps its transport open between loads, so the old drive must be unloaded first); the same drive only reloads
+    /// the disc when the medium changed.
+    /// </summary>
+    private async Task SyncPlayerAsync(bool mediumChanged)
+    {
+        if (Mode != AppMode.Play || Player is not { } player) return;
+        try
+        {
+            var drive = SelectedDrive();
+            if (drive != _playerDrive)
+            {
+                _playerDrive = drive;
+                await player.LeaveAsync().ConfigureAwait(true);
+                if (Mode == AppMode.Play) await player.EnterAsync().ConfigureAwait(true);
+            }
+            else if (mediumChanged)
+            {
+                await player.OnMediaChangedAsync().ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Player reload failed: {ex.Message}");
+        }
+    }
 
     /// <summary>Creates the Options model over the shared settings; changes apply to this window as they happen.</summary>
     public OptionsViewModel CreateOptions()
@@ -188,6 +325,13 @@ public sealed partial class MainWindowViewModel : ObservableObject
         _appliedSpeedX = Settings.SpeedX;
         // Charset, CD-Text language and initial silence affect cell warnings and the LCD figures.
         Tracks?.RefreshAll();
+        if (Player is not null)
+        {
+            // Intro scan / Across changes durations, and a drive chosen in Options while in Play mode.
+            Player.ApplyOptions();
+            _ = SyncPlayerAsync(mediumChanged: false);
+        }
+
         if (CurrentDrive?.Id != Settings.DriveId && Drives.Drives.Any(d => d.Id == Settings.DriveId))
         {
             _ = RefreshMediaAsync(resetSpeed: speedChanged);
@@ -227,6 +371,15 @@ public sealed partial class MainWindowViewModel : ObservableObject
         // Events are delivered through the UI queue: an older snapshot that arrives late is dropped.
         if (IsBurning || !ReferenceEquals(snap, Monitor?.Last)) return;
         Apply(snap, resetSpeed: false);
+        if (Mode == AppMode.Play)
+        {
+            _ = SyncPlayerAsync(mediumChanged: true);
+        }
+        else if (snap.Media?.ClosedAudio == true && Project.Tracks == 0 && Player is not null && CanSwitchMode)
+        {
+            // An audio CD with an empty project: play it (with a project the LCD only shows the hint, design §5.3).
+            _ = SetModeAsync(AppMode.Play);
+        }
     }
 
     private void Apply(MediaSnapshot snap, bool resetSpeed)
@@ -251,6 +404,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         var estimate = Media is null ? TimeSpan.Zero : BurnEstimate.Compute(Project.UsedSectors, Lcd.SpeedX, Settings.Verify, readX,
             Settings.VerifyMode == VerifyMode.Quick ? BurnEstimate.QuickVerifyFraction : 1.0);
         Lcd.Update(Media, Project.UsedSectors, Project.CdTextPercent, Project.Tracks, silence, estimate);
+        Lcd.AudioCdHint = ShowAudioCdHint;
         ActionBar.CanRecord = Lcd.CanRecord && Project.Tracks > 0 && Project.MissingTracks == 0;
     }
 
@@ -262,7 +416,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
     /// </summary>
     public Task<BurnOutcome?> RecAsync(IBurnPrompts? prompts, Func<BurnOutcome, Task>? showOutcome = null)
     {
-        if (Burner is null || Tracks is null || IsBurning || IsBusy) return Task.FromResult<BurnOutcome?>(null);
+        if (Burner is null || Tracks is null || IsBurning || IsBusy || Mode == AppMode.Play)
+        {
+            return Task.FromResult<BurnOutcome?>(null);
+        }
+
         var run = RecCoreAsync(Burner, Tracks, prompts, showOutcome);
         CurrentRec = run;
         return run;
@@ -276,6 +434,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
     {
         ActionBar.IsBurning = true;
         OnPropertyChanged(nameof(IsBurning));
+        OnPropertyChanged(nameof(CanSwitchMode));
         using var cts = new CancellationTokenSource();
         _burnCts = cts;
         BurnOutcome outcome;
@@ -296,6 +455,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
             _burnCts = null;
             ActionBar.IsBurning = false;
             OnPropertyChanged(nameof(IsBurning));
+            OnPropertyChanged(nameof(CanSwitchMode));
         }
 
         LastReportPath = null;
@@ -385,6 +545,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         ActionBar.IsBusy = IsBusy;
         if (Tracks is not null) Tracks.IsLocked = ActionBar.IsBurning || _busyOps > 0;
         OnPropertyChanged(nameof(IsBusy));
+        OnPropertyChanged(nameof(CanSwitchMode));
     }
 
     /// <summary>
@@ -430,7 +591,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
 
     private void OnActionBarChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(ActionBarViewModel.IsBurning)) Lcd.IsOperationActive = ActionBar.IsBurning;
+        if (e.PropertyName == nameof(ActionBarViewModel.IsBurning))
+        {
+            Lcd.IsOperationActive = ActionBar.IsBurning;
+            OnPropertyChanged(nameof(CanSwitchMode));
+        }
 
         if (e.PropertyName == nameof(ActionBarViewModel.SelectedSpeedX)) RefreshLcd();
         else if (e.PropertyName == nameof(ActionBarViewModel.EjectWhenDone)) Store.Save(Settings);

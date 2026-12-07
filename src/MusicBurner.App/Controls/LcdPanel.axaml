@@ -4,8 +4,11 @@
              xmlns:loc="using:MusicBurner.App.Localization"
              xmlns:vm="using:MusicBurner.App.ViewModels"
              x:Class="MusicBurner.App.Controls.LcdPanel"
+             x:Name="Root"
              x:DataType="vm:LcdViewModel">
-  <!-- Red LCD (spec §6.2, hifi-v3.html). Looks the same in both themes; colors follow the LCD color option. -->
+  <!-- Red LCD (spec §6.2, hifi-v3.html). Looks the same in both themes; colors follow the LCD color option.
+       Two faces share the same cell (so the LCD keeps its height): Burn (DataContext LcdViewModel) and Play
+       (design §5.1, the panel's Player). The face not shown is transparent and ignores the pointer. -->
   <UserControl.Styles>
     <Style Selector="TextBlock.lcd">
       <Setter Property="FontFamily" Value="{StaticResource LcdTextFont}" />
@@ -42,6 +45,23 @@
     <Style Selector="Border.copiesStep:disabled Path">
       <Setter Property="Fill" Value="{DynamicResource LcdGhostBrush}" />
     </Style>
+    <Style Selector="Border.face StackPanel.playFace, Border.face.play StackPanel.burnFace">
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="Border.face.play StackPanel.playFace">
+      <Setter Property="Opacity" Value="1" />
+      <Setter Property="IsHitTestVisible" Value="True" />
+    </Style>
+    <Style Selector="Border.seek">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Path.stateGlyph">
+      <Setter Property="Fill" Value="{DynamicResource LcdBrush}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="Margin" Value="16,0,0,0" />
+    </Style>
     <!-- Spinning CD shown while a burn, erase or verification runs. -->
     <Style Selector="Panel.cdIcon.spinning">
       <Style.Animations>
@@ -57,96 +77,161 @@
     </Style>
   </UserControl.Styles>
 
-  <Border Margin="10" CornerRadius="6" Padding="12,10,12,12"
+  <Border Classes="face" Classes.play="{Binding #Root.IsPlayMode}"
+          Margin="10" CornerRadius="6" Padding="12,10,12,12"
           Background="{DynamicResource LcdBackgroundBrush}"
           BoxShadow="inset 0 2 10 0 #DD000000">
-    <StackPanel Spacing="0">
-      <Grid ColumnDefinitions="*,Auto">
-        <TextBlock Grid.Column="0" Classes="lcd dim" VerticalAlignment="Center" Text="{Binding StatusLine}" />
-        <!-- Copies (same setting as Options): ▲▼ or the mouse wheel; COPY n/N during a run of several copies. -->
-        <Border Grid.Column="1" x:Name="CopiesField" Background="Transparent" Margin="12,0,0,0"
-                PointerWheelChanged="OnCopiesWheel">
-          <StackPanel Orientation="Horizontal" Spacing="4">
-            <TextBlock Classes="lcd" VerticalAlignment="Center" TextTrimming="None" Text="{Binding CopiesText}" />
-            <StackPanel VerticalAlignment="Center" Spacing="1" IsEnabled="{Binding CanEditCopies}">
-              <Border Classes="copiesStep" ToolTip.Tip="{loc:Loc LcdCopiesUp}" Tapped="OnCopiesUp">
-                <Path Data="M0,5 L4.5,0 L9,5 Z" />
-              </Border>
-              <Border Classes="copiesStep" ToolTip.Tip="{loc:Loc LcdCopiesDown}" Tapped="OnCopiesDown">
-                <Path Data="M0,0 L9,0 L4.5,5 Z" />
-              </Border>
+    <Grid>
+      <StackPanel Classes="burnFace" Spacing="0">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Classes="lcd dim" VerticalAlignment="Center" Text="{Binding StatusLine}" />
+          <!-- Copies (same setting as Options): ▲▼ or the mouse wheel; COPY n/N during a run of several copies. -->
+          <Border Grid.Column="1" x:Name="CopiesField" Background="Transparent" Margin="12,0,0,0"
+                  PointerWheelChanged="OnCopiesWheel">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="lcd" VerticalAlignment="Center" TextTrimming="None" Text="{Binding CopiesText}" />
+              <StackPanel VerticalAlignment="Center" Spacing="1" IsEnabled="{Binding CanEditCopies}">
+                <Border Classes="copiesStep" ToolTip.Tip="{loc:Loc LcdCopiesUp}" Tapped="OnCopiesUp">
+                  <Path Data="M0,5 L4.5,0 L9,5 Z" />
+                </Border>
+                <Border Classes="copiesStep" ToolTip.Tip="{loc:Loc LcdCopiesDown}" Tapped="OnCopiesDown">
+                  <Path Data="M0,0 L9,0 L4.5,5 Z" />
+                </Border>
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
-        </Border>
-      </Grid>
+          </Border>
+        </Grid>
 
-      <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
-        <Grid>
-          <TextBlock Classes="digits ghost" Text="88:88" />
-          <TextBlock Classes="digits glow" Text="{Binding UsedText}">
-            <TextBlock.Effect>
-              <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
-            </TextBlock.Effect>
-          </TextBlock>
-        </Grid>
-        <TextBlock Classes="lcd" FontSize="25" VerticalAlignment="Center" Margin="10,0" Text="/" />
-        <Grid>
-          <TextBlock Classes="digits ghost" Text="88:88" />
-          <TextBlock Classes="digits glow" Text="{Binding CapacityText}">
-            <TextBlock.Effect>
-              <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
-            </TextBlock.Effect>
-          </TextBlock>
-        </Grid>
-        <!-- Disc operation running: a CD (rim, reflections, hub) turning in the LCD color. Hidden when idle. -->
-        <Panel Classes="cdIcon" Classes.spinning="{Binding IsDiscSpinning}" IsVisible="{Binding IsOperationActive}"
-               Width="26" Height="26" Margin="16,0,0,0" VerticalAlignment="Center">
-          <Panel.RenderTransform>
-            <RotateTransform />
-          </Panel.RenderTransform>
-          <Panel.Effect>
-            <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="6" OffsetX="0" OffsetY="0" Opacity="0.7" />
-          </Panel.Effect>
-          <Canvas Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Ellipse Canvas.Left="1" Canvas.Top="1" Width="22" Height="22" StrokeThickness="1.5"
-                     Stroke="{DynamicResource LcdBrush}" />
-            <Path Fill="{DynamicResource LcdBrush}" Opacity="0.6"
-                  Data="M2.603,8.580 A10,10 0 0 1 8.580,2.603 L10.290,7.302 A5,5 0 0 0 7.302,10.290 Z" />
-            <Path Fill="{DynamicResource LcdDimBrush}"
-                  Data="M21.397,15.420 A10,10 0 0 1 19.071,19.071 L15.536,15.536 A5,5 0 0 0 16.698,13.710 Z" />
-            <Ellipse Canvas.Left="7" Canvas.Top="7" Width="10" Height="10" StrokeThickness="1"
-                     Stroke="{DynamicResource LcdDimBrush}" />
-            <Ellipse Canvas.Left="9.5" Canvas.Top="9.5" Width="5" Height="5" StrokeThickness="1.5"
-                     Stroke="{DynamicResource LcdBrush}" />
-          </Canvas>
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
+          <Grid>
+            <TextBlock Classes="digits ghost" Text="88:88" />
+            <TextBlock Classes="digits glow" Text="{Binding UsedText}">
+              <TextBlock.Effect>
+                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+              </TextBlock.Effect>
+            </TextBlock>
+          </Grid>
+          <TextBlock Classes="lcd" FontSize="25" VerticalAlignment="Center" Margin="10,0" Text="/" />
+          <Grid>
+            <TextBlock Classes="digits ghost" Text="88:88" />
+            <TextBlock Classes="digits glow" Text="{Binding CapacityText}">
+              <TextBlock.Effect>
+                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+              </TextBlock.Effect>
+            </TextBlock>
+          </Grid>
+          <!-- Disc operation running: a CD (rim, reflections, hub) turning in the LCD color. Hidden when idle. -->
+          <Panel Classes="cdIcon" Classes.spinning="{Binding IsDiscSpinning}" IsVisible="{Binding IsOperationActive}"
+                 Width="26" Height="26" Margin="16,0,0,0" VerticalAlignment="Center">
+            <Panel.RenderTransform>
+              <RotateTransform />
+            </Panel.RenderTransform>
+            <Panel.Effect>
+              <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="6" OffsetX="0" OffsetY="0" Opacity="0.7" />
+            </Panel.Effect>
+            <Canvas Width="24" Height="24" HorizontalAlignment="Center" VerticalAlignment="Center">
+              <Ellipse Canvas.Left="1" Canvas.Top="1" Width="22" Height="22" StrokeThickness="1.5"
+                       Stroke="{DynamicResource LcdBrush}" />
+              <Path Fill="{DynamicResource LcdBrush}" Opacity="0.6"
+                    Data="M2.603,8.580 A10,10 0 0 1 8.580,2.603 L10.290,7.302 A5,5 0 0 0 7.302,10.290 Z" />
+              <Path Fill="{DynamicResource LcdDimBrush}"
+                    Data="M21.397,15.420 A10,10 0 0 1 19.071,19.071 L15.536,15.536 A5,5 0 0 0 16.698,13.710 Z" />
+              <Ellipse Canvas.Left="7" Canvas.Top="7" Width="10" Height="10" StrokeThickness="1"
+                       Stroke="{DynamicResource LcdDimBrush}" />
+              <Ellipse Canvas.Left="9.5" Canvas.Top="9.5" Width="5" Height="5" StrokeThickness="1.5"
+                       Stroke="{DynamicResource LcdBrush}" />
+            </Canvas>
+          </Panel>
+        </StackPanel>
+
+        <Panel>
+          <TextBlock Classes="lcd" Text="{Binding AlbumLine}" IsVisible="{Binding !HasAlert}" />
+          <TextBlock Classes="lcd" Text="{Binding AlertLine}" IsVisible="{Binding HasAlert}"
+                     Foreground="{DynamicResource LcdAlertBrush}" />
+        </Panel>
+
+        <c:MinuteRuler Margin="0,8,0,0"
+                       CapacityMinutes="{Binding CapacityMinutes}"
+                       PercentScale="{Binding IsPercentScale}"
+                       FontFamily="{StaticResource LcdTextFont}"
+                       MinorBrush="{DynamicResource LcdDimBrush}"
+                       MajorBrush="{DynamicResource LcdBrush}"
+                       LabelBrush="{DynamicResource LcdLabelBrush}"
+                       FinalBrush="{DynamicResource LcdHighlightBrush}" />
+        <c:LcdBar Margin="0,-4,0,0"
+                  Fraction="{Binding FillFraction}"
+                  IsOver="{Binding IsOver}"
+                  IsInactive="{Binding IsInactive}"
+                  TrackBrush="{DynamicResource LcdTrackBrush}"
+                  TrackBorderBrush="{DynamicResource LcdTrackBorderBrush}"
+                  FillBrush="{DynamicResource LcdFillBrush}"
+                  GlowColor="{DynamicResource LcdGlowColor}"
+                  EndLineBrush="{DynamicResource LcdHighlightBrush}" />
+
+        <!-- With a project, an audio CD only gives a hint (design §5.3). -->
+        <Panel Margin="0,1,0,0">
+          <TextBlock Classes="lcd dim" Text="{Binding BottomLine}" IsVisible="{Binding !AudioCdHint}" />
+          <TextBlock Classes="lcd" Text="{loc:Loc LcdAudioCdHint}" IsVisible="{Binding AudioCdHint}" />
         </Panel>
       </StackPanel>
 
-      <Panel>
-        <TextBlock Classes="lcd" Text="{Binding AlbumLine}" IsVisible="{Binding !HasAlert}" />
-        <TextBlock Classes="lcd" Text="{Binding AlertLine}" IsVisible="{Binding HasAlert}"
-                   Foreground="{DynamicResource LcdAlertBrush}" />
-      </Panel>
+      <!-- Play face: PLAY · TRACK 03, elapsed / length, state, disc length, title line and the track bar. -->
+      <StackPanel Classes="playFace" Spacing="0" x:DataType="vm:PlayerViewModel" DataContext="{Binding #Root.Player}">
+        <Grid ColumnDefinitions="*,Auto,Auto">
+          <TextBlock Grid.Column="0" Classes="lcd dim" VerticalAlignment="Center" Text="{Binding StatusText}" />
+          <TextBlock Grid.Column="1" Classes="lcd" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
+                     Foreground="{DynamicResource LcdHighlightBrush}" Text="{Binding ModeBadge}" />
+          <TextBlock Grid.Column="2" Classes="lcd dim" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
+                     Text="{Binding DiscText}" />
+        </Grid>
 
-      <c:MinuteRuler Margin="0,8,0,0"
-                     CapacityMinutes="{Binding CapacityMinutes}"
-                     PercentScale="{Binding IsPercentScale}"
-                     FontFamily="{StaticResource LcdTextFont}"
-                     MinorBrush="{DynamicResource LcdDimBrush}"
-                     MajorBrush="{DynamicResource LcdBrush}"
-                     LabelBrush="{DynamicResource LcdLabelBrush}"
-                     FinalBrush="{DynamicResource LcdHighlightBrush}" />
-      <c:LcdBar Margin="0,-4,0,0"
-                Fraction="{Binding FillFraction}"
-                IsOver="{Binding IsOver}"
-                IsInactive="{Binding IsInactive}"
-                TrackBrush="{DynamicResource LcdTrackBrush}"
-                TrackBorderBrush="{DynamicResource LcdTrackBorderBrush}"
-                FillBrush="{DynamicResource LcdFillBrush}"
-                GlowColor="{DynamicResource LcdGlowColor}"
-                EndLineBrush="{DynamicResource LcdHighlightBrush}" />
+        <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
+          <Grid>
+            <TextBlock Classes="digits ghost" Text="88:88" />
+            <TextBlock Classes="digits glow" Text="{Binding ElapsedText}">
+              <TextBlock.Effect>
+                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+              </TextBlock.Effect>
+            </TextBlock>
+          </Grid>
+          <TextBlock Classes="lcd" FontSize="25" VerticalAlignment="Center" Margin="10,0" Text="/" />
+          <Grid>
+            <TextBlock Classes="digits ghost" Text="88:88" />
+            <TextBlock Classes="digits glow" Text="{Binding LengthText}">
+              <TextBlock.Effect>
+                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+              </TextBlock.Effect>
+            </TextBlock>
+          </Grid>
+          <!-- State: play triangle, pause bars or stop square. -->
+          <Path Classes="stateGlyph" Data="M0,0 L14,8 L0,16 Z" IsVisible="{Binding IsPlaying}" />
+          <Path Classes="stateGlyph" Data="M0,0 L5,0 L5,16 L0,16 Z M9,0 L14,0 L14,16 L9,16 Z" IsVisible="{Binding IsPaused}" />
+          <Path Classes="stateGlyph" Data="M0,1 L14,1 L14,15 L0,15 Z" IsVisible="{Binding IsStopped}" />
+        </StackPanel>
 
-      <TextBlock Classes="lcd dim" Margin="0,1,0,0" Text="{Binding BottomLine}" />
-    </StackPanel>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding TitleLine}"
+                     IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+          <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding AlertText}"
+                     IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                     Foreground="{DynamicResource LcdAlertBrush}" />
+          <TextBlock Grid.Column="1" Classes="lcd dim" Margin="12,0,0,0" TextTrimming="None"
+                     Text="{loc:Loc LcdPlayCdText}" IsVisible="{Binding HasCdText}" />
+        </Grid>
+
+        <!-- Track progress: click or drag to move within the track. -->
+        <Border Classes="seek" Margin="0,8,0,0" ToolTip.Tip="{loc:Loc LcdSeekTip}" IsEnabled="{Binding HasAudio}"
+                PointerPressed="OnSeekPressed" PointerMoved="OnSeekMoved" PointerReleased="OnSeekReleased"
+                PointerCaptureLost="OnSeekCaptureLost">
+          <c:LcdBar Fraction="{Binding TrackFraction}"
+                    IsInactive="{Binding !HasAudio}"
+                    TrackBrush="{DynamicResource LcdTrackBrush}"
+                    TrackBorderBrush="{DynamicResource LcdTrackBorderBrush}"
+                    FillBrush="{DynamicResource LcdFillBrush}"
+                    GlowColor="{DynamicResource LcdGlowColor}"
+                    EndLineBrush="{DynamicResource LcdHighlightBrush}" />
+        </Border>
+      </StackPanel>
+    </Grid>
   </Border>
 </UserControl>

@@ -74,6 +74,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _player.CdTextLoaded += OnPlayerCdTextLoaded;
         _player.Alert += OnPlayerAlert;
         _loc.LanguageChanged += OnLanguageChanged;
+        UpdateLcdLines();
     }
 
     /// <summary>Tracks of the disc (audio and data), in TOC order.</summary>
@@ -81,7 +82,7 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     /// <summary>Player state.</summary>
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsPlaying), nameof(HasAudio))]
+    [NotifyPropertyChangedFor(nameof(IsPlaying), nameof(IsPaused), nameof(IsStopped), nameof(HasAudio))]
     [NotifyCanExecuteChangedFor(nameof(PlayPauseCommand), nameof(StopCommand), nameof(NextCommand),
                                 nameof(PreviousCommand), nameof(BackCommand), nameof(ForwardCommand),
                                 nameof(IntroScanCommand), nameof(AcrossChangesCommand), nameof(EjectCommand))]
@@ -89,6 +90,12 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
 
     /// <summary>Playing (the play/pause button shows pause).</summary>
     public bool IsPlaying => State == PlayerState.Playing;
+
+    /// <summary>Paused (LCD pause glyph).</summary>
+    public bool IsPaused => State == PlayerState.Paused;
+
+    /// <summary>Stopped with an audio disc loaded (LCD stop glyph).</summary>
+    public bool IsStopped => State == PlayerState.Stopped;
 
     /// <summary>An audio disc is loaded: the transport is enabled.</summary>
     public bool HasAudio => State is PlayerState.Stopped or PlayerState.Playing or PlayerState.Paused;
@@ -100,6 +107,22 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
     /// <summary>Elapsed / length of the track, <c>mm:ss / mm:ss</c>.</summary>
     [ObservableProperty]
     private string timeText = NoTime + " / " + NoTime;
+
+    /// <summary>LCD status line: <c>PLAY · TRACK 03</c>, <c>NO DISC</c>, <c>NOT AN AUDIO CD</c>...</summary>
+    [ObservableProperty]
+    private string statusText = "";
+
+    /// <summary>Elapsed time of the track, <c>mm:ss</c> (<c>--:--</c> without one): the LCD's big digits.</summary>
+    [ObservableProperty]
+    private string elapsedText = NoTime;
+
+    /// <summary>Length of the track, <c>mm:ss</c> (<c>--:--</c> without one).</summary>
+    [ObservableProperty]
+    private string lengthText = NoTime;
+
+    /// <summary>LCD disc length, <c>DISC 41:07</c>; empty without an audio disc.</summary>
+    [ObservableProperty]
+    private string discText = "";
 
     /// <summary>Length of the audio part of the disc, <c>mm:ss</c>; empty without one.</summary>
     [ObservableProperty]
@@ -251,6 +274,13 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         _player.PlayTrack(row.Number);
     }
 
+    /// <summary>Plays <paramref name="track"/> ("Listen now?" after a burn starts track 1).</summary>
+    public void PlayTrack(int track)
+    {
+        if (_disposed || track <= 0) return;
+        _player.PlayTrack(track);
+    }
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -393,7 +423,9 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         var pos = _player.Position;
         _currentTrack = _rowsToc is null ? 0 : pos is { Track: > 0 } ? pos.Track : _player.SelectedTrack;
         TrackNumberText = _currentTrack > 0 ? _currentTrack.ToString("00", CultureInfo.InvariantCulture) : "--";
-        TimeText = pos is null ? NoTime + " / " + NoTime : Mmss(pos.InTrack) + " / " + Mmss(pos.TrackLength);
+        ElapsedText = pos is null ? NoTime : Mmss(pos.InTrack);
+        LengthText = pos is null ? NoTime : Mmss(pos.TrackLength);
+        TimeText = ElapsedText + " / " + LengthText;
         TrackFraction = pos is null || pos.TrackLength <= TimeSpan.Zero
             ? 0
             : Math.Clamp(pos.InTrack / pos.TrackLength, 0, 1);
@@ -409,6 +441,24 @@ public sealed partial class PlayerViewModel : ObservableObject, IDisposable
         TitleLine = current is null
             ? ""
             : string.Join(" — ", new[] { current.Performer, current.Title }.Where(s => !string.IsNullOrEmpty(s)));
+        UpdateLcdLines();
+    }
+
+    private void UpdateLcdLines()
+    {
+        StatusText = State switch
+        {
+            PlayerState.NoDisc => _loc["LcdNoDisc"],
+            PlayerState.NotAudio => _loc["LcdNotAudio"],
+            PlayerState.Loading => _loc["LcdPlayLoading"],
+            _ => _loc.Format("LcdPlayTrack", _loc[State switch
+            {
+                PlayerState.Playing => "LcdPlayPlaying",
+                PlayerState.Paused => "LcdPlayPaused",
+                _ => "LcdPlayStopped",
+            }], TrackNumberText),
+        };
+        DiscText = DiscLengthText.Length == 0 ? "" : _loc.Format("LcdPlayDisc", DiscLengthText);
     }
 
     private void ShowAlert(PlayerAlert alert)

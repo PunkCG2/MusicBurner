@@ -1,0 +1,90 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:loc="using:MusicBurner.App.Localization"
+             xmlns:vm="using:MusicBurner.App.ViewModels"
+             x:Class="MusicBurner.App.Views.PlayerTrackTable"
+             x:DataType="vm:PlayerViewModel">
+  <!-- Design §5.1: the disc's tracks, read-only. Double click plays a row; the track being heard is highlighted and
+       data tracks are dimmed (row classes "playing" and "data" are set by the code-behind). -->
+  <UserControl.Styles>
+    <Style Selector="DataGrid">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="RowHeight" Value="26" />
+      <Setter Property="ColumnHeaderHeight" Value="24" />
+    </Style>
+    <Style Selector="DataGridColumnHeader">
+      <Setter Property="FontSize" Value="10" />
+      <Setter Property="Padding" Value="8,0,4,0" />
+      <Setter Property="MinHeight" Value="24" />
+      <Setter Property="SeparatorBrush" Value="{DynamicResource TableHeaderBorderBrush}" />
+    </Style>
+    <Style Selector="TextBlock.cell">
+      <Setter Property="Margin" Value="8,0" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+      <Setter Property="FontSize" Value="12" />
+    </Style>
+    <Style Selector="TextBlock.dim">
+      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
+    </Style>
+    <Style Selector="DataGridRow.playing /template/ Rectangle#BackgroundRectangle">
+      <Setter Property="Fill" Value="{DynamicResource DataGridRowSelectedBackgroundBrush}" />
+      <Setter Property="Opacity" Value="1" />
+    </Style>
+    <Style Selector="DataGridRow.data">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+  </UserControl.Styles>
+
+  <DataGrid x:Name="Table"
+            ItemsSource="{Binding Rows}"
+            IsReadOnly="True"
+            SelectionMode="Single"
+            CanUserSortColumns="False"
+            CanUserReorderColumns="False"
+            CanUserResizeColumns="True"
+            GridLinesVisibility="Horizontal"
+            HeadersVisibility="Column"
+            LoadingRow="OnLoadingRow"
+            UnloadingRow="OnUnloadingRow"
+            DoubleTapped="OnDoubleTapped">
+    <DataGrid.Columns>
+      <DataGridTemplateColumn Header="{loc:Loc ColNumber}" Width="48" MinWidth="48" CanUserResize="False">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:PlayerTrackRow">
+            <TextBlock Classes="cell dim" Text="{Binding Number}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColTitle}" Width="2*" MinWidth="140">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:PlayerTrackRow">
+            <TextBlock Classes="cell" Text="{Binding Title}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColPerformer}" Width="1.5*" MinWidth="110">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:PlayerTrackRow">
+            <TextBlock Classes="cell" Text="{Binding Performer}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColStart}" Width="72" MinWidth="64">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:PlayerTrackRow">
+            <TextBlock Classes="cell dim" Text="{Binding Start}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+      <DataGridTemplateColumn Header="{loc:Loc ColDuration}" Width="96" MinWidth="80">
+        <DataGridTemplateColumn.CellTemplate>
+          <DataTemplate x:DataType="vm:PlayerTrackRow">
+            <TextBlock Classes="cell dim" Text="{Binding Length}" />
+          </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+      </DataGridTemplateColumn>
+    </DataGrid.Columns>
+  </DataGrid>
+</UserControl>

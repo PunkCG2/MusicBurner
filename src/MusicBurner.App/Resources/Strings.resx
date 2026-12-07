@@ -360,4 +360,27 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="OptionsPlayer" xml:space="preserve"><value>Player</value></data>
   <data name="OptionsIntroSeconds" xml:space="preserve"><value>Intro scan (each track)</value></data>
   <data name="OptionsAcrossSeconds" xml:space="preserve"><value>Across changes (each side)</value></data>
+  <data name="LcdPlayPlaying" xml:space="preserve"><value>PLAY</value></data>
+  <data name="LcdPlayPaused" xml:space="preserve"><value>PAUSE</value></data>
+  <data name="LcdPlayStopped" xml:space="preserve"><value>STOP</value></data>
+  <data name="LcdPlayLoading" xml:space="preserve"><value>READING DISC</value></data>
+  <data name="LcdPlayTrack" xml:space="preserve"><value>{0} · TRACK {1}</value></data>
+  <data name="LcdPlayDisc" xml:space="preserve"><value>DISC {0}</value></data>
+  <data name="LcdPlayCdText" xml:space="preserve"><value>CD-TEXT</value></data>
+  <data name="LcdSeekTip" xml:space="preserve"><value>Click or drag to move within the track</value></data>
+  <data name="ColStart" xml:space="preserve"><value>Start</value></data>
+  <data name="ModeSelectorTip" xml:space="preserve"><value>Burn a project or play the disc in the drive</value></data>
+  <data name="PlayPreviousTip" xml:space="preserve"><value>Previous track (Ctrl+Left)</value></data>
+  <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
+  <data name="PlayBackTip" xml:space="preserve"><value>Back 5 s</value></data>
+  <data name="PlayPlay" xml:space="preserve"><value>▶</value></data>
+  <data name="PlayPause" xml:space="preserve"><value>❚❚</value></data>
+  <data name="PlayPlayPauseTip" xml:space="preserve"><value>Play / pause (Space)</value></data>
+  <data name="PlayStop" xml:space="preserve"><value>■</value></data>
+  <data name="PlayStopTip" xml:space="preserve"><value>Stop</value></data>
+  <data name="PlayForward" xml:space="preserve"><value>▶▶</value></data>
+  <data name="PlayForwardTip" xml:space="preserve"><value>Forward 5 s</value></data>
+  <data name="PlayNextTip" xml:space="preserve"><value>Next track (Ctrl+Right)</value></data>
+  <data name="PlayIntroScanTip" xml:space="preserve"><value>Plays the start of each track</value></data>
+  <data name="PlayAcrossChangesTip" xml:space="preserve"><value>Plays each change from one track to the next</value></data>
 </root>
