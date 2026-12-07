@@ -35,7 +35,8 @@ public sealed class BusyGateAndWatcherTests : IDisposable
         Directory.Delete(_root, recursive: true);
     }
 
-    private (MainWindowViewModel Vm, TrackListViewModel Tracks) Create(IAudioProbe probe, TagSaveService? tags = null)
+    private (MainWindowViewModel Vm, TrackListViewModel Tracks) Create(IAudioProbe probe, TagSaveService? tags = null,
+                                                                      PlayerViewModel? player = null)
     {
         var watcher = new FakeDriveWatcher();
         var flags = new DriveFlags(_settings);
@@ -59,7 +60,7 @@ public sealed class BusyGateAndWatcherTests : IDisposable
         var store = new SettingsStore(Path.Combine(_root, "exe"), Path.Combine(_root, "app"));
         var vm = NoUiContext.Create(() => new MainWindowViewModel(_settings, store, watcher, new LcdViewModel(_settings),
             new ActionBarViewModel(_settings, new FakeDriveCommands()), ProjectSummary.Empty, _media, tracks,
-            burner: coordinator, flags: flags, session: session, tagSaver: tags));
+            burner: coordinator, flags: flags, session: session, tagSaver: tags, player: player));
         return (vm, tracks);
     }
 
@@ -69,6 +70,41 @@ public sealed class BusyGateAndWatcherTests : IDisposable
         vm.ActionBar.RecCommand.CanExecute(null).Should().BeFalse();
         vm.ActionBar.EjectCommand.CanExecute(null).Should().BeFalse();
         vm.RecAsync(null).Result.Should().BeNull("REC does nothing while busy");
+    }
+
+    [Fact]
+    public async Task Rec_WaitsForThePlayerToReleaseTheDrive()
+    {
+        var fake = new FakeCdPlayer { NextToc = new MusicBurner.Optical.Play.DiscToc([new MusicBurner.Optical.Play.TocTrack(1, 0, true, 9000)], 9000) };
+        using var player = NoUiContext.Create(() => new PlayerViewModel(fake, _settings,
+            () => Task.FromResult<IDisposable>(new NoScope()), Localizer.Instance, _ => { }));
+        var (vm, _) = Create(new GatedProbe(), player: player);
+        await vm.RefreshMediaAsync();
+        await vm.SetModeAsync(AppMode.Play);
+        var gate = new TaskCompletionSource();
+        fake.UnloadGate = gate.Task;
+
+        var leave = vm.SetModeAsync(AppMode.Burn);
+        var rec = vm.RecAsync(null);
+        await Task.Delay(200);
+
+        leave.IsCompleted.Should().BeFalse("the player is still releasing the drive");
+        rec.IsCompleted.Should().BeFalse("REC waits for the player");
+        _burner.Calls.Should().Be(0, "nothing of the burn reaches the drive before the player released it");
+        vm.CanSwitchMode.Should().BeFalse("the run has started: the mode is locked");
+
+        gate.SetResult();
+        await leave;
+        var outcome = await rec;
+
+        outcome.Should().NotBeNull();
+        _burner.Calls.Should().Be(1);
+        fake.HoldsDrive.Should().BeFalse();
+    }
+
+    private sealed class NoScope : IDisposable
+    {
+        public void Dispose() { }
     }
 
     [Fact]

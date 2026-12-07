@@ -196,6 +196,41 @@ public sealed class PlayerViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Lcd_lines_follow_the_state()
+    {
+        var vm = Create();
+        vm.StatusText.Should().Be("NO DISC");
+        vm.ElapsedText.Should().Be("--:--");
+        vm.LengthText.Should().Be("--:--");
+        vm.DiscText.Should().Be("");
+
+        _player.NextToc = MixedToc();
+        await vm.EnterAsync();
+        vm.StatusText.Should().Be("STOP · TRACK 01");
+        vm.IsStopped.Should().BeTrue();
+        vm.DiscText.Should().Be("DISC 06:41");
+
+        _player.Position = new PlayerPosition(2, TimeSpan.FromSeconds(84), TimeSpan.FromSeconds(221), 15300);
+        _player.SetState(PlayerState.Playing);
+        vm.StatusText.Should().Be("PLAY · TRACK 02");
+        vm.ElapsedText.Should().Be("01:24");
+        vm.LengthText.Should().Be("03:41");
+
+        _player.SetState(PlayerState.Paused);
+        vm.StatusText.Should().Be("PAUSE · TRACK 02");
+        vm.IsPaused.Should().BeTrue();
+
+        Localizer.Instance.Language = "es";
+        vm.StatusText.Should().Be("PAUSA · PISTA 02");
+        vm.DiscText.Should().Be("DISCO 06:41");
+        Localizer.Instance.Language = "en";
+
+        _player.NextToc = new DiscToc([new TocTrack(1, 0, false, 9000)], 9000);
+        await vm.OnMediaChangedAsync();
+        vm.StatusText.Should().Be("NOT AN AUDIO CD");
+    }
+
+    [Fact]
     public async Task Options_are_applied_on_enter_and_on_request()
     {
         _settings.IntroScanSeconds = 12;
@@ -246,105 +281,6 @@ public sealed class PlayerViewModelTests : IDisposable
             _dispose?.Invoke();
             _dispose = null;
         }
-    }
-
-    /// <summary>Scriptable <see cref="ICdPlayer"/>: tests set the state and raise the events synchronously.</summary>
-    private sealed class FakeCdPlayer : ICdPlayer
-    {
-        private IReadOnlyDictionary<(CdTextField, int), string> _cdText = new Dictionary<(CdTextField, int), string>();
-
-        public DiscToc? NextToc { get; set; }
-
-        public int LoadCalls { get; private set; }
-
-        public bool Unloaded { get; private set; }
-
-        public List<int> PlayedTracks { get; } = [];
-
-        public List<PlayMode> Scans { get; } = [];
-
-        public PlayerState State { get; private set; } = PlayerState.NoDisc;
-
-        public DiscToc? Toc { get; private set; }
-
-        public IReadOnlyDictionary<(CdTextField, int), string> CdText => _cdText;
-
-        public PlayMode Mode { get; private set; }
-
-        public int SelectedTrack { get; set; } = 1;
-
-        public PlayerPosition? Position { get; set; }
-
-        public CdPlayerOptions Options { get; set; } = new();
-
-        public event EventHandler? StateChanged;
-
-        public event EventHandler? CdTextLoaded;
-
-        public event EventHandler<PlayerAlert>? Alert;
-
-        public Task LoadAsync(CancellationToken ct)
-        {
-            LoadCalls++;
-            Unloaded = false;
-            _cdText = new Dictionary<(CdTextField, int), string>();
-            Toc = NextToc;
-            State = Toc is null ? PlayerState.NoDisc : Toc.HasAudio ? PlayerState.Stopped : PlayerState.NotAudio;
-            SelectedTrack = 1;
-            StateChanged?.Invoke(this, EventArgs.Empty);
-            return Task.CompletedTask;
-        }
-
-        public void SetState(PlayerState state)
-        {
-            State = state;
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        public void SetMode(PlayMode mode)
-        {
-            Mode = mode;
-            StateChanged?.Invoke(this, EventArgs.Empty);
-        }
-
-        public void RaiseCdText(IReadOnlyDictionary<(CdTextField, int), string> text)
-        {
-            _cdText = text;
-            CdTextLoaded?.Invoke(this, EventArgs.Empty);
-        }
-
-        public void RaiseAlert(PlayerAlert alert) => Alert?.Invoke(this, alert);
-
-        public void Play() { }
-
-        public void Pause() { }
-
-        public void Stop() { }
-
-        public void PlayTrack(int track) => PlayedTracks.Add(track);
-
-        public void Next() { }
-
-        public void Previous() { }
-
-        public void Skip(TimeSpan delta) { }
-
-        public void SeekTo(long lba) { }
-
-        public void StartScan(PlayMode mode) => Scans.Add(mode);
-
-        public Task UnloadAsync()
-        {
-            Unloaded = true;
-            Toc = null;
-            Position = null;
-            SetState(PlayerState.NoDisc);
-            return Task.CompletedTask;
-        }
-
-        public Task EjectAsync() => UnloadAsync();
-
-        public void Dispose() { }
     }
 
     /// <summary>Time that moves only through <see cref="Advance"/>; timers fire inline when their due time passes.</summary>

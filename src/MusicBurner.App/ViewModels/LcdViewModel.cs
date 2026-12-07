@@ -217,6 +217,13 @@ public sealed partial class LcdViewModel : ObservableObject
     [ObservableProperty]
     private string bottomLine = "";
 
+    /// <summary>
+    /// Burn mode with a project and an audio CD in the drive: the summary line gives way to "Audio CD · press Play"
+    /// (design §5.3). Set by the window.
+    /// </summary>
+    [ObservableProperty]
+    private bool audioCdHint;
+
     /// <summary>Medium label used in the status line.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusLine))]

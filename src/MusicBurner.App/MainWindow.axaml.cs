@@ -92,14 +92,22 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>REC (spec §9.3): the burn runs in the background; the window stays responsive.</summary>
+    /// <summary>
+    /// REC (spec §9.3): the burn runs in the background; the window stays responsive. After the result dialog, a
+    /// verified burn left in the drive offers "Listen now?" (design §5.3).
+    /// </summary>
     private async void OnRecRequested(object? sender, EventArgs e)
     {
         if (_vm is null || _vm.IsBurning) return;
         try
         {
             var copies = _vm.Settings.Copies;
-            await _vm.RecAsync(new WindowBurnPrompts(this), o => Dialogs.ShowBurnOutcomeAsync(this, o, copies));
+            var outcome = await _vm.RecAsync(new WindowBurnPrompts(this), o => Dialogs.ShowBurnOutcomeAsync(this, o, copies));
+            if (outcome is not null && _vm.ShouldOfferListenNow(outcome))
+            {
+                var loc = Localizer.Instance;
+                if (await Dialogs.ConfirmAsync(this, loc["ListenNowTitle"], loc["ListenNowText"])) await _vm.ListenNowAsync();
+            }
         }
         catch (Exception ex)
         {
@@ -139,6 +147,14 @@ public partial class MainWindow : Window
 
     private async void OnShortcut(object? sender, KeyEventArgs e)
     {
+        // Play mode (design §5.2): Space, Ctrl+Left, Ctrl+Right; never while typing in a text box.
+        if (_vm?.PlayShortcut(e.Key, e.KeyModifiers, FocusManager?.GetFocusedElement() is TextBox) is { } play)
+        {
+            e.Handled = true;
+            if (play.CanExecute(null)) play.Execute(null);
+            return;
+        }
+
         if (e.KeyModifiers is not (KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift))) return;
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         Func<Task>? action = e.Key switch
