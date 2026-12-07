@@ -26,6 +26,7 @@ public sealed class DriveMonitor : IDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private int _suspended;
+    private int _drivesChanged;
     private MediaSnapshot? _last;
     private Task? _loop;
 
@@ -35,7 +36,11 @@ public sealed class DriveMonitor : IDisposable
         _source = source;
         _settings = settings;
         Interval = interval ?? DefaultInterval;
-        source.Drives.DrivesChanged += (_, _) => _ = PollAsync();
+        source.Drives.DrivesChanged += (_, _) =>
+        {
+            Interlocked.Exchange(ref _drivesChanged, 1); // the next poll closes the check transport first
+            _ = PollAsync();
+        };
     }
 
     /// <summary>Polling period.</summary>
@@ -81,7 +86,15 @@ public sealed class DriveMonitor : IDisposable
     {
         Interlocked.Increment(ref _suspended);
         await _gate.WaitAsync().ConfigureAwait(false);
-        _gate.Release();
+        try
+        {
+            _source.ReleaseCheckTransport(); // The caller gets the drive with no handle of the monitor left open on it.
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
         return new Resume(this);
     }
 
@@ -90,6 +103,18 @@ public sealed class DriveMonitor : IDisposable
     {
         _stop.Cancel();
         _stop.Dispose();
+        // A poll in flight finishes first (a few commands); the check transport is closed with nothing using it.
+        if (_gate.Wait(TimeSpan.FromSeconds(5)))
+        {
+            try
+            {
+                _source.ReleaseCheckTransport();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        }
     }
 
     /// <summary>
@@ -104,6 +129,7 @@ public sealed class DriveMonitor : IDisposable
         try
         {
             if (IsSuspended) return _last;
+            if (Interlocked.Exchange(ref _drivesChanged, 0) != 0) _source.ReleaseCheckTransport();
             var last = _last;
             var drive = _source.Select(_settings);
             if (last is not null && drive is not null && last.Drive == drive && last.Media is { } media)

@@ -30,6 +30,48 @@ public sealed class DiagnosticLogTests : IDisposable
     }
 
     [Fact]
+    public void RollingWriter_TwoWritersOnTheSameFolder_BothWrite()
+    {
+        // A second instance with --diag: before, its open failed (sharing violation) and every Trace call threw.
+        var now = new DateTime(2026, 12, 7, 10, 0, 0);
+        using var first = new RollingLogWriter(_dir, () => now, maxBytes: 1_000_000);
+        using var second = new RollingLogWriter(_dir, () => now, maxBytes: 1_000_000);
+
+        first.Write("one ");
+        second.Write("two ");
+        first.Flush();
+
+        var text = string.Concat(Directory.GetFiles(_dir, "diag-*.log").Select(f =>
+        {
+            using var s = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            return new StreamReader(s).ReadToEnd();
+        }));
+        text.Should().Contain("one").And.Contain("two");
+    }
+
+    [Fact]
+    public void RollingWriter_FolderGone_DropsTheLineInsteadOfThrowing_ThenRecovers()
+    {
+        var now = new DateTime(2026, 12, 7, 10, 0, 0);
+        var dir = Path.Combine(_dir, "sub");
+        Directory.CreateDirectory(dir);
+        using var w = new RollingLogWriter(dir, () => now, maxBytes: 1_000_000);
+        w.Write("first ");
+        w.Dispose();
+        using var w2 = new RollingLogWriter(dir, () => now, maxBytes: 1_000_000);
+        Directory.Delete(dir, recursive: true);
+
+        var write = () => w2.Write("lost ");
+        write.Should().NotThrow("a log write must never throw into the app");
+
+        Directory.CreateDirectory(dir);
+        w2.Write("back ");
+        w2.Flush();
+        using var s = new FileStream(Path.Combine(dir, "diag-20261207.log"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        new StreamReader(s).ReadToEnd().Should().Contain("back");
+    }
+
+    [Fact]
     public void RollingWriter_StartsNextFileAtSizeCap()
     {
         var now = new DateTime(2026, 12, 4, 10, 0, 0);

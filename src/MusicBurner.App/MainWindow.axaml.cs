@@ -19,6 +19,7 @@ public partial class MainWindow : Window
     private bool _picking;
     private bool _busy;
     private bool _closeConfirmed;
+    private bool _closeWhenIdle;
     private bool _confirmingStop;
 
     public MainWindow()
@@ -345,6 +346,25 @@ public partial class MainWindow : Window
     {
         base.OnClosing(e);
         if (_closeConfirmed || _vm is null) return;
+        if (_vm.HasFileOperation)
+        {
+            // "Save tags" (or another file operation) is writing: close once it has finished, never in the middle.
+            e.Cancel = true;
+            if (_closeWhenIdle) return;
+            _closeWhenIdle = true;
+            try
+            {
+                await _vm.WhenFileOperationsDoneAsync();
+            }
+            finally
+            {
+                _closeWhenIdle = false;
+            }
+
+            Close(); // Runs this handler again, now with nothing running: the usual confirmations apply.
+            return;
+        }
+
         var dirty = _vm.Session?.IsDirty == true;
         if (_vm.CloseConfirmTextKey is null && !dirty) return;
 

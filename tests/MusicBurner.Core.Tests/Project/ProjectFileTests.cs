@@ -67,6 +67,27 @@ public sealed class ProjectFileTests : IDisposable
     }
 
     [Fact]
+    public void Save_OverReadOnlyFile_Fails_AndLeavesNoTempFile()
+    {
+        var (p, _, _) = Sample();
+        var file = Path.Combine(_root, "locked.mbproj");
+        File.WriteAllText(file, "{}");
+        File.SetAttributes(file, FileAttributes.ReadOnly);
+        try
+        {
+            var save = () => ProjectFile.Save(p, Settings, file);
+
+            save.Should().Throw<UnauthorizedAccessException>();
+            File.Exists(file + ".tmp").Should().BeFalse("a failed save cleans up its temp file");
+            File.ReadAllText(file).Should().Be("{}", "the project on disk is untouched");
+        }
+        finally
+        {
+            File.SetAttributes(file, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public void SaveLoad_RoundTrip_PreservesInheritanceOwnVsInherited()
     {
         var (p, t1, t2) = Sample();

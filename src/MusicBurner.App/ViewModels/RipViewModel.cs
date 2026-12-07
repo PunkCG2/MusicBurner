@@ -11,6 +11,7 @@ using MusicBurner.Core.Metadata;
 using MusicBurner.Core.Model;
 using MusicBurner.Core.Rip;
 using MusicBurner.Optical.Rip;
+using MusicBurner.Core.IO;
 
 namespace MusicBurner.App.ViewModels;
 
@@ -50,6 +51,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     private readonly Action<string> _diagnostics;
     private readonly TimeProvider _time;
     private readonly Func<string, long?> _freeSpace;
+    private readonly Func<RipJob, string?> _checkDestination;
     private readonly string _appVersion;
     private readonly Action? _saveSettings;
     private readonly SynchronizationContext? _ui = SynchronizationContext.Current;
@@ -96,10 +98,12 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
     /// <param name="freeSpace">Free bytes on the volume of a folder, null when unknown (the volume's by default).</param>
     /// <param name="appVersion">Version written to the log (the app's informational version by default).</param>
     /// <param name="saveSettings">Persists the settings after the folder or the format changes here.</param>
+    /// <param name="checkDestination">Album folder write check before reading (<see cref="RipSession.CheckDestination"/> by default).</param>
     public RipViewModel(IRipEngine engine, IReleaseLookup lookup, AppSettings settings, RipLogFolder logFolder,
                         Func<Task<IDisposable>> suspendMonitor, Localizer? loc = null,
                         Action<string>? diagnostics = null, TimeProvider? time = null,
-                        Func<string, long?>? freeSpace = null, string? appVersion = null, Action? saveSettings = null)
+                        Func<string, long?>? freeSpace = null, string? appVersion = null, Action? saveSettings = null,
+                        Func<RipJob, string?>? checkDestination = null)
     {
         _engine = engine;
         _lookup = lookup;
@@ -109,7 +113,8 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         _loc = loc ?? Localizer.Instance;
         _diagnostics = diagnostics ?? (m => Trace.TraceWarning(m));
         _time = time ?? TimeProvider.System;
-        _freeSpace = freeSpace ?? VolumeFreeSpace;
+        _freeSpace = freeSpace ?? DiskSpace.AvailableBytes;
+        _checkDestination = checkDestination ?? RipSession.CheckDestination;
         _appVersion = appVersion ?? BurnReportInfo.CurrentAppVersion;
         _saveSettings = saveSettings;
         _loc.LanguageChanged += OnLanguageChanged;
@@ -356,7 +361,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         _entered = false;
         _generation++;
         _loc.LanguageChanged -= OnLanguageChanged;
-        foreach (var choice in _qualityChoices ?? []) choice.Dispose();
+        foreach (var choice in (_flacQualityChoices ?? []).Concat(_mp3QualityChoices ?? [])) choice.Dispose();
         var load = _loadCts;
         _loadCts = null;
         load?.Cancel();
@@ -404,6 +409,14 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         if (SpaceProblem(job, folder) is { } noSpace)
         {
             Message = noSpace;
+            return;
+        }
+
+        // Before any track is read: an unwritable folder would otherwise fail only after track 1 was read twice.
+        if (_checkDestination(job) is { } notWritable)
+        {
+            Log($"Rip folder not writable: {notWritable}");
+            Message = _loc.Format("RipFolderNotWritable", notWritable);
             return;
         }
 
@@ -1371,14 +1384,6 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
         }
     }
 
-    private static long? VolumeFreeSpace(string folder)
-    {
-        var root = Path.GetPathRoot(Path.GetFullPath(folder));
-        if (string.IsNullOrEmpty(root)) return null;
-        var drive = new DriveInfo(root);
-        return drive.IsReady ? drive.AvailableFreeSpace : null;
-    }
-
     private bool TryWriteCover(string path, byte[] bytes)
     {
         try
@@ -1396,15 +1401,7 @@ public sealed partial class RipViewModel : ObservableObject, IDisposable
 
     private void DeleteQuietly(string? path)
     {
-        if (path is null) return;
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log($"Temporary cover not deleted: {ex.Message}");
-        }
+        if (QuietFile.TryDelete(path) is { } error) Log($"Temporary cover not deleted: {error}");
     }
 
     private static bool IsPng(byte[] b) => b.Length >= 4 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47;

@@ -72,64 +72,33 @@ public sealed partial class ImportService
         string? firstOverflow = null;
         var overflow = 0;
 
-        foreach (var file in Expand(ordered, rejected))
+        // Files are measured in parallel (each probe decodes the whole file), in batches no larger than the room left on
+        // the disc: a file that fails does not take a place, so the next batch tries the files after it, in order.
+        var files = Expand(ordered, rejected).ToList();
+        var capacity = Math.Max(0, MaxTracks - existingTracks);
+        var next = 0;
+        while (next < files.Count && added.Count < capacity)
         {
-            if (existingTracks + added.Count >= MaxTracks)
+            var batch = files.GetRange(next, Math.Min(capacity - added.Count, files.Count - next));
+            next += batch.Count;
+            foreach (var (file, info, error, t) in ParallelProbe.Map(batch, Read))
             {
-                // Files past the Red Book limit are counted, not probed, and reported once.
-                firstOverflow ??= file;
-                overflow++;
-                continue;
-            }
+                if (error is not null)
+                {
+                    rejected.Add((file, error));
+                    continue;
+                }
 
-            AudioInfo info;
-            try
-            {
-                info = _probe.Probe(file);
+                added.Add(ToTrack(file, info!, t));
+                tags.Add(t);
             }
-            catch (Exception ex)
-            {
-                rejected.Add((file, ex.Message));
-                continue;
-            }
+        }
 
-            TrackTags t;
-            try
-            {
-                t = _readTags(file);
-            }
-            catch (Exception)
-            {
-                // The audio is usable; it simply has no readable tags.
-                t = new TrackTags(new Dictionary<CdTextField, string>(), new Dictionary<string, string>(), null, null, null, null, null, null);
-            }
-
-            var item = new TrackItem
-            {
-                SourcePath = Path.GetFullPath(file),
-                SourceFrames = info.Frames44k,
-                PauseBeforeSectors = DefaultPauseSectors,
-            };
-            foreach (var (field, value) in t.CdText)
-            {
-                // Disc-only fields (genre) go to the disc suggestions, not to the track.
-                if (InheritableValue.IsDiscOnly(field) || string.IsNullOrWhiteSpace(value)) continue;
-                // A valid ISRC is stored in its 12-character form; an invalid one is kept (the cell warns, it is not burned).
-                item.Own[field] = field == CdTextField.Isrc && CodeValidation.TryNormalizeIsrc(value, out var isrc) ? isrc : value;
-            }
-
-            if (string.IsNullOrWhiteSpace(item.Own.TryGetValue(CdTextField.Title, out var title) ? title : null))
-            {
-                item.Own[CdTextField.Title] = TitleFromFileName(file);
-            }
-
-            foreach (var (key, value) in t.Extra)
-            {
-                if (!string.IsNullOrWhiteSpace(value)) item.Extra[key] = value;
-            }
-
-            added.Add(item);
-            tags.Add(t);
+        if (next < files.Count)
+        {
+            // Files past the Red Book limit are counted, not probed, and reported once.
+            firstOverflow = files[next];
+            overflow = files.Count - next;
         }
 
         if (firstOverflow is not null)
@@ -139,6 +108,62 @@ public sealed partial class ImportService
 
         added = OrderByTrackNumbers(added, tags);
         return new ImportResult(added, rejected) { DiscDefaults = new Dictionary<CdTextField, string?>(Tags.DiscDefaults.FromTracks(tags)) };
+    }
+
+    // Worker thread (several at once): probe, then tags. Never throws: a file that cannot be decoded gives its error.
+    private (string File, AudioInfo? Info, string? Error, TrackTags Tags) Read(string file)
+    {
+        AudioInfo info;
+        try
+        {
+            info = _probe.Probe(file);
+        }
+        catch (Exception ex)
+        {
+            return (file, null, ex.Message, NoTags());
+        }
+
+        try
+        {
+            return (file, info, null, _readTags(file));
+        }
+        catch (Exception)
+        {
+            // The audio is usable; it simply has no readable tags.
+            return (file, info, null, NoTags());
+        }
+    }
+
+    private static TrackTags NoTags() =>
+        new(new Dictionary<CdTextField, string>(), new Dictionary<string, string>(), null, null, null, null, null, null);
+
+    private TrackItem ToTrack(string file, AudioInfo info, TrackTags t)
+    {
+        var item = new TrackItem
+        {
+            SourcePath = Path.GetFullPath(file),
+            SourceFrames = info.Frames44k,
+            PauseBeforeSectors = DefaultPauseSectors,
+        };
+        foreach (var (field, value) in t.CdText)
+        {
+            // Disc-only fields (genre) go to the disc suggestions, not to the track.
+            if (InheritableValue.IsDiscOnly(field) || string.IsNullOrWhiteSpace(value)) continue;
+            // A valid ISRC is stored in its 12-character form; an invalid one is kept (the cell warns, it is not burned).
+            item.Own[field] = field == CdTextField.Isrc && CodeValidation.TryNormalizeIsrc(value, out var isrc) ? isrc : value;
+        }
+
+        if (string.IsNullOrWhiteSpace(item.Own.TryGetValue(CdTextField.Title, out var title) ? title : null))
+        {
+            item.Own[CdTextField.Title] = TitleFromFileName(file);
+        }
+
+        foreach (var (key, value) in t.Extra)
+        {
+            if (!string.IsNullOrWhiteSpace(value)) item.Extra[key] = value;
+        }
+
+        return item;
     }
 
     /// <summary>

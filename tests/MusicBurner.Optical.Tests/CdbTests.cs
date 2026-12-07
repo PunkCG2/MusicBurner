@@ -98,7 +98,6 @@ public class CdbTests
     public void Cdb_OtherCommands_HaveExpectedOpcodesAndLengths()
     {
         Cdb.TestUnitReady().Should().Equal(0, 0, 0, 0, 0, 0);
-        Cdb.RequestSense(18).Should().Equal(0x03, 0, 0, 0, 18, 0);
         Cdb.Inquiry(96).Should().Equal(0x12, 0, 0, 0, 96, 0);
         Cdb.GetConfiguration(0x002E, 2, 1024).Should().Equal(0x46, 0x02, 0x00, 0x2E, 0, 0, 0, 0x04, 0x00, 0);
         Cdb.ReadDiscInformation(34).Should().Equal(0x51, 0, 0, 0, 0, 0, 0, 0, 34, 0);
@@ -212,15 +211,6 @@ public class CdbTests
         var cap = new MmcDevice(t).ReadBufferCapacity();
 
         cap.Should().Be(new BufferCapacity(1000, 250));
-    }
-
-    [Fact]
-    public void MmcDevice_RequestSense_ParsesFixedSense()
-    {
-        byte[] sense = [0x70, 0, 0x03, 0, 0, 0, 0, 10, 0, 0, 0, 0, 0x0C, 0x09, 0, 0, 0, 0];
-        var t = new FakeTransport().On(0x03, sense);
-
-        new MmcDevice(t).RequestSense().Should().Be(new MmcSense(3, 0x0C, 0x09));
     }
 
     [Fact]

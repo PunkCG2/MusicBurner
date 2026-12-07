@@ -4,80 +4,16 @@
              xmlns:vm="using:MusicBurner.App.ViewModels"
              x:Class="MusicBurner.App.Views.RipBar"
              x:DataType="vm:RipViewModel">
-  <!-- CD rip design §5.1: the format (FLAC or MP3, one per rip), the quality of that format, the base folder with "…",
-       then "Look up again", eject, Stop (while ripping) and RIP. No REC, Add or Extra here. Format, quality and folder
-       are saved and locked while ripping; eject comes back with Stop. -->
-  <UserControl.Styles>
-    <Style Selector="ComboBox.quality">
-      <Setter Property="Background" Value="{DynamicResource ButtonFaceBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
-      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
-      <Setter Property="BorderThickness" Value="1" />
-      <Setter Property="CornerRadius" Value="4" />
-      <Setter Property="Padding" Value="10,4,4,4" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-    <Style Selector="ComboBox.quality:pointerover /template/ Border#Background">
-      <Setter Property="Background" Value="{DynamicResource ButtonFaceHoverBrush}" />
-      <Setter Property="BorderBrush" Value="{DynamicResource ButtonBorderBrush}" />
-    </Style>
-    <Style Selector="ComboBox.quality:pointerover /template/ ContentControl#ContentPresenter">
-      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
-    </Style>
-    <Style Selector="ComboBox.quality /template/ PathIcon#DropDownGlyph">
-      <Setter Property="Foreground" Value="{DynamicResource ButtonForegroundBrush}" />
-      <Setter Property="Width" Value="8" />
-      <Setter Property="Height" Value="8" />
-    </Style>
-    <Style Selector="RadioButton.format">
-      <Setter Property="Foreground" Value="{DynamicResource LabelBrush}" />
-      <Setter Property="FontSize" Value="12" />
-      <Setter Property="MinHeight" Value="28" />
-      <Setter Property="MinWidth" Value="0" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-  </UserControl.Styles>
-
-  <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" Margin="10,8">
-    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" IsEnabled="{Binding !IsRipping}"
-                ToolTip.Tip="{loc:Loc RipFormatTip}">
-      <RadioButton Classes="format" GroupName="RipFormat" Content="{loc:Loc RipFormatFlac}" IsChecked="{Binding IsFlac}" />
-      <RadioButton Classes="format" GroupName="RipFormat" Content="{loc:Loc RipFormatMp3}" IsChecked="{Binding IsMp3}" />
-    </StackPanel>
-    <ComboBox Grid.Column="1" Classes="quality" Margin="8,0,0,0"
-              ItemsSource="{Binding QualityChoices}" SelectedItem="{Binding SelectedQuality}"
-              IsEnabled="{Binding !IsRipping}" ToolTip.Tip="{loc:Loc RipQualityTip}">
-      <ComboBox.ItemTemplate>
-        <DataTemplate x:DataType="vm:ILabeled">
-          <TextBlock Text="{Binding Label}" />
-        </DataTemplate>
-      </ComboBox.ItemTemplate>
-    </ComboBox>
-    <!-- Base folder: trimmed in a narrow window; the full path is in the tooltip. -->
-    <Grid Grid.Column="2" ColumnDefinitions="*,Auto" Margin="8,0,8,0" VerticalAlignment="Center"
-          IsEnabled="{Binding !IsRipping}">
-      <TextBlock Grid.Column="0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                 Foreground="{DynamicResource LabelBrush}" Text="{Binding Folder}">
-        <ToolTip.Tip>
-          <StackPanel>
-            <TextBlock Text="{loc:Loc RipFolderTip}" />
-            <TextBlock Text="{Binding Folder}" />
-          </StackPanel>
-        </ToolTip.Tip>
-      </TextBlock>
-      <Button Grid.Column="1" Classes="hifi" Margin="4,0,0,0" Content="{loc:Loc RipFolderChoose}"
-              ToolTip.Tip="{loc:Loc OptionsRipFolderPickTitle}" Click="OnChooseFolder" />
-    </Grid>
-    <Button Grid.Column="3" Classes="hifi" Margin="0,0,8,0" Content="{loc:Loc RipLookUpAgain}"
+  <!-- CD rip design §5.1: "Look up again", eject, Stop (while ripping) and RIP. No REC, Add or Extra here. The format,
+       quality and base folder are on the LCD's Rip face. Eject comes back with Stop. -->
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="10,8">
+    <Button Classes="hifi" Content="{loc:Loc RipLookUpAgain}"
             ToolTip.Tip="{loc:Loc RipLookUpAgainTip}" Command="{Binding LookUpAgainCommand}" />
-    <Button Grid.Column="4" Classes="hifi" Margin="0,0,8,0" Content="{loc:Loc ActionEject}"
+    <Button Classes="hifi" Content="{loc:Loc ActionEject}"
             ToolTip.Tip="{loc:Loc ActionEjectTip}" Command="{Binding EjectCommand}" />
-    <Button Grid.Column="5" Classes="hifi" Margin="0,0,8,0" Content="{loc:Loc RipStop}" ToolTip.Tip="{loc:Loc RipStopTip}"
+    <Button Classes="hifi" Content="{loc:Loc RipStop}" ToolTip.Tip="{loc:Loc RipStopTip}"
             Command="{Binding StopCommand}" IsVisible="{Binding IsRipping}" />
-    <Button Grid.Column="6" Classes="rec" Content="{loc:Loc RipRip}" ToolTip.Tip="{loc:Loc RipRipTip}"
+    <Button Classes="rec" Content="{loc:Loc RipRip}" ToolTip.Tip="{loc:Loc RipRipTip}"
             Command="{Binding RipCommand}" />
-  </Grid>
+  </StackPanel>
 </UserControl>

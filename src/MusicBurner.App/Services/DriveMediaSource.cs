@@ -18,6 +18,8 @@ public sealed class DriveMediaSource
     private readonly Func<DriveId, IMediaInfoProvider> _create;
     private readonly Dictionary<string, IMediaInfoProvider> _providers = new(StringComparer.Ordinal);
     private readonly Lock _lock = new();
+    private IMmcTransport? _checkTransport;
+    private string? _checkDriveId;
 
     /// <summary>One provider per drive, created on first use by <paramref name="createPerDrive"/>.</summary>
     public DriveMediaSource(IDriveWatcher drives, Func<DriveId, IMediaInfoProvider> createPerDrive)
@@ -75,14 +77,15 @@ public sealed class DriveMediaSource
 
     /// <summary>
     /// Cheap medium check for polling: TEST UNIT READY (no retries) and GET EVENT STATUS NOTIFICATION (media class).
-    /// Null when the drive could not be asked. Never sends MODE SELECT.
+    /// Null when the drive could not be asked. Never sends MODE SELECT. The transport stays open between checks of the
+    /// same drive (opening one costs a thread and a COM recorder); it is closed on any failure, when another drive is
+    /// checked, and by <see cref="ReleaseCheckTransport"/>. Call it from one thread at a time (the monitor's gate).
     /// </summary>
     public MediaCheck? Check(DriveId drive)
     {
         try
         {
-            using var t = Drives.Open(drive);
-            var dev = new MusicBurner.Optical.Mmc.MmcDevice(t);
+            var dev = new MusicBurner.Optical.Mmc.MmcDevice(CheckTransport(drive));
             bool? present = null;
             var changed = false;
             try
@@ -120,9 +123,46 @@ public sealed class DriveMediaSource
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
+            ReleaseCheckTransport(); // A drive that failed (unplugged, reset) is opened afresh next time.
             System.Diagnostics.Trace.TraceWarning($"Medium check of {drive.DisplayName} failed: {ex.Message}");
             return null;
         }
+    }
+
+    /// <summary>
+    /// Closes the transport <see cref="Check"/> keeps open: before something else uses the drive (burn, rip,
+    /// playback), when the drive list changes (an unplugged drive must not stay open) and on shutdown. Not while a
+    /// <see cref="Check"/> runs.
+    /// </summary>
+    public void ReleaseCheckTransport()
+    {
+        IMmcTransport? t;
+        lock (_lock)
+        {
+            t = _checkTransport;
+            _checkTransport = null;
+            _checkDriveId = null;
+        }
+
+        t?.Dispose();
+    }
+
+    private IMmcTransport CheckTransport(DriveId drive)
+    {
+        lock (_lock)
+        {
+            if (_checkTransport is not null && _checkDriveId == drive.Id) return _checkTransport;
+        }
+
+        ReleaseCheckTransport();
+        var t = Drives.Open(drive);
+        lock (_lock)
+        {
+            _checkTransport = t;
+            _checkDriveId = drive.Id;
+        }
+
+        return t;
     }
 
     /// <summary>Per-drive simulation flags: the drive identity (INQUIRY) is learned on the first query.</summary>

@@ -107,8 +107,16 @@ public static class ProjectFile
 
         var json = JsonSerializer.Serialize(dto, Options);
         var tmp = fullPath + ".tmp";
-        File.WriteAllText(tmp, json);
-        File.Move(tmp, fullPath, overwrite: true);
+        try
+        {
+            File.WriteAllText(tmp, json);
+            File.Move(tmp, fullPath, overwrite: true);
+        }
+        finally
+        {
+            // A failed write (disk full) or move (target read-only or locked) must not leave a partial .tmp behind.
+            IO.QuietFile.TryDelete(tmp);
+        }
     }
 
     /// <summary>

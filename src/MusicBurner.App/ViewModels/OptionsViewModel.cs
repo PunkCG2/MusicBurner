@@ -598,7 +598,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
     {
         var drive = OffsetDrive;
         _offsetKey = drive is not null && _flags is not null && _flags.Knows(drive)
-            ? RipDriveKey.FromIdentity(_flags.IdentityOf(drive))
+            ? _flags.ModelKeyOf(drive)
             : null;
         _loadingOffset = true;
         try
@@ -623,7 +623,7 @@ public sealed partial class OptionsViewModel : ObservableObject, IDisposable
         void Refresh()
         {
             if (_disposed) return;
-            var key = OffsetDrive is { } d && _flags!.Knows(d) ? RipDriveKey.FromIdentity(_flags.IdentityOf(d)) : null;
+            var key = OffsetDrive is { } d && _flags!.Knows(d) ? _flags.ModelKeyOf(d) : null;
             if (key != _offsetKey) LoadReadOffset();
         }
     }

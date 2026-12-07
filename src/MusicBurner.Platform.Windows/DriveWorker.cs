@@ -81,9 +81,10 @@ internal sealed class DriveWorker : IDisposable
         {
             _queue.Add(job);
         }
-        catch (InvalidOperationException)
+        catch (Exception ex) when (ex is InvalidOperationException or ObjectDisposedException)
         {
-            // Queue completed concurrently with disposal.
+            // Queue completed, or already disposed, concurrently with disposal (a timer or device callback that
+            // passed the check above as the app closed): the job is dropped, never thrown on that thread.
         }
     }
 

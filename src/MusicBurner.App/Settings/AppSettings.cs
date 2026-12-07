@@ -127,19 +127,19 @@ public sealed class AppSettings
     /// <summary>Output format of a rip; FLAC by default.</summary>
     public RipFormat RipFormat { get; set; } = RipFormat.Flac;
 
-    /// <summary>FLAC compression level 0–8; 8 by default.</summary>
-    public int FlacLevel { get; set; } = 8;
+    /// <summary>FLAC compression level 0–8; 4 by default.</summary>
+    public int FlacLevel { get; set; } = 4;
 
-    /// <summary>MP3 rate control; VBR by default.</summary>
-    public Mp3Mode Mp3Mode { get; set; } = Mp3Mode.Vbr;
+    /// <summary>MP3 rate control; CBR by default.</summary>
+    public Mp3Mode Mp3Mode { get; set; } = Mp3Mode.Cbr;
 
     /// <summary>LAME VBR quality V0–V9; V0 by default.</summary>
     public int Mp3VbrQuality { get; set; }
 
-    /// <summary>MP3 CBR bit rate in kbit/s, one of <see cref="EncodeSettings.CbrBitrates"/>; 320 by default.</summary>
-    public int Mp3CbrKbps { get; set; } = 320;
+    /// <summary>MP3 CBR bit rate in kbit/s, one of <see cref="EncodeSettings.CbrBitrates"/>; 192 by default.</summary>
+    public int Mp3CbrKbps { get; set; } = 192;
 
-    /// <summary>Read offset in samples per drive model, keyed <c>vendor|product</c> (<see cref="Services.RipDriveKey"/>).</summary>
+    /// <summary>Read offset in samples per drive model, keyed <c>vendor|product</c> (<see cref="Optical.DriveIdentity.ModelKey"/>).</summary>
     public Dictionary<string, int> ReadOffsets { get; set; } = new(StringComparer.Ordinal);
 
     /// <summary>Look the disc up in MusicBrainz automatically; on by default.</summary>

@@ -371,6 +371,18 @@ public class DiscVerifierTests
     }
 
     [Fact]
+    public void Verify_TocWithADataTrack_TocOkFalse()
+    {
+        var d = Drive();
+        var toc = VerifyDrive.Toc(d.Layout);
+        toc[4 + 8 + 1] = 0x14; // track 2's ADR/control: data track
+        var t = d.Transport();
+        t.On(c => c[0] == 0x43 && (c[2] & 0x0F) == 0, _ => FakeResponse.Data(toc));
+
+        Run(d, t).TocOk.Should().BeFalse();
+    }
+
+    [Fact]
     public void Verify_TocLeadOutMismatch_TocOkFalse()
     {
         var d = Drive();

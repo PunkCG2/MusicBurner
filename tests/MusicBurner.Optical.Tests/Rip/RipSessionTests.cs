@@ -71,6 +71,28 @@ public sealed class RipSessionTests : IDisposable
     }
 
     [Fact]
+    public void Check_destination_creates_the_album_folder_and_leaves_nothing_in_it()
+    {
+        var job = Job();
+        Directory.Exists(_album).Should().BeFalse();
+
+        RipSession.CheckDestination(job).Should().BeNull();
+
+        Directory.Exists(_album).Should().BeTrue();
+        Directory.EnumerateFileSystemEntries(_album).Should().BeEmpty("the write probe is deleted");
+    }
+
+    [Fact]
+    public void Check_destination_reports_a_file_in_the_way_of_the_album_folder()
+    {
+        var job = Job();
+        Directory.CreateDirectory(Path.GetDirectoryName(_album)!);
+        File.WriteAllText(_album, "a file named like the album folder");
+
+        RipSession.CheckDestination(job).Should().NotBeNullOrEmpty();
+    }
+
+    [Fact]
     public void Part_path_keeps_the_audio_extension()
     {
         RipSession.PartPath(Path.Combine("D:", "Music", "01 - Song.flac"))

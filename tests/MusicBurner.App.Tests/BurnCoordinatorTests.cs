@@ -811,7 +811,7 @@ public sealed class BurnCoordinatorTests : IDisposable
         _settings.TestWrite.Should().BeFalse();
         _saves.Should().BeGreaterThan(0);
         var afterRestart = new DriveFlags(_settings);
-        afterRestart.Learn(new DriveId("other-imapi-id", "HL-DT-ST DVD+-RW GU90N (G:\\)"), "HL-DT-ST|DVD+-RW GU90N|A1C2");
+        afterRestart.Learn(new DriveId("other-imapi-id", "HL-DT-ST DVD+-RW GU90N (G:\\)"), new DriveIdentity("HL-DT-ST", "DVD+-RW GU90N", "A1C2"));
         afterRestart.TestWriteAvailable(new DriveId("other-imapi-id", "x")).Should().BeFalse();
 
         var store = new SettingsStore(Path.GetTempPath(), Path.GetTempPath());

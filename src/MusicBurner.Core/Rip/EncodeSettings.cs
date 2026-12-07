@@ -25,10 +25,10 @@ public enum Mp3Mode
 /// <param name="Mp3CbrKbps">CBR bit rate in kbit/s, one of <see cref="CbrBitrates"/>.</param>
 public sealed record EncodeSettings(
     RipFormat Format,
-    int FlacLevel = 8,
-    Mp3Mode Mp3Mode = Mp3Mode.Vbr,
+    int FlacLevel = 4,
+    Mp3Mode Mp3Mode = Mp3Mode.Cbr,
     int Mp3VbrQuality = 0,
-    int Mp3CbrKbps = 320)
+    int Mp3CbrKbps = 192)
 {
     /// <summary>Bytes per CD-DA sector (588 stereo 16-bit frames).</summary>
     private const long BytesPerSector = 2352;

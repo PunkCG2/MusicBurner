@@ -82,8 +82,8 @@ public sealed class FfmpegEncoderTests : IDisposable
             return new FileInfo(path).Length;
         }
 
-        var v0 = Size("v0.mp3", new EncodeSettings(RipFormat.Mp3, Mp3VbrQuality: 0));
-        var v9 = Size("v9.mp3", new EncodeSettings(RipFormat.Mp3, Mp3VbrQuality: 9));
+        var v0 = Size("v0.mp3", new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Vbr, Mp3VbrQuality: 0));
+        var v9 = Size("v9.mp3", new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Vbr, Mp3VbrQuality: 9));
         var cbr320 = Size("320.mp3", new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Cbr, Mp3CbrKbps: 320));
 
         v9.Should().BeLessThan(v0);

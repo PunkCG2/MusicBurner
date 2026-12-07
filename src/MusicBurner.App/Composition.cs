@@ -110,8 +110,7 @@ public static class Composition
     /// </summary>
     private static void RegisterRip(IServiceCollection services, bool demo)
     {
-        // No cookie jar: MusicBrainz and the Cover Art Archive need none, and nothing is kept between requests.
-        services.AddSingleton(_ => new HttpClient(new SocketsHttpHandler { UseCookies = false }));
+        services.AddSingleton(_ => new HttpClient(MusicBrainzClient.CreateHandler()));
         services.AddSingleton<IReleaseLookup>(sp =>
             new MusicBrainzClient(sp.GetRequiredService<HttpClient>(), BurnReportInfo.CurrentAppVersion));
         services.AddSingleton<IRipEngine>(sp =>

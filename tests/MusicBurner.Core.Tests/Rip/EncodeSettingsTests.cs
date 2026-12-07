@@ -23,13 +23,13 @@ public class EncodeSettingsTests
     {
         var defaults = new EncodeSettings(RipFormat.Flac);
         defaults.Validated().Should().BeSameAs(defaults);
-        defaults.FlacLevel.Should().Be(8);
-        defaults.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        defaults.FlacLevel.Should().Be(4);
+        defaults.Mp3Mode.Should().Be(Mp3Mode.Cbr);
         defaults.Mp3VbrQuality.Should().Be(0);
-        defaults.Mp3CbrKbps.Should().Be(320);
+        defaults.Mp3CbrKbps.Should().Be(192);
 
         new EncodeSettings(RipFormat.Flac, FlacLevel: 0).Validated();
-        new EncodeSettings(RipFormat.Mp3, Mp3VbrQuality: 9).Validated();
+        new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Vbr, Mp3VbrQuality: 9).Validated();
         foreach (var kbps in EncodeSettings.CbrBitrates)
         {
             new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Cbr, Mp3CbrKbps: kbps).Validated();
@@ -51,8 +51,9 @@ public class EncodeSettingsTests
         const long sectors = 75 * 60;
 
         new EncodeSettings(RipFormat.Flac).EstimateBytes(sectors).Should().Be(6_350_400);
+        new EncodeSettings(RipFormat.Mp3).EstimateBytes(sectors).Should().Be(1_440_000, "the default is CBR 192");
         new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Cbr, Mp3CbrKbps: 320).EstimateBytes(sectors).Should().Be(2_400_000);
         new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Vbr, Mp3VbrQuality: 0).EstimateBytes(sectors).Should().Be(1_837_500);
-        new EncodeSettings(RipFormat.Mp3, Mp3VbrQuality: 9).EstimateBytes(sectors).Should().Be(65 * 60 * 1000 / 8);
+        new EncodeSettings(RipFormat.Mp3, Mp3Mode: Mp3Mode.Vbr, Mp3VbrQuality: 9).EstimateBytes(sectors).Should().Be(65 * 60 * 1000 / 8);
     }
 }

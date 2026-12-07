@@ -727,8 +727,28 @@ public sealed partial class MainWindowViewModel : ObservableObject
         {
             _busyOps--;
             UpdateBusy();
+            if (_busyOps == 0 && _opsDone is { } done)
+            {
+                _opsDone = null;
+                done.TrySetResult();
+            }
         }
     }
+
+    private TaskCompletionSource? _opsDone;
+
+    /// <summary>
+    /// Completes when no <see cref="RunBusyAsync"/> operation runs. Closing waits for it: "Save tags" rewrites the
+    /// audio files in place, and ending the process in the middle can leave one truncated.
+    /// </summary>
+    public Task WhenFileOperationsDoneAsync()
+    {
+        if (_busyOps == 0) return Task.CompletedTask;
+        return (_opsDone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+    }
+
+    /// <summary>A <see cref="RunBusyAsync"/> operation runs (Open, New, Save tags...).</summary>
+    public bool HasFileOperation => _busyOps > 0;
 
     private void UpdateBusy()
     {

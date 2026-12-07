@@ -183,10 +183,13 @@ public sealed class SettingsStore
                                            AppSettings.MaxAcrossChangeSeconds);
         if (string.IsNullOrWhiteSpace(s.RipFolder)) s.RipFolder = null;
         if (!Enum.IsDefined(s.RipFormat)) s.RipFormat = Core.Rip.RipFormat.Flac;
-        if (!Enum.IsDefined(s.Mp3Mode)) s.Mp3Mode = Core.Rip.Mp3Mode.Vbr;
+        if (!Enum.IsDefined(s.Mp3Mode)) s.Mp3Mode = Core.Rip.Mp3Mode.Cbr;
         s.FlacLevel = Math.Clamp(s.FlacLevel, 0, 8);
         s.Mp3VbrQuality = Math.Clamp(s.Mp3VbrQuality, 0, 9);
-        if (!Core.Rip.EncodeSettings.CbrBitrates.Contains(s.Mp3CbrKbps)) s.Mp3CbrKbps = 320;
+        if (!Core.Rip.EncodeSettings.CbrBitrates.Contains(s.Mp3CbrKbps)) s.Mp3CbrKbps = 192;
+        // A hand-edited file can hold null lists; DriveFlags uses them unguarded.
+        s.TestWriteNotHonoredDrives ??= [];
+        s.TestWriteConfirmedDrives ??= [];
         s.ReadOffsets = (s.ReadOffsets ?? new Dictionary<string, int>())
             .Where(kv => !string.IsNullOrWhiteSpace(kv.Key))
             .ToDictionary(kv => kv.Key,

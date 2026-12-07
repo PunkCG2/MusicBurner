@@ -147,12 +147,12 @@ Selector de ediciones (cuando MusicBrainz devuelve más de una):
 
 Nueva sección **Ripeo**, guardada en el `.json` portable:
 - **Carpeta base**: por defecto la carpeta Música del usuario. También se cambia desde la barra de acciones y se recuerda.
-- **Formato**: FLAC (por defecto) o MP3, uno solo. También en la barra de acciones; se recuerda.
-- **Calidad FLAC**: nivel de compresión 0 a 8, por defecto 8. Todos son sin pérdidas: el nivel solo cambia el tamaño y el tiempo de codificación.
+- **Formato**: FLAC (por defecto) o MP3, uno solo. También en la fila de selectores del LCD (cara Rip); se recuerda.
+- **Calidad FLAC**: nivel de compresión 0 a 8, por defecto 4 (pedido del usuario). Todos son sin pérdidas: el nivel solo cambia el tamaño y el tiempo de codificación.
 - **Calidad MP3** (decisión propia sobre las opciones; el usuario pidió que sea seleccionable):
-  - modo **VBR** (por defecto) con calidad V0 a V9, por defecto **V0** (~245 kbps);
-  - o modo **CBR** con 128, 160, 192, 224, 256 o 320 kbps, por defecto 320.
-- La calidad se elige en Opciones y también en el desplegable de la barra de acciones, que muestra las opciones del formato elegido. Se recuerda por formato.
+  - modo **CBR** (por defecto, pedido del usuario) con 128, 160, 192, 224, 256 o 320 kbps, por defecto **192**;
+  - o modo **VBR** con calidad V0 a V9, por defecto V0 (~245 kbps).
+- La calidad se elige en Opciones y también en el desplegable del LCD (cara Rip), que muestra las opciones del formato elegido. Se recuerda por formato: al cambiar de formato vuelve la calidad guardada de ese formato.
 - **Desfase de lectura** en muestras: 0 por defecto, de −3000 a +3000. Con un texto de ayuda: "Busca tu unidad en la lista de desfases de AccurateRip". Un valor por unidad, guardado con el nombre de producto de la unidad (decisión propia), porque cada modelo tiene el suyo.
 - **Buscar en MusicBrainz automáticamente**: activado por defecto.
 
@@ -267,7 +267,7 @@ Contenido:
 
 Decisiones propias (el usuario las puede corregir al leer):
 - Codificación con FFmpeg + LAME (§4, §6.3).
-- Opciones de calidad: FLAC 0–8 (por defecto 8); MP3 VBR V0–V9 (por defecto V0) o CBR 128–320 kbps.
+- Opciones de calidad: FLAC 0–8 (por defecto 4); MP3 CBR 128–320 kbps (por defecto 192) o VBR V0–V9.
 - Disco entero, sin elegir pistas.
 - Desfase guardado por modelo de unidad.
 - Resolución de bloques con dos lecturas iguales; 3 relecturas como máximo.

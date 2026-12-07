@@ -1,5 +1,6 @@
 using Microsoft.Win32.SafeHandles;
 using MusicBurner.Core.Audio;
+using MusicBurner.Core.IO;
 
 namespace MusicBurner.Audio;
 
@@ -71,18 +72,6 @@ public sealed class FilePcmImage : IPcmImage, IDisposable
         }
 
         _handle.Dispose();
-        TryDelete(FilePath);
-    }
-
-    internal static void TryDelete(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Best effort: delete-on-close normally removed it already.
-        }
+        QuietFile.TryDelete(FilePath); // Best effort: delete-on-close normally removed it already.
     }
 }

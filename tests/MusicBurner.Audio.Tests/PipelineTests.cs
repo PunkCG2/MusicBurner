@@ -286,6 +286,40 @@ public sealed class PipelineTests : IDisposable
     }
 
     [SkippableFact]
+    public void Build_MixedFormats_GroupedByFormat_FromParallelHeaderReads()
+    {
+        // Without ReplayGain the formats come from header reads done in parallel: the 16/44.1 tracks must stay bit
+        // exact, and the grouping must not join them with the 24/96 track between them.
+        var reference = WavData(Fixture("sine_noise_44k16.wav"));
+        var p = Project(Fixture("flac16_44k.flac"), Fixture("flac24_96k.flac"), Fixture("flac16_44k.flac"));
+        var l = DiscLayoutBuilder.Build(p);
+
+        using var image = Build(p, l);
+        var bytes = ReadAll(image);
+
+        foreach (var i in new[] { 0, 2 })
+        {
+            var offset = (int)l.Tracks[i].AudioFrameOffset * 4;
+            bytes.AsSpan(offset, reference.Length).SequenceEqual(reference).Should().BeTrue($"track {i + 1} is copied untouched");
+        }
+    }
+
+    [SkippableFact]
+    public void Build_SourceGoneBeforeTheBurn_ThrowsTheFirstFailingTrack_AndLeavesNoImage()
+    {
+        var copy = Path.Combine(_temp, "gone.flac");
+        File.Copy(Fixture("flac16_44k.flac"), copy);
+        var p = Project(Fixture("flac16_44k.flac"), copy, Fixture("flac24_96k.flac"));
+        var l = DiscLayoutBuilder.Build(p);
+        File.Delete(copy);
+
+        var act = () => Build(p, l);
+
+        act.Should().Throw<UnsupportedAudioException>().Which.Message.Should().Contain("gone.flac");
+        Directory.EnumerateFiles(_temp, "*" + PcmImageBuilder.ImageExtension).Should().BeEmpty();
+    }
+
+    [SkippableFact]
     public void Build_ReplayGainAlbum_NormalizesDiscToTarget()
     {
         RequireFfmpeg();
@@ -476,7 +510,7 @@ public sealed class PipelineTests : IDisposable
 
     [Fact]
     public void AvailableBytes_TempFolder_IsKnownAndPositive() =>
-        PcmImageBuilder.AvailableBytes(_temp).Should().BePositive();
+        MusicBurner.Core.IO.DiskSpace.AvailableBytes(_temp).Should().BePositive();
 
     // ------------------------------------------------------------------ Dither (no FFmpeg)
 

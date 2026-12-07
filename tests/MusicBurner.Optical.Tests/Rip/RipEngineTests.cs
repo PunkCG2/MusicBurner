@@ -155,11 +155,14 @@ public class RipEngineTests
     [Fact]
     public void Drive_key_and_names_come_from_inquiry()
     {
-        var (drive, firmware, key) = RipEngine.DriveIdentity(Inquiry());
+        var id = DriveIdentity.Parse(Inquiry())!;
 
-        drive.Should().Be("HL-DT-ST DVDRAM GU90N");
-        firmware.Should().Be("1.00");
-        key.Should().Be("HL-DT-ST|DVDRAM GU90N");
+        id.Name.Should().Be("HL-DT-ST DVDRAM GU90N");
+        id.Revision.Should().Be("1.00");
+        id.ModelKey.Should().Be("HL-DT-ST|DVDRAM GU90N");
+        id.FullKey.Should().Be("HL-DT-ST|DVDRAM GU90N|1.00");
+        new DriveIdentity("", "", "1.00").ModelKey.Should().BeEmpty("no model to key the offset by");
+        new DriveIdentity("", "GU90N", "").Name.Should().Be("GU90N");
     }
 
     private sealed class NoEncoders : IAudioEncoderFactory

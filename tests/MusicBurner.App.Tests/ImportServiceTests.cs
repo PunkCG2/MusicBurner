@@ -208,6 +208,57 @@ public sealed class ImportServiceTests : IDisposable
         entry.Reason.Should().Contain("99").And.Contain("2");
     }
 
+    [Fact]
+    public void Import_NearTheLimit_AFailedFileDoesNotTakeAPlace()
+    {
+        var files = new[] { Touch("1.flac"), Touch("2 bad.flac"), Touch("3.flac"), Touch("4.flac") };
+
+        var r = Service().Import(files, existingTracks: 97);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal("1.flac", "3.flac");
+        r.Rejected.Select(x => x.Path).Should().Equal(files[1], files[3]);
+        r.Rejected[1].Reason.Should().Contain("99").And.Contain("1");
+    }
+
+    [Fact]
+    public void Import_ProbesSeveralFilesAtOnce_AndKeepsTheOrder()
+    {
+        var files = Enumerable.Range(1, 8).Select(i => Touch($"{i}.flac")).ToArray();
+        var probe = new SlowProbe();
+
+        var r = new ImportService(probe, Tags).Import(files);
+
+        r.Added.Select(t => Path.GetFileName(t.SourcePath)).Should().Equal(files.Select(Path.GetFileName));
+        if (Environment.ProcessorCount > 1)
+        {
+            probe.MaxConcurrent.Should().BeGreaterThan(1, "files are decoded in parallel");
+        }
+
+        probe.MaxConcurrent.Should().BeLessThanOrEqualTo(4, "at most 4 files at once");
+    }
+
+    /// <summary>Takes 50 ms per file and records how many probes ran at the same time.</summary>
+    private sealed class SlowProbe : IAudioProbe
+    {
+        private int _running;
+        private int _max;
+
+        public int MaxConcurrent => Volatile.Read(ref _max);
+
+        public AudioInfo Probe(string path)
+        {
+            var now = Interlocked.Increment(ref _running);
+            int seen;
+            while (now > (seen = Volatile.Read(ref _max)) && Interlocked.CompareExchange(ref _max, now, seen) != seen)
+            {
+            }
+
+            Thread.Sleep(50);
+            Interlocked.Decrement(ref _running);
+            return new AudioInfo(441000, "FLAC");
+        }
+    }
+
     [Theory]
     [InlineData(@"C:\m\01 Luz de neón.flac", "01 Luz de neón")] // no separator: kept
     [InlineData(@"C:\m\99 Luftballons.mp3", "99 Luftballons")]

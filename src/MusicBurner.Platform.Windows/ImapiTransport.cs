@@ -89,16 +89,10 @@ public sealed class ImapiTransport : IMmcTransport
     }
 
     /// <summary>
-    /// True when the last successful <see cref="AcquireExclusive"/> had to retry with <c>force=true</c>
-    /// (e.g. Explorer's shell burning held the volume). False after a plain acquire.
-    /// </summary>
-    public bool LastAcquireForced { get; private set; }
-
-    /// <summary>
     /// Takes exclusive access. A no-op when this transport already holds it (not ref-counted).
     /// Tries <c>force=false</c> first; when that fails with E_FAIL or E_IMAPI_RECORDER_LOCKED and no
     /// application is named as owner (the Windows shell holds the volume without registering a name),
-    /// retries once with <c>force=true</c> and sets <see cref="LastAcquireForced"/>.
+    /// retries once with <c>force=true</c> and says so in the diagnostic log.
     /// A named owner is never forced: an <see cref="OpticalException"/> naming it is thrown instead.
     /// </summary>
     public void AcquireExclusive(string appName)
@@ -152,7 +146,10 @@ public sealed class ImapiTransport : IMmcTransport
             }
         });
         _exclusive = true;
-        LastAcquireForced = forced;
+        if (forced)
+        {
+            System.Diagnostics.Trace.TraceInformation("Exclusive access taken with force (the Windows shell held the drive).");
+        }
     }
 
     /// <summary>E_FAIL: returned when the Windows shell (Explorer burning) holds the volume.</summary>

@@ -87,7 +87,11 @@ public sealed partial class ProjectSession : ObservableObject
             {
                 // A project saved before tag snapshots existed: the opened values are the baseline for "Save tags".
                 t.Imported ??= TagSaveService.Snapshot(loaded.Project, t);
-                if (t.IsMissing) continue;
+            }
+
+            // Several files measured at once (each probe decodes the whole file); each track is only written by its own probe.
+            ParallelProbe.Map(loaded.Project.Tracks.Where(t => !t.IsMissing).ToList(), t =>
+            {
                 try
                 {
                     t.SourceFrames = _importer?.Probe(t.SourcePath).Frames44k ?? 0;
@@ -96,7 +100,9 @@ public sealed partial class ProjectSession : ObservableObject
                 {
                     t.IsMissing = true;
                 }
-            }
+
+                return true;
+            });
 
             return loaded;
         }).ConfigureAwait(true);

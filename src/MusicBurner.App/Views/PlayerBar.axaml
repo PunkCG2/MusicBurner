@@ -4,49 +4,14 @@
              xmlns:vm="using:MusicBurner.App.ViewModels"
              x:Class="MusicBurner.App.Views.PlayerBar"
              x:DataType="vm:PlayerViewModel">
-  <!-- Design §5.1: the action bar of Play mode. Left the transport (previous, back 5 s, play/pause, stop, forward 5 s,
-       next); right Intro scan, Across changes and eject. Everything is disabled without an audio disc. -->
-  <UserControl.Styles>
-    <Style Selector="Button.transport">
-      <Setter Property="Padding" Value="10,5" />
-      <Setter Property="MinWidth" Value="40" />
-      <Setter Property="HorizontalContentAlignment" Value="Center" />
-    </Style>
-    <Style Selector="Path.glyph">
-      <Setter Property="Fill" Value="{DynamicResource ButtonForegroundBrush}" />
-      <Setter Property="VerticalAlignment" Value="Center" />
-    </Style>
-  </UserControl.Styles>
-
-  <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,*,Auto,Auto,Auto" Margin="10,8">
-    <!-- Previous / next are drawn: the ⏮ ⏭ characters fall back to colour emoji. -->
-    <Button Grid.Column="0" Classes="hifi transport"
-            ToolTip.Tip="{loc:Loc PlayPreviousTip}" Command="{Binding PreviousCommand}">
-      <Path Classes="glyph" Data="M0,0 L2,0 L2,10 L0,10 Z M2,5 L8,0 L8,10 Z M8,5 L14,0 L14,10 Z" />
-    </Button>
-    <Button Grid.Column="1" Classes="hifi transport" Margin="6,0,0,0" Content="{loc:Loc PlayBack}"
-            ToolTip.Tip="{loc:Loc PlayBackTip}" Command="{Binding BackCommand}" />
-    <Button Grid.Column="2" Classes="hifi transport" Margin="6,0,0,0" MinWidth="52"
-            ToolTip.Tip="{loc:Loc PlayPlayPauseTip}" Command="{Binding PlayPauseCommand}">
-      <Panel>
-        <TextBlock Text="{loc:Loc PlayPlay}" IsVisible="{Binding !IsPlaying}" />
-        <TextBlock Text="{loc:Loc PlayPause}" IsVisible="{Binding IsPlaying}" />
-      </Panel>
-    </Button>
-    <Button Grid.Column="3" Classes="hifi transport" Margin="6,0,0,0" Content="{loc:Loc PlayStop}"
-            ToolTip.Tip="{loc:Loc PlayStopTip}" Command="{Binding StopCommand}" />
-    <Button Grid.Column="4" Classes="hifi transport" Margin="6,0,0,0" Content="{loc:Loc PlayForward}"
-            ToolTip.Tip="{loc:Loc PlayForwardTip}" Command="{Binding ForwardCommand}" />
-    <Button Grid.Column="5" Classes="hifi transport" Margin="6,0,0,0"
-            ToolTip.Tip="{loc:Loc PlayNextTip}" Command="{Binding NextCommand}">
-      <Path Classes="glyph" Data="M0,0 L6,5 L0,10 Z M6,0 L12,5 L6,10 Z M12,0 L14,0 L14,10 L12,10 Z" />
-    </Button>
-
-    <Button Grid.Column="7" Classes="hifi" Margin="8,0,0,0" Content="{loc:Loc PlayIntroScan}"
+  <!-- Design §5.1: the action bar of Play mode: Intro scan, Across changes and eject. The transport is on the LCD's Play
+       face. Everything is disabled without an audio disc. -->
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="10,8">
+    <Button Classes="hifi" Content="{loc:Loc PlayIntroScan}"
             ToolTip.Tip="{loc:Loc PlayIntroScanTip}" Command="{Binding IntroScanCommand}" />
-    <Button Grid.Column="8" Classes="hifi" Margin="8,0,0,0" Content="{loc:Loc PlayAcrossChanges}"
+    <Button Classes="hifi" Content="{loc:Loc PlayAcrossChanges}"
             ToolTip.Tip="{loc:Loc PlayAcrossChangesTip}" Command="{Binding AcrossChangesCommand}" />
-    <Button Grid.Column="9" Classes="hifi" Margin="8,0,0,0" Content="{loc:Loc ActionEject}"
+    <Button Classes="hifi" Content="{loc:Loc ActionEject}"
             ToolTip.Tip="{loc:Loc ActionEjectTip}" Command="{Binding EjectCommand}" />
-  </Grid>
+  </StackPanel>
 </UserControl>

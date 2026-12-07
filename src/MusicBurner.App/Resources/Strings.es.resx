@@ -371,14 +371,9 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="ColStart" xml:space="preserve"><value>Inicio</value></data>
   <data name="ModeSelectorTip" xml:space="preserve"><value>Grabar un proyecto, escuchar el disco de la unidad o ripearlo</value></data>
   <data name="PlayPreviousTip" xml:space="preserve"><value>Pista anterior (Ctrl+Izquierda)</value></data>
-  <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
   <data name="PlayBackTip" xml:space="preserve"><value>Retroceder 5 s</value></data>
-  <data name="PlayPlay" xml:space="preserve"><value>▶</value></data>
-  <data name="PlayPause" xml:space="preserve"><value>❚❚</value></data>
   <data name="PlayPlayPauseTip" xml:space="preserve"><value>Reproducir / pausa (Espacio)</value></data>
-  <data name="PlayStop" xml:space="preserve"><value>■</value></data>
   <data name="PlayStopTip" xml:space="preserve"><value>Detener</value></data>
-  <data name="PlayForward" xml:space="preserve"><value>▶▶</value></data>
   <data name="PlayForwardTip" xml:space="preserve"><value>Avanzar 5 s</value></data>
   <data name="PlayNextTip" xml:space="preserve"><value>Pista siguiente (Ctrl+Derecha)</value></data>
   <data name="PlayIntroScanTip" xml:space="preserve"><value>Reproduce el inicio de cada pista</value></data>
@@ -423,6 +418,7 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="RipDiscNumberRequired" xml:space="preserve"><value>Escribe el número de disco, del 1 al {0}.</value></data>
   <data name="RipNoSpace" xml:space="preserve"><value>No hay espacio libre suficiente: hacen falta {0} y hay {1}.</value></data>
   <data name="RipNoTempSpace" xml:space="preserve"><value>No hay espacio libre suficiente para el audio temporal en {2}: hacen falta {0} y hay {1}.</value></data>
+  <data name="RipFolderNotWritable" xml:space="preserve"><value>No se puede escribir en la carpeta del álbum: {0}</value></data>
   <data name="RipFolderInvalid" xml:space="preserve"><value>La carpeta base no es válida o su ruta es demasiado larga.</value></data>
   <data name="RipFailed" xml:space="preserve"><value>El ripeo falló: {0}</value></data>
   <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>

@@ -371,14 +371,9 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="ColStart" xml:space="preserve"><value>Start</value></data>
   <data name="ModeSelectorTip" xml:space="preserve"><value>Burn a project, play the disc in the drive or rip it</value></data>
   <data name="PlayPreviousTip" xml:space="preserve"><value>Previous track (Ctrl+Left)</value></data>
-  <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
   <data name="PlayBackTip" xml:space="preserve"><value>Back 5 s</value></data>
-  <data name="PlayPlay" xml:space="preserve"><value>▶</value></data>
-  <data name="PlayPause" xml:space="preserve"><value>❚❚</value></data>
   <data name="PlayPlayPauseTip" xml:space="preserve"><value>Play / pause (Space)</value></data>
-  <data name="PlayStop" xml:space="preserve"><value>■</value></data>
   <data name="PlayStopTip" xml:space="preserve"><value>Stop</value></data>
-  <data name="PlayForward" xml:space="preserve"><value>▶▶</value></data>
   <data name="PlayForwardTip" xml:space="preserve"><value>Forward 5 s</value></data>
   <data name="PlayNextTip" xml:space="preserve"><value>Next track (Ctrl+Right)</value></data>
   <data name="PlayIntroScanTip" xml:space="preserve"><value>Plays the start of each track</value></data>
@@ -423,6 +418,7 @@ Opening it connects to them with your Windows sign-in. Open it only if you trust
   <data name="RipDiscNumberRequired" xml:space="preserve"><value>Enter the disc number, from 1 to {0}.</value></data>
   <data name="RipNoSpace" xml:space="preserve"><value>Not enough free space: {0} needed, {1} free.</value></data>
   <data name="RipNoTempSpace" xml:space="preserve"><value>Not enough free space for the temporary audio in {2}: {0} needed, {1} free.</value></data>
+  <data name="RipFolderNotWritable" xml:space="preserve"><value>The album folder cannot be written: {0}</value></data>
   <data name="RipFolderInvalid" xml:space="preserve"><value>The base folder is not valid or its path is too long.</value></data>
   <data name="RipFailed" xml:space="preserve"><value>Rip failed: {0}</value></data>
   <data name="ModeRip" xml:space="preserve"><value>Rip</value></data>

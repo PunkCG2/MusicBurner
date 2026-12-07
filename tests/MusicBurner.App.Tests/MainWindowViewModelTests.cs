@@ -360,6 +360,25 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Close_waits_for_a_running_file_operation()
+    {
+        var vm = await CreateWithPlayerAsync();
+        vm.HasFileOperation.Should().BeFalse();
+        vm.WhenFileOperationsDoneAsync().IsCompleted.Should().BeTrue("nothing runs");
+
+        var release = new TaskCompletionSource();
+        var op = vm.RunBusyAsync(() => release.Task);
+        vm.HasFileOperation.Should().BeTrue();
+        var done = vm.WhenFileOperationsDoneAsync();
+        done.IsCompleted.Should().BeFalse("Save tags is still writing");
+
+        release.SetResult();
+        await op;
+        await done.WaitAsync(TimeSpan.FromSeconds(5));
+        vm.HasFileOperation.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Switch_to_play_and_back_keeps_project()
     {
         var vm = await CreateWithPlayerAsync();

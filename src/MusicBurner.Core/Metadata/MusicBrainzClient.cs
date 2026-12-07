@@ -47,6 +47,13 @@ public sealed partial class MusicBrainzClient(HttpClient http, string appVersion
     private long? _lastRequest;
 
     /// <summary>
+    /// Handler for the one <see cref="HttpClient"/> shared by MusicBrainz and the Cover Art Archive. No cookie jar: they
+    /// need none, and nothing is kept between requests. No automatic redirects: <see cref="CoverArtClient"/> follows the
+    /// archive's redirects itself (at most 5, never to plain HTTP), and MusicBrainz's fixed HTTPS URLs do not redirect.
+    /// </summary>
+    public static SocketsHttpHandler CreateHandler() => new() { UseCookies = false, AllowAutoRedirect = false };
+
+    /// <summary>
     /// The one place the <c>User-Agent</c> is built. No contact on purpose (design §6.4): when the project has a public
     /// URL, it is added here as <c>MusicBurner/&lt;version&gt; ( &lt;url&gt; )</c>. Build metadata (the
     /// <c>+&lt;commit&gt;</c> suffix of the informational version) is dropped: MusicBrainz only gets the version.

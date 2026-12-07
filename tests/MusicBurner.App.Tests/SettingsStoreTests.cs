@@ -112,6 +112,20 @@ public sealed class SettingsStoreTests : IDisposable
     }
 
     [Fact]
+    public void Load_NullDriveLists_BecomeEmpty()
+    {
+        var store = new SettingsStore(_exeDir, _appData);
+        File.WriteAllText(store.PortablePath,
+            """{ "TestWriteNotHonoredDrives": null, "TestWriteConfirmedDrives": null, "ReadOffsets": null }""");
+
+        var s = store.Load();
+
+        s.TestWriteNotHonoredDrives.Should().NotBeNull().And.BeEmpty();
+        s.TestWriteConfirmedDrives.Should().NotBeNull().And.BeEmpty();
+        s.ReadOffsets.Should().NotBeNull().And.BeEmpty();
+    }
+
+    [Fact]
     public void Settings_clamp_player_seconds()
     {
         var store = new SettingsStore(_exeDir, _appData);
@@ -155,13 +169,13 @@ public sealed class SettingsStoreTests : IDisposable
         var defaults = new AppSettings(CultureInfo.InvariantCulture);
         defaults.RipFolder.Should().BeNull();
         defaults.RipFormat.Should().Be(RipFormat.Flac);
-        defaults.FlacLevel.Should().Be(8);
-        defaults.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        defaults.FlacLevel.Should().Be(4);
+        defaults.Mp3Mode.Should().Be(Mp3Mode.Cbr);
         defaults.Mp3VbrQuality.Should().Be(0);
-        defaults.Mp3CbrKbps.Should().Be(320);
+        defaults.Mp3CbrKbps.Should().Be(192);
         defaults.ReadOffsets.Should().BeEmpty();
         defaults.MusicBrainzLookup.Should().BeTrue();
-        defaults.Encode.Should().Be(new EncodeSettings(RipFormat.Flac, 8, Mp3Mode.Vbr, 0, 320));
+        defaults.Encode.Should().Be(new EncodeSettings(RipFormat.Flac, 4, Mp3Mode.Cbr, 0, 192));
         defaults.ReadOffsetFor("HL-DT-ST|DVDRAM GU90N").Should().Be(0);
 
         var store = new SettingsStore(_exeDir, _appData);
@@ -194,10 +208,10 @@ public sealed class SettingsStoreTests : IDisposable
         old.Copies.Should().Be(2);
         old.RipFolder.Should().BeNull();
         old.RipFormat.Should().Be(RipFormat.Flac);
-        old.FlacLevel.Should().Be(8);
-        old.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        old.FlacLevel.Should().Be(4);
+        old.Mp3Mode.Should().Be(Mp3Mode.Cbr);
         old.Mp3VbrQuality.Should().Be(0);
-        old.Mp3CbrKbps.Should().Be(320);
+        old.Mp3CbrKbps.Should().Be(192);
         old.ReadOffsets.Should().BeEmpty();
         old.MusicBrainzLookup.Should().BeTrue();
     }
@@ -214,9 +228,9 @@ public sealed class SettingsStoreTests : IDisposable
         s.RipFolder.Should().BeNull();
         s.RipFormat.Should().Be(RipFormat.Flac);
         s.FlacLevel.Should().Be(8);
-        s.Mp3Mode.Should().Be(Mp3Mode.Vbr);
+        s.Mp3Mode.Should().Be(Mp3Mode.Cbr);
         s.Mp3VbrQuality.Should().Be(0);
-        s.Mp3CbrKbps.Should().Be(320);
+        s.Mp3CbrKbps.Should().Be(192);
         s.ReadOffsets.Should().Equal(new Dictionary<string, int> { ["A|B"] = 3000, ["C|D"] = -3000 });
         s.Encode.Validated().Should().NotBeNull();
     }

@@ -278,9 +278,22 @@ public sealed class BusyGateAndWatcherTests : IDisposable
     {
         var inq = new byte[36];
         System.Text.Encoding.ASCII.GetBytes("HL-DT-STDVD+-RW GU90N   A1C2").CopyTo(inq, 8);
-        DriveFlags.FromInquiry(inq).Should().Be("HL-DT-ST|DVD+-RW GU90N|A1C2");
-        DriveFlags.FromInquiry(new byte[36]).Should().BeNull();
-        DriveFlags.FromInquiry([]).Should().BeNull();
+        DriveIdentity.Parse(inq)!.FullKey.Should().Be("HL-DT-ST|DVD+-RW GU90N|A1C2");
+        DriveIdentity.Parse(new byte[36]).Should().BeNull();
+        DriveIdentity.Parse([]).Should().BeNull();
+    }
+
+    [Fact]
+    public void DriveFlags_ModelKey_SharedByEveryFirmware_ImapiIdUntilKnown()
+    {
+        var flags = new DriveFlags(new AppSettings());
+        var drive = new DriveId("imapi-1", "GU90N (F:)");
+
+        flags.ModelKeyOf(drive).Should().Be("id:imapi-1");
+        flags.Learn(drive, new DriveIdentity("HL-DT-ST", "DVD+-RW GU90N", "A1C2"));
+
+        flags.ModelKeyOf(drive).Should().Be("HL-DT-ST|DVD+-RW GU90N");
+        flags.IdentityOf(drive).Should().Be("HL-DT-ST|DVD+-RW GU90N|A1C2");
     }
 
     // ---------------------------------------------------------------- fakes

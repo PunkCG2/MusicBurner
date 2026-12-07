@@ -47,8 +47,8 @@ public sealed class RipEngine(Func<IMmcTransport> open, IAudioEncoderFactory enc
             inquiry = [];
         }
 
-        var (drive, firmware, key) = DriveIdentity(inquiry);
-        return new RipDiscInfo(toc, drive, firmware, key);
+        var id = DriveIdentity.Parse(inquiry);
+        return new RipDiscInfo(toc, id?.Name ?? "", id?.Revision ?? "", id?.ModelKey ?? "");
     }, ct);
 
     /// <inheritdoc />
@@ -104,23 +104,6 @@ public sealed class RipEngine(Func<IMmcTransport> open, IAudioEncoderFactory enc
             // The drive refused (e.g. removal prevented by another app), as in the player.
         }
     });
-
-    /// <summary>
-    /// Drive name ("vendor product"), firmware (revision) and key (<c>vendor|product</c>) from INQUIRY data: bytes 8–15
-    /// vendor, 16–31 product, 32–35 revision, ASCII, trimmed of spaces and NULs. Missing bytes give empty fields.
-    /// </summary>
-    internal static (string Drive, string Firmware, string Key) DriveIdentity(ReadOnlySpan<byte> inquiry)
-    {
-        static string Field(ReadOnlySpan<byte> d, int from, int len) =>
-            d.Length < from + len ? "" : Encoding.ASCII.GetString(d.Slice(from, len)).Trim('\0', ' ');
-
-        var vendor = Field(inquiry, 8, 8);
-        var product = Field(inquiry, 16, 16);
-        var revision = Field(inquiry, 32, 4);
-        var drive = string.Join(' ', new[] { vendor, product }.Where(s => s.Length > 0));
-        var key = vendor.Length + product.Length == 0 ? "" : $"{vendor}|{product}";
-        return (drive, revision, key);
-    }
 
     private static DiscToc ReadToc(MmcDevice dev, CancellationToken ct)
     {

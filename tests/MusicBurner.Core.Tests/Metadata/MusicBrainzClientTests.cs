@@ -378,6 +378,25 @@ public class MusicBrainzClientTests
     }
 
     [Fact]
+    public async Task Cover_gives_up_after_five_redirects()
+    {
+        var (client, handler, time) = Create(_ => Redirect("https://archive.org/loop.jpg"));
+
+        (await Pump(time, client.GetFrontCoverAsync(ReleaseId, CancellationToken.None))).Should().BeNull();
+        handler.Requests.Should().HaveCount(6, "the first request and 5 redirects");
+    }
+
+    [Fact]
+    public void Shared_handler_follows_no_redirects_and_keeps_no_cookies()
+    {
+        // The cover client's own loop (5 hops, HTTPS only) only runs when the handler does not follow redirects itself.
+        using var handler = MusicBrainzClient.CreateHandler();
+
+        handler.AllowAutoRedirect.Should().BeFalse();
+        handler.UseCookies.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Cover_errors_are_null()
     {
         var (net, _, netTime) = Create((_, _) => throw new HttpRequestException("offline"));

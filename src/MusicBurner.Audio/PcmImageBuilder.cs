@@ -4,6 +4,7 @@ using Microsoft.Win32.SafeHandles;
 using MusicBurner.Audio.Loudness;
 using MusicBurner.Core.Layout;
 using MusicBurner.Core.Model;
+using MusicBurner.Core.IO;
 
 namespace MusicBurner.Audio;
 
@@ -77,9 +78,9 @@ public static class PcmImageBuilder
             RandomAccess.SetLength(handle, bytes); // Zero filled: every gap is digital silence.
 
             var progress = new ProgressTracker(pr, p.Tracks.Sum(t => t.SourceFrames) * (o.Mode == ReplayGainMode.Off ? 1 : 2));
-            var gains = ComputeGainsDb(p, o.Mode, progress, ct);
+            var gains = ComputeGainsDb(p, o.Mode, progress, ct, out var formats);
             var writer = new ImageWriter(handle);
-            foreach (var group in PlanGroups(p, l, gains))
+            foreach (var group in PlanGroups(p, l, gains, formats ?? ReadFormats(p, ct)))
             {
                 RenderGroup(p, group, writer, progress, ct);
             }
@@ -91,7 +92,7 @@ public static class PcmImageBuilder
         catch
         {
             handle.Dispose();
-            FilePcmImage.TryDelete(path);
+            QuietFile.TryDelete(path);
             throw;
         }
     }
@@ -119,51 +120,34 @@ public static class PcmImageBuilder
 
     private static void CheckFreeSpace(string tempDir, long bytes)
     {
-        if (AvailableBytes(tempDir) is { } available && available < bytes)
+        if (DiskSpace.AvailableBytes(tempDir) is { } available && available < bytes)
         {
             throw new InsufficientDiskSpaceException(tempDir, bytes, available);
         }
     }
 
-    /// <summary>
-    /// Free bytes on the drive of <paramref name="directory"/>'s path root (drive letter on Windows,
-    /// "/" on Unix). Null for UNC paths or when unknown: the writes will then report a full disk.
-    /// Folder mount points are not resolved.
-    /// </summary>
-    internal static long? AvailableBytes(string directory)
-    {
-        try
-        {
-            var root = Path.GetPathRoot(Path.GetFullPath(directory));
-            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal) || root.StartsWith("//", StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            return new DriveInfo(root).AvailableFreeSpace;
-        }
-        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
-    }
-
     // ---------------------------------------------------------------- ReplayGain
 
-    private static unsafe double[] ComputeGainsDb(BurnProject p, ReplayGainMode mode, ProgressTracker progress, CancellationToken ct)
+    // With ReplayGain every track is decoded here: its format is kept (formats) so the grouping does not open it again.
+    private static unsafe double[] ComputeGainsDb(BurnProject p, ReplayGainMode mode, ProgressTracker progress,
+                                                  CancellationToken ct, out SourceFormat[]? formats)
     {
         var n = p.Tracks.Count;
         var gains = new double[n];
+        formats = null;
         if (mode == ReplayGainMode.Off || n == 0)
         {
             return gains;
         }
+
+        var seen = new SourceFormat[n];
 
         var meters = new R128Meter[n];
         var tagGains = new double?[n];
         for (var i = 0; i < n; i++)
         {
             using var decoder = TrackDecoder.Open(p.Tracks[i].SourcePath);
+            seen[i] = decoder.Format;
             using var converter = new FloatConverter(decoder);
             var meter = new R128Meter(AudioProbe.CdSampleRate);
             while (decoder.ReadFrame())
@@ -187,6 +171,7 @@ public static class PcmImageBuilder
             }
         }
 
+        formats = seen;
         if (mode == ReplayGainMode.Album)
         {
             var albumGain = ReplayGainCalculator.GainDb(
@@ -210,7 +195,40 @@ public static class PcmImageBuilder
     private sealed record Group(int First, int Count, SourceFormat Format, bool BitExact, long StartFrame,
                                 long[] TrackEnds, float[] LinearGains);
 
-    private static List<Group> PlanGroups(BurnProject p, DiscLayout l, double[] gainsDb)
+    /// <summary>
+    /// Format of every source, read from the file headers (no decoding), <see cref="FormatReadDegree"/> files at a time.
+    /// A source that cannot be opened throws as it would one by one: the first such track in disc order.
+    /// </summary>
+    private static SourceFormat[] ReadFormats(BurnProject p, CancellationToken ct)
+    {
+        var n = p.Tracks.Count;
+        var formats = new SourceFormat[n];
+        var errors = new Exception?[n];
+        Parallel.For(0, n, new ParallelOptions { MaxDegreeOfParallelism = FormatReadDegree, CancellationToken = ct }, i =>
+        {
+            try
+            {
+                using var decoder = TrackDecoder.Open(p.Tracks[i].SourcePath);
+                formats[i] = decoder.Format;
+            }
+            catch (Exception ex)
+            {
+                errors[i] = ex;
+            }
+        });
+
+        if (errors.FirstOrDefault(e => e is not null) is { } first)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(first);
+        }
+
+        return formats;
+    }
+
+    /// <summary>Sources opened at once by <see cref="ReadFormats"/>: one per core, at most 4 (a hard disk would seek).</summary>
+    private static int FormatReadDegree => Math.Clamp(Environment.ProcessorCount, 1, 4);
+
+    private static List<Group> PlanGroups(BurnProject p, DiscLayout l, double[] gainsDb, SourceFormat[] formats)
     {
         var groups = new List<Group>();
         var start = 0;
@@ -218,12 +236,7 @@ public static class PcmImageBuilder
         var bitExact = false;
         for (var i = 0; i < p.Tracks.Count; i++)
         {
-            SourceFormat f;
-            using (var decoder = TrackDecoder.Open(p.Tracks[i].SourcePath))
-            {
-                f = decoder.Format;
-            }
-
+            var f = formats[i];
             var exact = f.IsCdNative && gainsDb[i] == 0.0;
             var joins = i > 0
                 && p.Tracks[i].PauseBeforeSectors == 0

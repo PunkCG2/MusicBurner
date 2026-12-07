@@ -86,9 +86,6 @@ public sealed class ImapiDriveWatcher : IDriveWatcher, IDisposable
     /// <summary>True when IMAPI2 events are subscribed.</summary>
     public bool UsesEvents => _connectionPoint is not null;
 
-    /// <summary>True when Windows' device notification is registered; false when polling.</summary>
-    public bool UsesDeviceNotification => _notifier is not null;
-
     /// <inheritdoc />
     public IMmcTransport Open(DriveId id)
     {

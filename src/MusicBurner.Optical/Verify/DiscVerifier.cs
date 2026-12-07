@@ -7,6 +7,7 @@ using MusicBurner.Core.CdText;
 using MusicBurner.Core.Layout;
 using MusicBurner.Core.Model;
 using MusicBurner.Optical.Mmc;
+using MusicBurner.Optical.Play;
 using MusicBurner.Optical.Read;
 
 namespace MusicBurner.Optical.Verify;
@@ -256,33 +257,15 @@ public sealed class DiscVerifier : IDiscVerifier
             return false;
         }
 
-        var end = Math.Min(BinaryPrimitives.ReadUInt16BigEndian(toc) + 2, toc.Length);
-        var starts = new Dictionary<int, long>();
-        long? leadOut = null;
-        for (var o = 4; o + 8 <= end; o += 8)
-        {
-            var control = toc[o + 1] & 0x0F;
-            var number = toc[o + 2];
-            var lba = BinaryPrimitives.ReadInt32BigEndian(toc.AsSpan(o + 4));
-            if (number == 0xAA)
-            {
-                leadOut = lba;
-            }
-            else if ((control & 0x04) != 0)
-            {
-                return false; // data track
-            }
-            else
-            {
-                starts[number] = lba;
-            }
-        }
-
+        // The disc matches the layout: same first and last numbers (header), only audio tracks, each starting at its
+        // index 1, and the same lead-out (Parse gives 0 when the reply has none, never a valid layout lead-out).
+        var disc = DiscToc.Parse(toc);
         return toc[2] == layout.Tracks[0].Number
             && toc[3] == layout.Tracks[^1].Number
-            && starts.Count == layout.Tracks.Count
-            && layout.Tracks.All(tr => starts.TryGetValue(tr.Number, out var s) && s == tr.Index1Lba)
-            && leadOut == layout.LeadOutLba;
+            && disc.Tracks.Count == layout.Tracks.Count
+            && disc.Tracks.All(t => t.IsAudio)
+            && layout.Tracks.All(tr => disc.Tracks.Any(t => t.Number == tr.Number && t.StartLba == tr.Index1Lba))
+            && disc.LeadOutLba == layout.LeadOutLba;
     }
 
     /// <summary>Most READ TOC format 5 sent by the CD-Text check (<see cref="CdTextCheck.Reads"/>).</summary>

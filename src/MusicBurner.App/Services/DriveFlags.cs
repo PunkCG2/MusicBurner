@@ -18,7 +18,7 @@ namespace MusicBurner.App.Services;
 /// </summary>
 public sealed class DriveFlags(AppSettings settings, Action? save = null)
 {
-    private readonly ConcurrentDictionary<string, string> _identities = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DriveIdentity> _identities = new(StringComparer.Ordinal);
 
     /// <summary>Raised after a flag changed.</summary>
     public event EventHandler? Changed;
@@ -27,31 +27,23 @@ public sealed class DriveFlags(AppSettings settings, Action? save = null)
     public bool Knows(DriveId drive) => _identities.ContainsKey(drive.Id);
 
     /// <summary>Records the identity of <paramref name="drive"/> (thread-safe).</summary>
-    public void Learn(DriveId drive, string identity)
+    public void Learn(DriveId drive, DriveIdentity identity)
     {
         if (_identities.TryAdd(drive.Id, identity)) Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Reads the identity with INQUIRY (vendor|product|revision), or null when the drive reports none.</summary>
-    public static string? ReadIdentity(IMmcTransport t)
-    {
-        var inq = new MmcDevice(t).Inquiry();
-        return FromInquiry(inq);
-    }
-
-    /// <summary>Identity from INQUIRY data: bytes 8–15 vendor, 16–31 product, 32–35 revision; null when all blank.</summary>
-    public static string? FromInquiry(ReadOnlySpan<byte> inq)
-    {
-        static string Field(ReadOnlySpan<byte> d, int from, int len) =>
-            d.Length < from + len ? "" : Encoding.ASCII.GetString(d.Slice(from, len)).Trim('\0', ' ');
-        var vendor = Field(inq, 8, 8);
-        var product = Field(inq, 16, 16);
-        var revision = Field(inq, 32, 4);
-        return vendor.Length + product.Length + revision.Length == 0 ? null : $"{vendor}|{product}|{revision}";
-    }
+    /// <summary>Reads the identity with INQUIRY, or null when the drive reports none.</summary>
+    public static DriveIdentity? ReadIdentity(IMmcTransport t) => DriveIdentity.Parse(new MmcDevice(t).Inquiry());
 
     /// <summary>Key under which <paramref name="drive"/> is stored.</summary>
-    public string IdentityOf(DriveId drive) => _identities.TryGetValue(drive.Id, out var i) ? i : "id:" + drive.Id;
+    public string IdentityOf(DriveId drive) => _identities.TryGetValue(drive.Id, out var i) ? i.FullKey : "id:" + drive.Id;
+
+    /// <summary>
+    /// Key of <paramref name="drive"/>'s model (<see cref="DriveIdentity.ModelKey"/>, <c>vendor|product</c>): the read
+    /// offset is saved under it, shared by every firmware. The IMAPI id while the identity is unknown.
+    /// </summary>
+    public string ModelKeyOf(DriveId drive) =>
+        _identities.TryGetValue(drive.Id, out var i) && i.ModelKey.Length > 0 ? i.ModelKey : "id:" + drive.Id;
 
     /// <summary>The simulation may be offered for <paramref name="drive"/> (null: no drive, nothing to hide).</summary>
     public bool TestWriteAvailable(DriveId? drive) =>

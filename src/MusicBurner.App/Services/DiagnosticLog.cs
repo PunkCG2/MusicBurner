@@ -44,22 +44,25 @@ public static class DiagnosticLog
     public static void Enable()
     {
         if (_writer is not null) return;
+        TextWriterTraceListener? listener = null;
         try
         {
             var dir = AppDataPaths.Logs;
             Directory.CreateDirectory(dir);
             Prune(dir, DateTime.Now);
             var writer = new RollingLogWriter(dir, () => DateTime.Now, MaxFileBytes);
-            Trace.Listeners.Add(new TextWriterTraceListener(writer)
+            listener = new TextWriterTraceListener(writer)
             {
                 TraceOutputOptions = TraceOptions.DateTime | TraceOptions.ThreadId,
-            });
+            };
+            Trace.Listeners.Add(listener);
             Trace.AutoFlush = true;
             _writer = writer;
             Trace.TraceInformation($"MusicBurner diagnostic log started (pid {Environment.ProcessId}). It may contain file paths.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            if (listener is not null) Trace.Listeners.Remove(listener); // A half-set-up listener must not stay.
             _writer = null;
         }
     }
@@ -123,17 +126,50 @@ public sealed class RollingLogWriter : TextWriter
         {
             var bytes = Encoding.UTF8.GetByteCount(value);
             var now = _clock();
-            if (_current is null || now.Date != _day || (_length > 0 && _length + bytes > _maxBytes)) Open(now, bytes);
-            _current!.Write(value);
-            _current.Flush();
-            _length += bytes;
+            try
+            {
+                if (_current is null || now.Date != _day || (_length > 0 && _length + bytes > _maxBytes)) Open(now, bytes);
+                _current!.Write(value);
+                _current.Flush();
+                _length += bytes;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                // Trace does not catch listener errors: a log write must never throw into the app (disk full, folder
+                // gone). The line is dropped and the next write opens the file again.
+                DropCurrent();
+            }
         }
     }
 
     /// <inheritdoc />
     public override void Flush()
     {
-        lock (_lock) _current?.Flush();
+        lock (_lock)
+        {
+            try
+            {
+                _current?.Flush();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+            {
+                DropCurrent();
+            }
+        }
+    }
+
+    // Under _lock: forgets the current file; disposing a writer whose stream already failed may throw again.
+    private void DropCurrent()
+    {
+        var current = _current;
+        _current = null;
+        try
+        {
+            current?.Dispose();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ObjectDisposedException)
+        {
+        }
     }
 
     /// <inheritdoc />
@@ -143,25 +179,26 @@ public sealed class RollingLogWriter : TextWriter
         {
             lock (_lock)
             {
-                _current?.Dispose();
-                _current = null;
+                DropCurrent();
             }
         }
 
         base.Dispose(disposing);
     }
 
+    // Shared for reading and writing: a second instance with --diag appends to the same day's file instead of failing.
     private void Open(DateTime now, long nextBytes)
     {
-        _current?.Dispose();
-        _day = now.Date;
+        DropCurrent();
         var stem = $"diag-{now:yyyyMMdd}";
         for (var n = 1; ; n++)
         {
             var path = System.IO.Path.Combine(_dir, n == 1 ? stem + ".log" : $"{stem}-{n}.log");
             var length = File.Exists(path) ? new FileInfo(path).Length : 0;
             if (length > 0 && length + nextBytes > _maxBytes) continue;
-            _current = new StreamWriter(path, append: true, new UTF8Encoding(false));
+            var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+            _current = new StreamWriter(stream, new UTF8Encoding(false));
+            _day = now.Date;
             _length = length;
             CurrentPath = path;
             return;

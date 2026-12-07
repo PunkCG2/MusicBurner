@@ -24,8 +24,8 @@ public sealed partial class RipViewModel
         nameof(LcdTitleLine), nameof(LcdEtaText),
     ];
 
-    private IReadOnlyList<Choice<RipQuality>>? _qualityChoices;
-    private RipFormat _qualityFormat;
+    private IReadOnlyList<Choice<RipQuality>>? _flacQualityChoices;
+    private IReadOnlyList<Choice<RipQuality>>? _mp3QualityChoices;
 
     // --- LCD face ---
 
@@ -197,52 +197,59 @@ public sealed partial class RipViewModel
         }
     }
 
-    /// <summary>Qualities of the chosen format: FLAC levels 0–8, or MP3 VBR V0–V9 and the CBR rates.</summary>
-    public IReadOnlyList<Choice<RipQuality>> QualityChoices
-    {
-        get
-        {
-            if (_qualityChoices is not null && _qualityFormat == Format) return _qualityChoices;
-            if (_qualityChoices is not null)
-            {
-                foreach (var c in _qualityChoices) c.Dispose();
-            }
+    /// <summary>FLAC qualities: levels 0–8. One list for the life of the model.</summary>
+    public IReadOnlyList<Choice<RipQuality>> FlacQualityChoices => _flacQualityChoices ??=
+        Enumerable.Range(0, 9)
+                  .Select(n => new Choice<RipQuality>(new RipQuality(RipFormat.Flac, Mp3Mode.Vbr, n), l => l.Format("RipFlacLevel", n)))
+                  .ToList();
 
-            _qualityFormat = Format;
-            _qualityChoices = Format == RipFormat.Flac
-                ? Enumerable.Range(0, 9)
-                            .Select(n => new Choice<RipQuality>(new RipQuality(RipFormat.Flac, Mp3Mode.Vbr, n), l => l.Format("RipFlacLevel", n)))
-                            .ToList()
-                : Enumerable.Range(0, 10)
-                            .Select(n => new Choice<RipQuality>(new RipQuality(RipFormat.Mp3, Mp3Mode.Vbr, n), l => l.Format("RipMp3Vbr", n)))
-                            .Concat(EncodeSettings.CbrBitrates.Select(k =>
-                                new Choice<RipQuality>(new RipQuality(RipFormat.Mp3, Mp3Mode.Cbr, k), l => l.Format("RipMp3Cbr", k))))
-                            .ToList();
-            return _qualityChoices;
+    /// <summary>MP3 qualities: VBR V0–V9, then the CBR rates. One list for the life of the model.</summary>
+    public IReadOnlyList<Choice<RipQuality>> Mp3QualityChoices => _mp3QualityChoices ??=
+        Enumerable.Range(0, 10)
+                  .Select(n => new Choice<RipQuality>(new RipQuality(RipFormat.Mp3, Mp3Mode.Vbr, n), l => l.Format("RipMp3Vbr", n)))
+                  .Concat(EncodeSettings.CbrBitrates.Select(k =>
+                      new Choice<RipQuality>(new RipQuality(RipFormat.Mp3, Mp3Mode.Cbr, k), l => l.Format("RipMp3Cbr", k))))
+                  .ToList();
+
+    /// <summary>Qualities of the chosen format.</summary>
+    public IReadOnlyList<Choice<RipQuality>> QualityChoices => Format == RipFormat.Flac ? FlacQualityChoices : Mp3QualityChoices;
+
+    /// <summary>
+    /// The saved FLAC level. The view keeps one quality list per format (shown by format), so switching formats never
+    /// swaps a list under a selection: a swapped list loses its selection in the view.
+    /// </summary>
+    public Choice<RipQuality>? SelectedFlacQuality
+    {
+        get => FlacQualityChoices.FirstOrDefault(c => c.Value.Value == FlacLevel);
+        set
+        {
+            if (value?.Value is { Format: RipFormat.Flac } q) FlacLevel = q.Value;
+        }
+    }
+
+    /// <summary>The saved MP3 mode and its VBR quality or CBR rate.</summary>
+    public Choice<RipQuality>? SelectedMp3Quality
+    {
+        get => Mp3QualityChoices.FirstOrDefault(c =>
+            c.Value.Mode == Mp3Mode && c.Value.Value == (Mp3Mode == Mp3Mode.Vbr ? Mp3VbrQuality : Mp3CbrKbps));
+        set
+        {
+            if (value?.Value is not { Format: RipFormat.Mp3 } q) return;
+            if (q.Mode == Mp3Mode.Vbr) Mp3VbrQuality = q.Value;
+            else Mp3CbrKbps = q.Value;
+            Mp3Mode = q.Mode;
         }
     }
 
     /// <summary>The quality of the chosen format, as saved in the settings; setting it saves it.</summary>
     public Choice<RipQuality>? SelectedQuality
     {
-        get => QualityChoices.FirstOrDefault(c => c.Value.Format switch
-        {
-            RipFormat.Flac => c.Value.Value == FlacLevel,
-            _ => c.Value.Mode == Mp3Mode && c.Value.Value == (Mp3Mode == Mp3Mode.Vbr ? Mp3VbrQuality : Mp3CbrKbps),
-        });
+        get => Format == RipFormat.Flac ? SelectedFlacQuality : SelectedMp3Quality;
         set
         {
-            // A list rebuilt for the other format clears the selection first: ignore it.
-            if (value?.Value is not { } q || q.Format != Format) return;
-            if (q.Format == RipFormat.Flac)
-            {
-                FlacLevel = q.Value;
-                return;
-            }
-
-            if (q.Mode == Mp3Mode.Vbr) Mp3VbrQuality = q.Value;
-            else Mp3CbrKbps = q.Value;
-            Mp3Mode = q.Mode;
+            if (value?.Value.Format != Format) return;
+            if (Format == RipFormat.Flac) SelectedFlacQuality = value;
+            else SelectedMp3Quality = value;
         }
     }
 
@@ -288,8 +295,11 @@ public sealed partial class RipViewModel
             case nameof(Format):
                 Raise(nameof(IsFlac), nameof(IsMp3), nameof(QualityChoices), nameof(SelectedQuality));
                 break;
-            case nameof(FlacLevel) or nameof(Mp3Mode) or nameof(Mp3VbrQuality) or nameof(Mp3CbrKbps):
-                Raise(nameof(SelectedQuality));
+            case nameof(FlacLevel):
+                Raise(nameof(SelectedQuality), nameof(SelectedFlacQuality));
+                break;
+            case nameof(Mp3Mode) or nameof(Mp3VbrQuality) or nameof(Mp3CbrKbps):
+                Raise(nameof(SelectedQuality), nameof(SelectedMp3Quality));
                 break;
         }
     }

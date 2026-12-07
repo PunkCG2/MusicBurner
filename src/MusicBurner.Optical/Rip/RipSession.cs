@@ -4,6 +4,7 @@ using MusicBurner.Optical.Mmc;
 using MusicBurner.Optical.Play;
 using MusicBurner.Optical.Read;
 using MusicBurner.Optical.Verify;
+using MusicBurner.Core.IO;
 
 namespace MusicBurner.Optical.Rip;
 
@@ -61,6 +62,34 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
     {
         ArgumentNullException.ThrowIfNull(job);
         return job.Tracks.Select(t => t.Path).Where(File.Exists).ToList();
+    }
+
+    /// <summary>
+    /// Creates the album folder(s) of <paramref name="job"/> and checks a file can be written there, before any track
+    /// is read: a read-only share, a folder without permission or a file in the way of a folder name would otherwise
+    /// fail only after the first track was read twice. Null when writable; otherwise the error message. Never throws
+    /// for those.
+    /// </summary>
+    public static string? CheckDestination(RipJob job)
+    {
+        ArgumentNullException.ThrowIfNull(job);
+        foreach (var dir in job.Tracks.Select(t => Path.GetDirectoryName(Path.GetFullPath(t.Path))!).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Directory.CreateDirectory(dir);
+                var probe = Path.Combine(dir, $".musicburner-{Guid.NewGuid():N}.tmp");
+                using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
+                {
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            {
+                return ex.Message;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>
@@ -184,7 +213,7 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
             Encode(pcm, part, job.Encode, meter, n, ct);
             pcm.Dispose();
             pcm = null;
-            DeleteQuietly(temp);
+            QuietFile.TryDelete(temp); // Best effort: the original failure matters more.
             temp = null;
 
             _tagger.Write(part, track.Tags);
@@ -196,10 +225,10 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
             pcm?.Dispose();
             if (temp is not null)
             {
-                DeleteQuietly(temp);
+                QuietFile.TryDelete(temp); // Best effort: the original failure matters more.
             }
 
-            DeleteQuietly(part);
+            QuietFile.TryDelete(part);
             meter.Report(n, RipTrackState.Cancelled, meter.LastFraction(n));
             throw;
         }
@@ -273,18 +302,6 @@ public sealed class RipSession(MmcDevice dev, IAudioEncoderFactory encoders, IRi
         catch (ArgumentOutOfRangeException ex)
         {
             return ex.Message;
-        }
-    }
-
-    private static void DeleteQuietly(string path)
-    {
-        try
-        {
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Best effort: the original failure matters more than a file left behind.
         }
     }
 

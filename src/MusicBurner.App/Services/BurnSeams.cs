@@ -43,9 +43,7 @@ public sealed class PcmImageFactory(string? tempDirectory = null) : IPcmImageFac
         try
         {
             Directory.CreateDirectory(TempDirectory);
-            var root = Path.GetPathRoot(Path.GetFullPath(TempDirectory));
-            if (string.IsNullOrEmpty(root) || root.StartsWith(@"\\", StringComparison.Ordinal)) return null;
-            return new DriveInfo(root).AvailableFreeSpace;
+            return Core.IO.DiskSpace.AvailableBytes(TempDirectory);
         }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
         {

@@ -31,19 +31,3 @@ public sealed class RipLogFolder(string exeDir, string fallbackDir)
         return SettingsStore.CanCreateFileIn(probeDir) ? portable : Path.Combine(fallbackDir, FolderName);
     }
 }
-
-/// <summary>Key under which a drive's read offset is saved: one value per drive model (CD rip design §5.4).</summary>
-public static class RipDriveKey
-{
-    /// <summary>
-    /// <c>vendor|product</c> from a <see cref="DriveFlags"/> identity (<c>vendor|product|revision</c>): every firmware
-    /// of a model shares the offset. An identity that was never read (<c>id:…</c>) is returned unchanged.
-    /// </summary>
-    public static string FromIdentity(string identity)
-    {
-        ArgumentNullException.ThrowIfNull(identity);
-        if (identity.StartsWith("id:", StringComparison.Ordinal)) return identity;
-        var last = identity.LastIndexOf('|');
-        return last > 0 && identity.IndexOf('|') < last ? identity[..last] : identity;
-    }
-}

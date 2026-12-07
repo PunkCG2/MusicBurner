@@ -34,13 +34,4 @@ public sealed class RipLogFolderTests : IDisposable
     {
         Path.GetFileName(new RipLogFolder().Resolve()).Should().Be("Rip logs");
     }
-
-    [Theory]
-    [InlineData("HL-DT-ST|DVDRAM GU90N|1.00", "HL-DT-ST|DVDRAM GU90N")]
-    [InlineData("HL-DT-ST|DVDRAM GU90N|", "HL-DT-ST|DVDRAM GU90N")]
-    [InlineData("id:{1234}", "id:{1234}")]
-    public void RipDriveKey_drops_the_firmware_revision(string identity, string key)
-    {
-        RipDriveKey.FromIdentity(identity).Should().Be(key);
-    }
 }

@@ -26,6 +26,7 @@ public sealed class RipViewModelTests : IDisposable
     private readonly string _previousLanguage = Localizer.Instance.Language;
     private readonly List<string> _diag = [];
     private Func<string, long?> _freeSpace = _ => long.MaxValue;
+    private Func<RipJob, string?> _checkDestination = _ => null;
     private int _openScopes;
     private int _scopesTaken;
     private RipViewModel? _vm;
@@ -99,7 +100,8 @@ public sealed class RipViewModelTests : IDisposable
     {
         _vm = NoUiContext.Create(() => new RipViewModel(
             _engine, _lookup, _settings, new RipLogFolder(ExeDir, Path.Combine(_root, "appdata")), SuspendMonitor,
-            Localizer.Instance, _diag.Add, new FixedTime(Now), p => _freeSpace(p), AppVersion));
+            Localizer.Instance, _diag.Add, new FixedTime(Now), p => _freeSpace(p), AppVersion,
+            checkDestination: j => _checkDestination(j)));
         return _vm;
     }
 
@@ -533,6 +535,21 @@ public sealed class RipViewModelTests : IDisposable
         vm.Message.Should().NotBeNullOrEmpty();
         vm.IsRipping.Should().BeFalse();
         _openScopes.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Unwritable_album_folder_blocks_rip_before_any_read()
+    {
+        _checkDestination = _ => "Access to the path is denied.";
+        var vm = await EnteredAsync();
+
+        await vm.RipCommand.ExecuteAsync(null);
+
+        _engine.RipCalls.Should().Be(0, "nothing is read when the files could not be written");
+        vm.Message.Should().Contain("Access to the path is denied.");
+        vm.IsRipping.Should().BeFalse();
+        _openScopes.Should().Be(0);
+        _diag.Should().Contain(m => m.Contains("not writable", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -994,6 +1011,39 @@ public sealed class RipViewModelTests : IDisposable
         vm.Folder.Should().Be(other);
         vm.QualityChoices.Should().OnlyContain(c => c.Value.Format == RipFormat.Mp3);
         vm.SelectedQuality!.Value.Should().Be(new RipQuality(RipFormat.Mp3, Mp3Mode.Cbr, 192));
+    }
+
+    [Fact]
+    public async Task Switching_format_keeps_each_formats_quality_and_its_own_list()
+    {
+        var vm = await EnteredAsync();
+        var flacList = vm.FlacQualityChoices;
+        var mp3List = vm.Mp3QualityChoices;
+        vm.SelectedFlacQuality = flacList.Single(c => c.Value.Value == 6);
+
+        vm.IsMp3 = true;
+        vm.SelectedMp3Quality!.Value.Should().Be(new RipQuality(RipFormat.Mp3, Mp3Mode.Cbr, 192), "the default");
+        vm.SelectedMp3Quality = mp3List.Single(c => c.Value is { Mode: Mp3Mode.Vbr, Value: 2 });
+
+        vm.IsFlac = true;
+        vm.SelectedQuality!.Value.Should().Be(new RipQuality(RipFormat.Flac, Mp3Mode.Vbr, 6));
+        vm.IsMp3 = true;
+        vm.SelectedQuality!.Value.Should().Be(new RipQuality(RipFormat.Mp3, Mp3Mode.Vbr, 2));
+
+        vm.FlacQualityChoices.Should().BeSameAs(flacList, "a swapped list loses its selection in the view");
+        vm.Mp3QualityChoices.Should().BeSameAs(mp3List);
+    }
+
+    [Fact]
+    public async Task A_cleared_selection_does_not_change_the_saved_quality()
+    {
+        var vm = await EnteredAsync();
+        vm.SelectedFlacQuality = null;
+        vm.SelectedMp3Quality = null;
+
+        _settings.FlacLevel.Should().Be(4);
+        _settings.Mp3CbrKbps.Should().Be(192);
+        _settings.Mp3Mode.Should().Be(Mp3Mode.Cbr);
     }
 
     [Fact]

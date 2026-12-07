@@ -173,8 +173,8 @@ public sealed class OptionsViewModelTests : IDisposable
         var f = new DriveId("f", "F: GU90N");
         var g = new DriveId("g", "G: ASUS");
         var flags = new DriveFlags(_settings);
-        flags.Learn(f, "HL-DT-ST|DVDRAM GU90N|1.00");
-        flags.Learn(g, "ASUS|BW-16D1HT|3.02");
+        flags.Learn(f, new DriveIdentity("HL-DT-ST", "DVDRAM GU90N", "1.00"));
+        flags.Learn(g, new DriveIdentity("ASUS", "BW-16D1HT", "3.02"));
         _settings.ReadOffsets["ASUS|BW-16D1HT"] = 6;
         using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher(f, g), flags);
         vm.SelectedDrive.Should().Be(f);
@@ -216,7 +216,7 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.ReadOffset = 30;
         _settings.ReadOffsets.Should().BeEmpty("no offset is stored under an unknown drive");
 
-        flags.Learn(f, "HL-DT-ST|DVDRAM GU90N|1.00");
+        flags.Learn(f, new DriveIdentity("HL-DT-ST", "DVDRAM GU90N", "1.00"));
         vm.ReadOffsetEnabled.Should().BeTrue();
         vm.ReadOffsetUnknownDrive.Should().BeFalse();
         vm.ReadOffset.Should().Be(0);
@@ -247,10 +247,10 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.RipFolder.Should().Be(Environment.GetFolderPath(Environment.SpecialFolder.MyMusic));
         vm.SelectedRipFormat!.Value.Should().Be(RipFormat.Flac);
         vm.IsFlac.Should().BeTrue();
-        vm.FlacLevel.Should().Be(8);
-        vm.SelectedMp3Mode!.Value.Should().Be(Mp3Mode.Vbr);
+        vm.FlacLevel.Should().Be(4);
+        vm.SelectedMp3Mode!.Value.Should().Be(Mp3Mode.Cbr);
         vm.Mp3VbrQuality.Should().Be(0);
-        vm.Mp3CbrKbps.Should().Be(320);
+        vm.Mp3CbrKbps.Should().Be(192);
         vm.MusicBrainzLookup.Should().BeTrue();
         vm.RipLogFolderPath.Should().Be(Path.Combine(logs, "Rip logs"));
         File.Exists(_store.PortablePath).Should().BeFalse("loading saves nothing");
@@ -258,6 +258,7 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.RipFolder = Path.Combine(_root, "rips");
         vm.SelectedRipFormat = vm.RipFormats.Single(c => c.Value == RipFormat.Mp3);
         vm.FlacLevel = 3;
+        vm.SelectedMp3Mode = vm.Mp3Modes.Single(c => c.Value == Mp3Mode.Vbr);
         vm.SelectedMp3Mode = vm.Mp3Modes.Single(c => c.Value == Mp3Mode.Cbr);
         vm.Mp3VbrQuality = 2;
         vm.Mp3CbrKbps = 256;
@@ -265,7 +266,7 @@ public sealed class OptionsViewModelTests : IDisposable
 
         vm.IsMp3.Should().BeTrue();
         vm.IsMp3Cbr.Should().BeTrue();
-        changed.Should().Be(7);
+        changed.Should().Be(8);
         var s = Reload();
         s.RipFolder.Should().Be(Path.Combine(_root, "rips"));
         s.Encode.Should().Be(new EncodeSettings(RipFormat.Mp3, 3, Mp3Mode.Cbr, 2, 256));
