@@ -47,5 +47,21 @@ public class FfmpegLoaderTests
         configuration.Should().Contain("--enable-decoder='mp3float,mp3,flac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,wmav1,wmav2,wmapro,wmalossless'");
         configuration.Should().Contain("--enable-decoder='pcm_u8,pcm_s16be,pcm_s24be,pcm_f64le,pcm_alaw,pcm_mulaw'");
         configuration.Should().Contain("--enable-demuxer='mp3,flac,wav,asf'");
+        configuration.Should().Contain("--enable-libmp3lame");
+        configuration.Should().Contain("--enable-encoder='flac,libmp3lame'");
+        configuration.Should().Contain("--enable-muxer='flac,mp3'");
+    }
+
+    [SkippableFact]
+    public unsafe void EnsureLoaded_HasRipEncoders()
+    {
+        Skip.IfNot(OperatingSystem.IsWindows(), "FFmpeg binaries are only built for win-x64 in v1.");
+
+        FfmpegLoader.EnsureLoaded();
+
+        ((nint)ffmpeg.avcodec_find_encoder_by_name("flac")).Should().NotBe(0);
+        ((nint)ffmpeg.avcodec_find_encoder_by_name("libmp3lame")).Should().NotBe(0);
+        ((nint)ffmpeg.av_guess_format("flac", null, null)).Should().NotBe(0);
+        ((nint)ffmpeg.av_guess_format("mp3", null, null)).Should().NotBe(0);
     }
 }
