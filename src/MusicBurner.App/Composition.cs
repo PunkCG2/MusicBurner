@@ -1,14 +1,18 @@
 using Microsoft.Extensions.DependencyInjection;
+using MusicBurner.Audio.Native;
+using MusicBurner.Audio.Playback;
 using MusicBurner.App.Fakes;
 using MusicBurner.App.Platform;
 using MusicBurner.App.Services;
 using MusicBurner.App.Settings;
 using MusicBurner.App.ViewModels;
+using MusicBurner.Core.Audio;
 using MusicBurner.Core.CdText;
 using MusicBurner.Core.Model;
 using MusicBurner.Optical;
 using MusicBurner.Optical.Burn;
 using MusicBurner.Optical.Mmc;
+using MusicBurner.Optical.Play;
 using MusicBurner.Optical.Verify;
 
 namespace MusicBurner.App;
@@ -57,8 +61,56 @@ public static class Composition
             sp.GetRequiredService<AppSettings>(), sp.GetRequiredService<ImportService>()));
         services.AddSingleton<LcdViewModel>();
         services.AddSingleton<ActionBarViewModel>();
+        RegisterPlayer(services, demo);
         services.AddSingleton<MainWindowViewModel>();
         return services.BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Play mode (design §5, §6): the audio output, the player engine and its view model. All three hold threads or
+    /// native resources and are disposed with the provider (reverse creation order: view model, player, output). The
+    /// view model is resolved with the window model, on the UI thread, whose context it captures.
+    /// </summary>
+    private static void RegisterPlayer(IServiceCollection services, bool demo)
+    {
+        services.AddSingleton<IAudioOutput>(_ => CreateAudioOutput());
+        services.AddSingleton<ICdPlayer>(sp =>
+        {
+            var source = sp.GetRequiredService<DriveMediaSource>();
+            var settings = sp.GetRequiredService<AppSettings>();
+            // Opened on the player's reader thread at each load: always the drive selected now. The demo drive has no
+            // disc to play (its transport accepts every command and returns nothing), so the demo player shows NO DISC.
+            Func<IMmcTransport> open = demo
+                ? () => throw new InvalidOperationException("The demo drive has no disc to play.")
+                : () => source.Drives.Open(source.Select(settings)
+                                           ?? throw new InvalidOperationException("No drive to play from."));
+            return new CdPlayer(open, sp.GetRequiredService<IAudioOutput>(),
+                                new CdPlayerOptions(settings.IntroScanSeconds, settings.AcrossChangeSeconds));
+        });
+        services.AddSingleton(sp =>
+        {
+            var monitor = sp.GetRequiredService<DriveMonitor>();
+            return new PlayerViewModel(sp.GetRequiredService<ICdPlayer>(), sp.GetRequiredService<AppSettings>(),
+                                       monitor.SuspendAsync);
+        });
+    }
+
+    /// <summary>
+    /// miniaudio output. When mbaudio cannot be loaded the output is still created: its <c>Start</c> fails, the player
+    /// stays paused and the LCD reports NO AUDIO OUTPUT; the rest of the app is unaffected.
+    /// </summary>
+    private static MiniaudioOutput CreateAudioOutput()
+    {
+        try
+        {
+            MiniaudioLoader.EnsureLoaded();
+        }
+        catch (Exception ex) when (ex is AudioBackendException or DllNotFoundException or BadImageFormatException)
+        {
+            System.Diagnostics.Trace.TraceWarning($"Audio output unavailable: {ex.Message}");
+        }
+
+        return new MiniaudioOutput();
     }
 
     private static void RegisterDemo(IServiceCollection services)

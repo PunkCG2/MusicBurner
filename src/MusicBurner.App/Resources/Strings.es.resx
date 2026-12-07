@@ -343,4 +343,44 @@ Abrirlo conecta con ellos usando tu sesión de Windows. Ábrelo solo si confías
   <data name="ReportCopyNotWritten" xml:space="preserve"><value>no completada</value></data>
   <data name="ReportCopyNotVerified" xml:space="preserve"><value>Sin verificar.</value></data>
   <data name="OptionsOpenReports" xml:space="preserve"><value>Abrir carpeta de reportes</value></data>
+  <data name="ModeBurn" xml:space="preserve"><value>Burn</value></data>
+  <data name="ModePlay" xml:space="preserve"><value>Play</value></data>
+  <data name="PlayIntroScan" xml:space="preserve"><value>Intro scan</value></data>
+  <data name="PlayAcrossChanges" xml:space="preserve"><value>Across changes</value></data>
+  <data name="LcdNotAudio" xml:space="preserve"><value>NO ES CD DE AUDIO</value></data>
+  <data name="LcdReadError" xml:space="preserve"><value>ERR LECTURA</value></data>
+  <data name="LcdSlowRead" xml:space="preserve"><value>LECTURA LENTA</value></data>
+  <data name="LcdBuf" xml:space="preserve"><value>BUF</value></data>
+  <data name="LcdNoOutput" xml:space="preserve"><value>SIN SALIDA DE AUDIO</value></data>
+  <data name="LcdAudioCdHint" xml:space="preserve"><value>CD de audio · pulsa Play</value></data>
+  <data name="PlayTrackN" xml:space="preserve"><value>Pista {0}</value></data>
+  <data name="PlayDataTrack" xml:space="preserve"><value>Datos</value></data>
+  <data name="ListenNowTitle" xml:space="preserve"><value>¿Escuchar ahora?</value></data>
+  <data name="ListenNowText" xml:space="preserve"><value>El disco está listo. ¿Quieres pasar a Play y escucharlo desde la pista 1?</value></data>
+  <data name="OptionsPlayer" xml:space="preserve"><value>Reproductor</value></data>
+  <data name="OptionsIntroSeconds" xml:space="preserve"><value>Intro scan (cada pista)</value></data>
+  <data name="OptionsAcrossSeconds" xml:space="preserve"><value>Across changes (a cada lado)</value></data>
+  <data name="LcdPlayPlaying" xml:space="preserve"><value>PLAY</value></data>
+  <data name="LcdPlayPaused" xml:space="preserve"><value>PAUSA</value></data>
+  <data name="LcdPlayStopped" xml:space="preserve"><value>STOP</value></data>
+  <data name="LcdPlayLoading" xml:space="preserve"><value>LEYENDO DISCO</value></data>
+  <data name="LcdPlayTrack" xml:space="preserve"><value>{0} · PISTA {1}</value></data>
+  <data name="LcdPlayDisc" xml:space="preserve"><value>DISCO {0}</value></data>
+  <data name="LcdPlayCdText" xml:space="preserve"><value>CD-TEXT</value></data>
+  <data name="LcdSeekTip" xml:space="preserve"><value>Pulsa o arrastra para moverte por la pista</value></data>
+  <data name="ColStart" xml:space="preserve"><value>Inicio</value></data>
+  <data name="ModeSelectorTip" xml:space="preserve"><value>Grabar un proyecto o escuchar el disco de la unidad</value></data>
+  <data name="PlayPreviousTip" xml:space="preserve"><value>Pista anterior (Ctrl+Izquierda)</value></data>
+  <data name="PlayBack" xml:space="preserve"><value>◀◀</value></data>
+  <data name="PlayBackTip" xml:space="preserve"><value>Retroceder 5 s</value></data>
+  <data name="PlayPlay" xml:space="preserve"><value>▶</value></data>
+  <data name="PlayPause" xml:space="preserve"><value>❚❚</value></data>
+  <data name="PlayPlayPauseTip" xml:space="preserve"><value>Reproducir / pausa (Espacio)</value></data>
+  <data name="PlayStop" xml:space="preserve"><value>■</value></data>
+  <data name="PlayStopTip" xml:space="preserve"><value>Detener</value></data>
+  <data name="PlayForward" xml:space="preserve"><value>▶▶</value></data>
+  <data name="PlayForwardTip" xml:space="preserve"><value>Avanzar 5 s</value></data>
+  <data name="PlayNextTip" xml:space="preserve"><value>Pista siguiente (Ctrl+Derecha)</value></data>
+  <data name="PlayIntroScanTip" xml:space="preserve"><value>Reproduce el inicio de cada pista</value></data>
+  <data name="PlayAcrossChangesTip" xml:space="preserve"><value>Reproduce cada cambio de una pista a la siguiente</value></data>
 </root>

@@ -217,6 +217,24 @@ public sealed partial class LcdViewModel : ObservableObject
     [ObservableProperty]
     private string bottomLine = "";
 
+    /// <summary>
+    /// Burn mode with a project and an audio CD in the drive: the summary line gives way to "Audio CD · press Play"
+    /// (design §5.3). Set by the window.
+    /// </summary>
+    [ObservableProperty]
+    private bool audioCdHint;
+
+    /// <summary>
+    /// Play mode model shown by the Play face (design §5.1); null when no player is wired. Set by the window. Kept here,
+    /// not read through the window's DataContext, so the LCD bindings never see a DataContext that is not set yet.
+    /// </summary>
+    [ObservableProperty]
+    private PlayerViewModel? playFace;
+
+    /// <summary>The LCD shows the Play face instead of the Burn face (Play mode). Set by the window.</summary>
+    [ObservableProperty]
+    private bool isPlayFace;
+
     /// <summary>Medium label used in the status line.</summary>
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(StatusLine))]

@@ -142,4 +142,26 @@ public sealed class OptionsViewModelTests : IDisposable
         vm.VerifyModes.Select(c => c.Label).Should().Equal("Full", "Quick (sampling)");
         File.Exists(_store.PortablePath).Should().BeFalse("opening Options must not write the file");
     }
+
+    [Fact]
+    public void Options_player_seconds_persist_and_raise_settings_changed()
+    {
+        using var vm = new OptionsViewModel(_settings, _store, new FakeDriveWatcher());
+        var changed = 0;
+        vm.SettingsChanged += (_, _) => changed++;
+        vm.IntroScanSeconds.Should().Be(10);
+        vm.AcrossChangeSeconds.Should().Be(5);
+        vm.IntroScanChoices.Should().Equal(Enumerable.Range(3, 28));
+        vm.AcrossChangeChoices.Should().Equal(Enumerable.Range(2, 14));
+
+        vm.IntroScanSeconds = 15;
+        vm.AcrossChangeSeconds = 99;
+
+        _settings.IntroScanSeconds.Should().Be(15);
+        _settings.AcrossChangeSeconds.Should().Be(15, "clamped to 2–15");
+        changed.Should().Be(2);
+        var s = Reload();
+        s.IntroScanSeconds.Should().Be(15);
+        s.AcrossChangeSeconds.Should().Be(15);
+    }
 }

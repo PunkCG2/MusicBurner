@@ -13,19 +13,41 @@
         WindowStartupLocation="CenterScreen">
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">
-    <!-- 1. LCD panel -->
+    <!-- 1. LCD panel (Burn face, or the Play face in Play mode, design §5.1) -->
     <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}" />
 
-    <!-- 2 + 3. Album header and track table (≥ 5 rows visible, grows with the window, spec §6.1). -->
-    <Grid Grid.Row="1" x:Name="TrackRegion" RowDefinitions="Auto,*" Margin="10,0">
-      <v:AlbumHeader Grid.Row="0" DataContext="{Binding Tracks}" />
-      <Border Grid.Row="1" Classes="panel" MinHeight="160" ClipToBounds="True">
-        <v:TrackTable DataContext="{Binding Tracks}" />
+    <!-- 2 + 3. Burn/Play selector above the table (locked during a burn, erase, verify or project operation), then the
+         album header and track table (≥ 5 rows visible, grows with the window, spec §6.1) or, in Play mode, the disc's
+         tracks (read-only). -->
+    <Grid Grid.Row="1" x:Name="TrackRegion" RowDefinitions="Auto,Auto,*" Margin="10,0">
+      <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6" ToolTip.Tip="{loc:Loc ModeSelectorTip}"
+                  IsEnabled="{Binding CanSwitchMode}">
+        <ToggleButton Classes="tab" Content="{loc:Loc ModeBurn}" IsChecked="{Binding IsBurnMode, Mode=OneWay}"
+                      Command="{Binding SelectModeCommand}" CommandParameter="{x:Static vm:AppMode.Burn}" />
+        <ToggleButton Classes="tab" Content="{loc:Loc ModePlay}" IsChecked="{Binding IsPlayMode, Mode=OneWay}"
+                      Command="{Binding SelectModeCommand}" CommandParameter="{x:Static vm:AppMode.Play}" />
+      </StackPanel>
+      <Grid Grid.Row="1" Grid.RowSpan="2" RowDefinitions="Auto,*" IsVisible="{Binding IsBurnMode}">
+        <v:AlbumHeader Grid.Row="0" DataContext="{Binding Tracks}" />
+        <Border Grid.Row="1" Classes="panel" MinHeight="160" ClipToBounds="True">
+          <v:TrackTable DataContext="{Binding Tracks}" />
+        </Border>
+      </Grid>
+      <Border Grid.Row="1" Grid.RowSpan="2" Classes="panel" MinHeight="160" ClipToBounds="True"
+              IsVisible="{Binding IsPlayMode}">
+        <v:PlayerTrackTable DataContext="{Binding Player}" />
       </Border>
     </Grid>
 
-    <!-- 4. Action bar -->
-    <v:ActionBar Grid.Row="2" DataContext="{Binding ActionBar}" />
+    <!-- 4. Action bar: REC tools in Burn mode, transport in Play mode -->
+    <Panel Grid.Row="2">
+      <Panel IsVisible="{Binding IsBurnMode}">
+        <v:ActionBar DataContext="{Binding ActionBar}" />
+      </Panel>
+      <Panel IsVisible="{Binding IsPlayMode}">
+        <v:PlayerBar DataContext="{Binding Player}" />
+      </Panel>
+    </Panel>
 
     <!-- 5. Bottom bar: Options, project file menu and drive status (no theme selector here, spec §6.1). -->
     <Border Grid.Row="3" Classes="footer" Padding="6,3">
