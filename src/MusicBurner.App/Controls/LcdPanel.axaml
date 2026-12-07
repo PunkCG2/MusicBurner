@@ -8,7 +8,7 @@
              x:DataType="vm:LcdViewModel">
   <!-- Red LCD (spec §6.2, hifi-v3.html). Looks the same in both themes; colors follow the LCD color option.
        Two faces share the same cell (so the LCD keeps its height): Burn (DataContext LcdViewModel) and Play
-       (design §5.1, the panel's Player). The face not shown is transparent and ignores the pointer. -->
+       (design §5.1, LcdViewModel.PlayFace). The face not shown is transparent and ignores the pointer. -->
   <UserControl.Styles>
     <Style Selector="TextBlock.lcd">
       <Setter Property="FontFamily" Value="{StaticResource LcdTextFont}" />
@@ -77,7 +77,7 @@
     </Style>
   </UserControl.Styles>
 
-  <Border Classes="face" Classes.play="{Binding #Root.IsPlayMode}"
+  <Border Classes="face" Classes.play="{Binding IsPlayFace}"
           Margin="10" CornerRadius="6" Padding="12,10,12,12"
           Background="{DynamicResource LcdBackgroundBrush}"
           BoxShadow="inset 0 2 10 0 #DD000000">
@@ -175,63 +175,66 @@
         </Panel>
       </StackPanel>
 
-      <!-- Play face: PLAY · TRACK 03, elapsed / length, state, disc length, title line and the track bar. -->
-      <StackPanel Classes="playFace" Spacing="0" x:DataType="vm:PlayerViewModel" DataContext="{Binding #Root.Player}">
-        <Grid ColumnDefinitions="*,Auto,Auto">
-          <TextBlock Grid.Column="0" Classes="lcd dim" VerticalAlignment="Center" Text="{Binding StatusText}" />
-          <TextBlock Grid.Column="1" Classes="lcd" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
-                     Foreground="{DynamicResource LcdHighlightBrush}" Text="{Binding ModeBadge}" />
-          <TextBlock Grid.Column="2" Classes="lcd dim" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
-                     Text="{Binding DiscText}" />
-        </Grid>
+      <!-- Play face: PLAY · TRACK 03, elapsed / length, state, disc length, title line and the track bar. The host
+           panel takes the PlayerViewModel from the LCD model (PlayFace); the face binds to it. -->
+      <Panel DataContext="{Binding PlayFace}">
+        <StackPanel Classes="playFace" Spacing="0" x:DataType="vm:PlayerViewModel">
+          <Grid ColumnDefinitions="*,Auto,Auto">
+            <TextBlock Grid.Column="0" Classes="lcd dim" VerticalAlignment="Center" Text="{Binding StatusText}" />
+            <TextBlock Grid.Column="1" Classes="lcd" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
+                       Foreground="{DynamicResource LcdHighlightBrush}" Text="{Binding ModeBadge}" />
+            <TextBlock Grid.Column="2" Classes="lcd dim" Margin="12,0,0,0" VerticalAlignment="Center" TextTrimming="None"
+                       Text="{Binding DiscText}" />
+          </Grid>
 
-        <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
-          <Grid>
-            <TextBlock Classes="digits ghost" Text="88:88" />
-            <TextBlock Classes="digits glow" Text="{Binding ElapsedText}">
-              <TextBlock.Effect>
-                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
-              </TextBlock.Effect>
-            </TextBlock>
+          <StackPanel Orientation="Horizontal" Margin="0,6,0,4">
+            <Grid>
+              <TextBlock Classes="digits ghost" Text="88:88" />
+              <TextBlock Classes="digits glow" Text="{Binding ElapsedText}">
+                <TextBlock.Effect>
+                  <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+                </TextBlock.Effect>
+              </TextBlock>
+            </Grid>
+            <TextBlock Classes="lcd" FontSize="25" VerticalAlignment="Center" Margin="10,0" Text="/" />
+            <Grid>
+              <TextBlock Classes="digits ghost" Text="88:88" />
+              <TextBlock Classes="digits glow" Text="{Binding LengthText}">
+                <TextBlock.Effect>
+                  <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
+                </TextBlock.Effect>
+              </TextBlock>
+            </Grid>
+            <!-- State: play triangle, pause bars or stop square. -->
+            <Path Classes="stateGlyph" Data="M0,0 L14,8 L0,16 Z" IsVisible="{Binding IsPlaying}" />
+            <Path Classes="stateGlyph" Data="M0,0 L5,0 L5,16 L0,16 Z M9,0 L14,0 L14,16 L9,16 Z" IsVisible="{Binding IsPaused}" />
+            <Path Classes="stateGlyph" Data="M0,1 L14,1 L14,15 L0,15 Z" IsVisible="{Binding IsStopped}" />
+          </StackPanel>
+
+          <Grid ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding TitleLine}"
+                       IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
+            <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding AlertText}"
+                       IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource LcdAlertBrush}" />
+            <TextBlock Grid.Column="1" Classes="lcd dim" Margin="12,0,0,0" TextTrimming="None"
+                       Text="{loc:Loc LcdPlayCdText}" IsVisible="{Binding HasCdText}" />
           </Grid>
-          <TextBlock Classes="lcd" FontSize="25" VerticalAlignment="Center" Margin="10,0" Text="/" />
-          <Grid>
-            <TextBlock Classes="digits ghost" Text="88:88" />
-            <TextBlock Classes="digits glow" Text="{Binding LengthText}">
-              <TextBlock.Effect>
-                <DropShadowEffect Color="{DynamicResource LcdGlowColor}" BlurRadius="8" OffsetX="0" OffsetY="0" Opacity="0.7" />
-              </TextBlock.Effect>
-            </TextBlock>
-          </Grid>
-          <!-- State: play triangle, pause bars or stop square. -->
-          <Path Classes="stateGlyph" Data="M0,0 L14,8 L0,16 Z" IsVisible="{Binding IsPlaying}" />
-          <Path Classes="stateGlyph" Data="M0,0 L5,0 L5,16 L0,16 Z M9,0 L14,0 L14,16 L9,16 Z" IsVisible="{Binding IsPaused}" />
-          <Path Classes="stateGlyph" Data="M0,1 L14,1 L14,15 L0,15 Z" IsVisible="{Binding IsStopped}" />
+
+          <!-- Track progress: click or drag to move within the track. -->
+          <Border Classes="seek" Margin="0,8,0,0" ToolTip.Tip="{loc:Loc LcdSeekTip}" IsEnabled="{Binding HasAudio}"
+                  PointerPressed="OnSeekPressed" PointerMoved="OnSeekMoved" PointerReleased="OnSeekReleased"
+                  PointerCaptureLost="OnSeekCaptureLost">
+            <c:LcdBar Fraction="{Binding TrackFraction}"
+                      IsInactive="{Binding !HasAudio}"
+                      TrackBrush="{DynamicResource LcdTrackBrush}"
+                      TrackBorderBrush="{DynamicResource LcdTrackBorderBrush}"
+                      FillBrush="{DynamicResource LcdFillBrush}"
+                      GlowColor="{DynamicResource LcdGlowColor}"
+                      EndLineBrush="{DynamicResource LcdHighlightBrush}" />
+          </Border>
         </StackPanel>
-
-        <Grid ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding TitleLine}"
-                     IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNullOrEmpty}}" />
-          <TextBlock Grid.Column="0" Classes="lcd" Text="{Binding AlertText}"
-                     IsVisible="{Binding AlertText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-                     Foreground="{DynamicResource LcdAlertBrush}" />
-          <TextBlock Grid.Column="1" Classes="lcd dim" Margin="12,0,0,0" TextTrimming="None"
-                     Text="{loc:Loc LcdPlayCdText}" IsVisible="{Binding HasCdText}" />
-        </Grid>
-
-        <!-- Track progress: click or drag to move within the track. -->
-        <Border Classes="seek" Margin="0,8,0,0" ToolTip.Tip="{loc:Loc LcdSeekTip}" IsEnabled="{Binding HasAudio}"
-                PointerPressed="OnSeekPressed" PointerMoved="OnSeekMoved" PointerReleased="OnSeekReleased"
-                PointerCaptureLost="OnSeekCaptureLost">
-          <c:LcdBar Fraction="{Binding TrackFraction}"
-                    IsInactive="{Binding !HasAudio}"
-                    TrackBrush="{DynamicResource LcdTrackBrush}"
-                    TrackBorderBrush="{DynamicResource LcdTrackBorderBrush}"
-                    FillBrush="{DynamicResource LcdFillBrush}"
-                    GlowColor="{DynamicResource LcdGlowColor}"
-                    EndLineBrush="{DynamicResource LcdHighlightBrush}" />
-        </Border>
-      </StackPanel>
+      </Panel>
     </Grid>
   </Border>
 </UserControl>

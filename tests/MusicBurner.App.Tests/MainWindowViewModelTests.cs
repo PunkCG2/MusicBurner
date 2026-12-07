@@ -81,6 +81,20 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task Lcd_model_carries_the_play_face()
+    {
+        var vm = await CreateWithPlayerAsync();
+        vm.Lcd.PlayFace.Should().BeSameAs(vm.Player, "the LCD binds the Play face to its own model");
+        vm.Lcd.IsPlayFace.Should().BeFalse();
+
+        await vm.SetModeAsync(AppMode.Play);
+        vm.Lcd.IsPlayFace.Should().BeTrue();
+
+        await vm.SetModeAsync(AppMode.Burn);
+        vm.Lcd.IsPlayFace.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task Cannot_switch_mode_while_burning()
     {
         var vm = await CreateWithPlayerAsync();

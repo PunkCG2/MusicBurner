@@ -50,6 +50,7 @@ public sealed partial class MainWindowViewModel : ObservableObject
         TagSaver = tagSaver;
         Reports = reports;
         Player = player;
+        lcd.PlayFace = player;
         _appliedSpeedX = settings.SpeedX;
         if (tracks is not null)
         {
@@ -200,7 +201,11 @@ public sealed partial class MainWindowViewModel : ObservableObject
         RefreshLcd();
     }
 
-    partial void OnModeChanged(AppMode value) => Lcd.AudioCdHint = ShowAudioCdHint;
+    partial void OnModeChanged(AppMode value)
+    {
+        Lcd.AudioCdHint = ShowAudioCdHint;
+        Lcd.IsPlayFace = value == AppMode.Play;
+    }
 
     /// <summary>Drive the player was loaded from (Play mode); a different selected drive reloads the player.</summary>
     private DriveId? _playerDrive;

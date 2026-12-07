@@ -8,18 +8,10 @@ namespace MusicBurner.App.Controls;
 
 /// <summary>
 /// LCD panel view (spec §6.2). DataContext: <see cref="ViewModels.LcdViewModel"/> (Burn face). In Play mode
-/// (<see cref="IsPlayMode"/>) it shows the Play face over <see cref="Player"/> (design §5.1).
+/// (<see cref="LcdViewModel.IsPlayFace"/>) it shows the Play face over <see cref="LcdViewModel.PlayFace"/> (design §5.1).
 /// </summary>
 public partial class LcdPanel : UserControl
 {
-    /// <summary>Play mode model shown by the Play face.</summary>
-    public static readonly StyledProperty<PlayerViewModel?> PlayerProperty =
-        AvaloniaProperty.Register<LcdPanel, PlayerViewModel?>(nameof(Player));
-
-    /// <summary>Shows the Play face instead of the Burn face.</summary>
-    public static readonly StyledProperty<bool> IsPlayModeProperty =
-        AvaloniaProperty.Register<LcdPanel, bool>(nameof(IsPlayMode));
-
     // A drag on the track bar seeks at most this often (each seek restarts the drive's read-ahead).
     private const long SeekThrottleMs = 150;
 
@@ -29,20 +21,6 @@ public partial class LcdPanel : UserControl
 
     /// <summary>Creates the panel.</summary>
     public LcdPanel() => AvaloniaXamlLoader.Load(this);
-
-    /// <summary>Play mode model shown by the Play face.</summary>
-    public PlayerViewModel? Player
-    {
-        get => GetValue(PlayerProperty);
-        set => SetValue(PlayerProperty, value);
-    }
-
-    /// <summary>Shows the Play face instead of the Burn face.</summary>
-    public bool IsPlayMode
-    {
-        get => GetValue(IsPlayModeProperty);
-        set => SetValue(IsPlayModeProperty, value);
-    }
 
     private void OnCopiesUp(object? sender, TappedEventArgs e) => (DataContext as LcdViewModel)?.IncrementCopies();
 
@@ -86,7 +64,7 @@ public partial class LcdPanel : UserControl
     private void Seek(Control bar, PointerEventArgs e, bool force)
     {
         var width = bar.Bounds.Width;
-        if (Player is not { } player || width <= 0) return;
+        if ((DataContext as LcdViewModel)?.PlayFace is not { } player || width <= 0) return;
         var now = Environment.TickCount64;
         if (!force && now - _lastSeek < SeekThrottleMs)
         {

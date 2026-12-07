@@ -14,9 +14,7 @@
   <!-- Native OS title bar (spec §6.1). Min height fits LCD + album header + 5 track rows + both bars. -->
   <Grid RowDefinitions="Auto,*,Auto,Auto">
     <!-- 1. LCD panel (Burn face, or the Play face in Play mode, design §5.1) -->
-    <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}"
-                Player="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).Player}"
-                IsPlayMode="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).IsPlayMode}" />
+    <c:LcdPanel Grid.Row="0" DataContext="{Binding Lcd}" />
 
     <!-- 2 + 3. Burn/Play selector above the table (locked during a burn, erase, verify or project operation), then the
          album header and track table (≥ 5 rows visible, grows with the window, spec §6.1) or, in Play mode, the disc's
