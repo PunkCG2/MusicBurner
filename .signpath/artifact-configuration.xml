@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SignPath artifact configuration for the Release workflow (.github/workflows/release.yml). The workflow uploads
+     the published MusicBurner.exe as a GitHub artifact, which GitHub always delivers as a zip; SignPath signs the exe
+     inside it with Authenticode. Paste this into the project's artifact configuration in SignPath. -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="MusicBurner.exe">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

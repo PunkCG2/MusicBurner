@@ -27,7 +27,8 @@ One self-contained `MusicBurner.exe`, no installer, no administrator rights, int
 1. Get `MusicBurner.exe` from a release, or build it (below).
 2. Put it in any folder you can write to and run it. Settings are kept in `MusicBurner.settings.json` next to the exe
    (or under `%APPDATA%\MusicBurner` if that folder is read-only).
-3. Windows SmartScreen warns on first run because the exe is not signed.
+3. Windows SmartScreen warns on first run because the exe is not signed yet (see
+   [code signing](docs/CODE_SIGNING_POLICY.md)).
 
 Command line:
 
@@ -54,6 +55,12 @@ The FFmpeg (LGPL) and miniaudio DLLs are prebuilt and checked in; their reproduc
 
 Version 1.0.0, Windows only. Tested on real hardware with an HL-DT-ST GU90N USB drive. A Linux port with the same
 interface is planned; the shared projects already build and pass their tests on Linux in CI.
+
+## Code signing
+
+Once the project is accepted by the SignPath Foundation, release builds will be signed: free code signing
+provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+See the [code signing policy](docs/CODE_SIGNING_POLICY.md), with its team roles and privacy statement.
 
 ## License
 

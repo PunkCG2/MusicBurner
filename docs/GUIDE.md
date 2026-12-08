@@ -511,6 +511,21 @@ The `Release` workflow (`.github/workflows/release.yml`) does all of this on Git
   publish the draft by hand.
 - Run it by hand (Actions > Release > Run workflow): build, test and package only. The files are a workflow artifact.
 
+Code signing ([policy](CODE_SIGNING_POLICY.md)) runs in the same workflow, between publishing and packaging, once
+the repository variable `SIGNPATH_ORGANIZATION_ID` is set. Without it the exe is built unsigned, with a warning.
+The workflow uploads the exe as an artifact, SignPath signs it (artifact configuration in
+[`.signpath/artifact-configuration.xml`](../.signpath/artifact-configuration.xml)), and the signed exe replaces the
+unsigned one. A tag run uses the release signing policy, which waits up to 2 hours for an approval in SignPath and
+must give a signature Windows trusts; a manual run uses the test signing policy.
+
+| Setting | Kind | Value |
+|---|---|---|
+| `SIGNPATH_API_TOKEN` | secret | API token of a SignPath CI user that may submit to both policies |
+| `SIGNPATH_ORGANIZATION_ID` | variable | SignPath organization ID; turns signing on |
+| `SIGNPATH_PROJECT_SLUG` | variable | optional, default `MusicBurner` |
+| `SIGNPATH_RELEASE_POLICY` / `SIGNPATH_TEST_POLICY` | variable | optional, default `release-signing` / `test-signing` |
+| `SIGNPATH_ARTIFACT_CONFIGURATION_SLUG` | variable | optional, default: the project's default configuration |
+
 ### 14.2 Native libraries
 
 The DLLs are checked in under `src/MusicBurner.Audio/runtimes/win-x64/native/`. Rebuild them only when changing

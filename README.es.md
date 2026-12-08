@@ -30,7 +30,8 @@ inglés.
 1. Descarga `MusicBurner.exe` de una versión publicada o compílalo (ver abajo).
 2. Colócalo en cualquier carpeta en la que puedas escribir y ejecútalo. La configuración se guarda en
    `MusicBurner.settings.json` junto al exe (o en `%APPDATA%\MusicBurner` si esa carpeta es de solo lectura).
-3. SmartScreen de Windows avisa en el primer arranque porque el exe no está firmado.
+3. SmartScreen de Windows avisa en el primer arranque porque el exe aún no está firmado (ver
+   [firma de código](docs/CODE_SIGNING_POLICY.md), en inglés).
 
 Línea de comandos:
 
@@ -57,6 +58,13 @@ reproducibles están en [`native/`](native). La guía tiene los detalles.
 
 Versión 1.0.0, solo Windows. Probada con hardware real, una unidad USB HL-DT-ST GU90N. Está previsto un port a Linux
 con la misma interfaz; los proyectos compartidos ya compilan y pasan sus pruebas en Linux en la CI.
+
+## Firma de código
+
+Cuando la SignPath Foundation acepte el proyecto, las versiones publicadas irán firmadas: firma de código gratuita
+de [SignPath.io](https://about.signpath.io/), certificado de [SignPath Foundation](https://signpath.org/). Ver la
+[política de firma de código](docs/CODE_SIGNING_POLICY.md) (en inglés), con los roles del equipo y la declaración
+de privacidad.
 
 ## Licencia
 
