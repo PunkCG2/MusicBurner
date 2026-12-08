@@ -35,8 +35,8 @@ texts are reproduced in the appendices at the end of this file.
 | MicroCom.Runtime | 0.11.7 | MIT | https://github.com/kekekeks/MicroCom |
 | Tmds.DBus.Protocol | 0.94.1 | MIT | https://github.com/tmds/Tmds.DBus |
 | CommunityToolkit.Mvvm | 8.4.2 | MIT | https://github.com/CommunityToolkit/dotnet |
-| Microsoft.Extensions.DependencyInjection (+ .Abstractions) | 10.0.15 | MIT | https://github.com/dotnet/runtime |
-| System.IO.Hashing | 10.0.15 | MIT | https://github.com/dotnet/runtime |
+| Microsoft.Extensions.DependencyInjection (+ .Abstractions) | 11.0.0 | MIT | https://github.com/dotnet/runtime |
+| System.IO.Hashing | 11.0.0 | MIT | https://github.com/dotnet/runtime |
 | .NET runtime (self-contained) | 10.0.15 | MIT | https://github.com/dotnet/runtime |
 | Inter (font) | 4.001 | SIL OFL 1.1 | https://github.com/rsms/inter |
 | DSEG7 Classic (font) | 0.46 | SIL OFL 1.1 | https://github.com/keshikan/DSEG |
