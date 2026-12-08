@@ -697,11 +697,14 @@ public sealed class CdPlayerTests
     [Fact]
     public async Task Play_right_after_load_does_not_wait_for_cd_text_and_pause_reads_it()
     {
+        // A manual clock: on a slow machine (CI) the real one can pass the idle grace between LoadAsync and PlayTrack,
+        // and the CD-Text read would then start first.
+        var time = new ManualTime();
         var format5 = new int[1];
         using var release = new ManualResetEventSlim();
         using var started = new ManualResetEventSlim();
         using var loaded = new ManualResetEventSlim();
-        using var rig = new Rig(SlowCdTextDisc(format5, release, started));
+        using var rig = new Rig(SlowCdTextDisc(format5, release, started), time: time);
         rig.Player.CdTextLoaded += (_, _) => loaded.Set();
         try
         {
@@ -711,9 +714,16 @@ public sealed class CdPlayerTests
             rig.Output.WaitForStarts(1);
             Volatile.Read(ref format5[0]).Should().Be(0);
 
-            // Paused for longer than the grace: now the CD-Text is read (the drive is busy meanwhile).
+            // Paused for longer than the grace: now the CD-Text is read (the drive is busy meanwhile). The clock keeps
+            // moving until the read starts, as the Pause may be handled after any single step.
             rig.Player.Pause();
-            started.Wait(Timeout).Should().BeTrue();
+            var deadline = DateTime.UtcNow + Timeout;
+            while (!started.Wait(TimeSpan.FromMilliseconds(20)) && DateTime.UtcNow < deadline)
+            {
+                time.Advance(CdPlayer.CdTextIdleGrace);
+            }
+
+            started.IsSet.Should().BeTrue();
             rig.Player.CdTextPending.Should().BeTrue();
         }
         finally
