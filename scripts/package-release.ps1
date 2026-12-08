@@ -45,7 +45,8 @@ $sums = Join-Path $OutDir 'SHA256SUMS.txt'
 $lines = $exe, $zip | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_).Hash.ToLowerInvariant(), (Split-Path -Leaf $_)
 }
-[IO.File]::WriteAllLines($sums, [string[]]$lines)
+# LF line endings, also on Windows: "sha256sum -c" reads a CR as part of the file name.
+[IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"))
 
 Write-Host "Release $version packaged in ${OutDir}:"
 Get-ChildItem $OutDir | ForEach-Object { Write-Host ("  {0} ({1:N1} MB)" -f $_.Name, ($_.Length / 1MB)) }

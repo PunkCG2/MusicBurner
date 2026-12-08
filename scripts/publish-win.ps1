@@ -66,5 +66,6 @@ $sums = Join-Path $out 'SHA256SUMS.txt'
 $lines = Get-ChildItem $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLowerInvariant(), $_.Name
 }
-[IO.File]::WriteAllLines($sums, [string[]]$lines)
+# LF line endings, also on Windows: "sha256sum -c" reads a CR as part of the file name.
+[IO.File]::WriteAllText($sums, (($lines -join "`n") + "`n"))
 Write-Host "SHA-256 of the release written to $sums"
