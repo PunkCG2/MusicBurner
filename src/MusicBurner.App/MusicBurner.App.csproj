@@ -17,9 +17,9 @@
   </PropertyGroup>
 
   <PropertyGroup Label="Version">
-    <!-- Single source of truth: AssemblyVersion/FileVersion (1.0.0.0) and
-         InformationalVersion (1.0.0) are derived from it by the SDK. -->
-    <Version>1.0.0</Version>
+    <!-- Single source of truth: AssemblyVersion/FileVersion (1.0.1.0) and
+         InformationalVersion (1.0.1) are derived from it by the SDK. -->
+    <Version>1.0.1</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <Product>MusicBurner</Product>
     <AssemblyTitle>MusicBurner</AssemblyTitle>

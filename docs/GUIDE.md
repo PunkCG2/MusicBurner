@@ -1,6 +1,6 @@
 # MusicBurner — Complete guide
 
-Version 1.0.0 · Windows 10/11 x64 · GPL-3.0-or-later
+Version 1.0.1 · Windows 10/11 x64 · GPL-3.0-or-later
 
 This guide covers everything about MusicBurner: what it does, how to use each mode, its options and files, how it is
 built and tested, and what was learned on real hardware. The design documents it summarizes (in Spanish) are in

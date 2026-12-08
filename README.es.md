@@ -56,7 +56,7 @@ reproducibles están en [`native/`](native). La guía tiene los detalles.
 
 ## Estado
 
-Versión 1.0.0, solo Windows. Probada con hardware real, una unidad USB HL-DT-ST GU90N. Está previsto un port a Linux
+Versión 1.0.1, solo Windows. Probada con hardware real, una unidad USB HL-DT-ST GU90N. Está previsto un port a Linux
 con la misma interfaz; los proyectos compartidos ya compilan y pasan sus pruebas en Linux en la CI.
 
 ## Firma de código

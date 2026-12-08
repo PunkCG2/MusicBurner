@@ -53,7 +53,7 @@ The FFmpeg (LGPL) and miniaudio DLLs are prebuilt and checked in; their reproduc
 
 ## Status
 
-Version 1.0.0, Windows only. Tested on real hardware with an HL-DT-ST GU90N USB drive. A Linux port with the same
+Version 1.0.1, Windows only. Tested on real hardware with an HL-DT-ST GU90N USB drive. A Linux port with the same
 interface is planned; the shared projects already build and pass their tests on Linux in CI.
 
 ## Code signing
