@@ -499,6 +499,18 @@ together with `THIRD-PARTY-NOTICES.md` and `LICENSE.txt`, and a `SHA256SUMS.txt`
 to run while a copy from `out/` is running, and fails if the publish leaves extra files. No trimming and no Native AOT
 (incompatible with embedded native libraries and classic COM interop).
 
+`pwsh scripts/package-release.ps1` then writes the release files to `out/package/`:
+`MusicBurner-<version>-win-x64.zip` (exe, `LICENSE.txt`, `THIRD-PARTY-NOTICES.md`), the same exe alone as
+`MusicBurner-<version>-win-x64.exe`, and `SHA256SUMS.txt` for both. The version is `<Version>` in
+`MusicBurner.App.csproj`.
+
+The `Release` workflow (`.github/workflows/release.yml`) does all of this on GitHub from a clean checkout:
+
+- Push a tag `v<Version>` (for example `v1.0.1`): build, test, package, and create a **draft** GitHub release with
+  the three files and generated notes. The workflow fails if the tag does not match `<Version>`. Edit the notes and
+  publish the draft by hand.
+- Run it by hand (Actions > Release > Run workflow): build, test and package only. The files are a workflow artifact.
+
 ### 14.2 Native libraries
 
 The DLLs are checked in under `src/MusicBurner.Audio/runtimes/win-x64/native/`. Rebuild them only when changing
