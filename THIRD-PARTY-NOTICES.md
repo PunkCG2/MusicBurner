@@ -38,7 +38,7 @@ texts are reproduced in the appendices at the end of this file.
 | Microsoft.Extensions.DependencyInjection (+ .Abstractions) | 11.0.0 | MIT | https://github.com/dotnet/runtime |
 | System.IO.Hashing | 11.0.0 | MIT | https://github.com/dotnet/runtime |
 | .NET runtime (self-contained) | 10.0.15 | MIT | https://github.com/dotnet/runtime |
-| Inter (font) | 4.001 | SIL OFL 1.1 | https://github.com/rsms/inter |
+| Inter (font, Latin subset) | 4.001 | SIL OFL 1.1 | https://github.com/rsms/inter |
 | DSEG7 Classic (font) | 0.46 | SIL OFL 1.1 | https://github.com/keshikan/DSEG |
 | Share Tech Mono (font) | 1.003 | SIL OFL 1.1 | https://fonts.google.com/specimen/Share+Tech+Mono |
 
@@ -163,6 +163,7 @@ License, Version 1.1 (Appendix D). The original `OFL.txt` files are kept next to
 in `src/MusicBurner.App/Assets/Fonts/`.
 
 - **Inter**: Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
+  Embedded as a subset of the original TTFs (Latin and symbols), made by `scripts/subset-inter.ps1`.
 - **DSEG7 Classic**: Copyright (c) 2020, keshikan (https://www.keshikan.net),
   with Reserved Font Name "DSEG".
 - **Share Tech Mono**: Copyright (c) 2012, Carrois Type Design, Ralph du Carrois
