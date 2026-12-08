@@ -8,12 +8,33 @@ public class VerifySamplingTests
     private static TrackLayout Track(int n, long index0, long index1, long end) => new(n, index0, index1, end, 0, null);
 
     [Fact]
-    public void Plan_LongTrack_HeadTailAndThreeEvenlySpacedWindows()
+    public void Plan_LongTrack_HeadTailAndEvenlySpacedWindowsReachAQuarter()
     {
         // 3 min track from LBA 0 (pregap −150).
         var l = new DiscLayout([Track(1, -150, 0, 13500)], 13500, null);
 
         var plan = VerifySampling.Default.Plan(l);
+
+        // 25 % = 3375 sectors: 750 head + 750 tail + 5 windows of 375. Gap [750, 12750) minus 1875 leaves 10125 free
+        // sectors, split in 6 equal gaps.
+        plan.Should().Equal(
+            new SectorRange(0, 750),
+            new SectorRange(2437, 2812),
+            new SectorRange(4500, 4875),
+            new SectorRange(6562, 6937),
+            new SectorRange(8625, 9000),
+            new SectorRange(10687, 11062),
+            new SectorRange(12750, 13500));
+        plan.Sum(r => r.Length).Should().Be(3375, "25 % of 13500");
+        VerifySampling.TrackSectors(l).Should().Be(13500);
+    }
+
+    [Fact]
+    public void Plan_WithoutFraction_HeadTailAndThreeEvenlySpacedWindows()
+    {
+        var l = new DiscLayout([Track(1, -150, 0, 13500)], 13500, null);
+
+        var plan = new VerifySampling(Fraction: 0).Plan(l);
 
         // gap [750, 12750) minus 3 × 375 leaves 10875 free sectors, split in 4 equal gaps.
         plan.Should().Equal(
@@ -23,7 +44,22 @@ public class VerifySamplingTests
             new SectorRange(9656, 10031),
             new SectorRange(12750, 13500));
         plan.Sum(r => r.Length).Should().Be(2625, "10 s + 3 × 5 s + 10 s = 35 s");
-        VerifySampling.TrackSectors(l).Should().Be(13500);
+    }
+
+    [Theory]
+    [InlineData(13500L)]
+    [InlineData(18000L)]
+    [InlineData(25001L)]
+    [InlineData(331_000L)]
+    public void Plan_LongTrack_SamplesAtLeastAQuarterWithinTheTrack(long audioSectors)
+    {
+        var l = new DiscLayout([Track(1, -150, 0, audioSectors)], audioSectors, null);
+
+        var plan = VerifySampling.Default.Plan(l);
+
+        plan.Sum(r => r.Length).Should().Be((long)Math.Ceiling(audioSectors * 0.25));
+        plan.Should().OnlyContain(r => r.Start >= 0 && r.End <= audioSectors);
+        plan.Zip(plan.Skip(1)).Should().OnlyContain(p => p.First.End < p.Second.Start, "sorted, merged, not adjacent");
     }
 
     [Fact]
@@ -64,7 +100,7 @@ public class VerifySamplingTests
         var plan = VerifySampling.Default.Plan(l);
 
         plan.Should().Contain(new SectorRange(12750, 15400), "tail of 1, all of 2 and head of 3 are contiguous");
-        plan.Sum(r => r.Length).Should().Be(2625 + 1150 + 2625);
+        plan.Sum(r => r.Length).Should().Be(3375 + 1150 + 3375);
     }
 
     [Fact]

@@ -9,7 +9,7 @@
 //   --simulate    builds the PCM image, runs SaoBurner with TestWrite=true, then checks that the disc is still blank.
 //   --burn        real burn (TestWrite=false). Needs --i-understand-this-writes-the-disc AND typing YES at the prompt.
 //   --verify      after --burn: MediaRefresher + DiscVerifier. Alone: verifies an already burned disc against the album.
-//   --verify-quick  same as --verify, but a quick (sampling) verification: per track 10 s head/tail + 3 × 5 s windows.
+//   --verify-quick  same as --verify, but a quick (sampling) verification: per track 10 s head/tail + 5 s windows, at least 25 %.
 //
 //   --trace       logs every MMC command (opcode, LBA, length, duration, status, sense).
 //

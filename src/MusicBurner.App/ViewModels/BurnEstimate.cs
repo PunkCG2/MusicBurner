@@ -12,8 +12,8 @@ public static class BurnEstimate
     /// <summary>Read speed assumed for verification when the drive reports none (×).</summary>
     public const int VerifyReadSpeedX = 24;
 
-    /// <summary>Approximate share of the audio a quick (sampling) verification reads: 35 s per track of ~4 min.</summary>
-    public const double QuickVerifyFraction = 0.2;
+    /// <summary>Approximate share of the audio a quick (sampling) verification reads: at least 25 % of each track.</summary>
+    public const double QuickVerifyFraction = 0.25;
 
     /// <summary>Estimated time to burn <paramref name="usedSectors"/> at <paramref name="speedX"/>, plus verify if enabled.</summary>
     /// <param name="usedSectors">Program sectors.</param>
