@@ -14,11 +14,15 @@ public sealed class DiskSpaceTests : IDisposable
     public void AvailableBytes_LocalFolder_IsPositive() =>
         DiskSpace.AvailableBytes(_dir).Should().BePositive();
 
-    [Theory]
+    [SkippableTheory]
     [InlineData(@"\\server\share\folder")]
     [InlineData("//server/share/folder")]
-    public void AvailableBytes_UncPath_IsUnknown(string path) =>
+    public void AvailableBytes_UncPath_IsUnknown(string path)
+    {
+        // UNC is a Windows concept: on Unix, @"\\server\share" is a relative file name and "//server" means "/server".
+        Skip.IfNot(OperatingSystem.IsWindows(), "UNC paths exist only on Windows.");
         DiskSpace.AvailableBytes(path).Should().BeNull();
+    }
 
     [Fact]
     public void AvailableBytes_InvalidPath_IsUnknownNotThrown() =>
@@ -36,9 +40,11 @@ public sealed class DiskSpaceTests : IDisposable
         QuietFile.TryDelete(null).Should().BeNull();
     }
 
-    [Fact]
+    [SkippableFact]
     public void TryDelete_FileInUse_ReturnsTheErrorInsteadOfThrowing()
     {
+        // Unix lets a file be deleted while it is open, so there is no "in use" error to report there.
+        Skip.IfNot(OperatingSystem.IsWindows(), "Only Windows refuses to delete an open file.");
         var file = Path.Combine(_dir, "locked.tmp");
         using var held = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
 

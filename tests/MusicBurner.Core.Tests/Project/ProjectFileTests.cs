@@ -66,9 +66,11 @@ public sealed class ProjectFileTests : IDisposable
         return (p, t1, t2);
     }
 
-    [Fact]
+    [SkippableFact]
     public void Save_OverReadOnlyFile_Fails_AndLeavesNoTempFile()
     {
+        // On Unix, renaming over a read-only file is allowed (the folder's permissions decide), so the save succeeds.
+        Skip.IfNot(OperatingSystem.IsWindows(), "Only Windows refuses to replace a read-only file.");
         var (p, _, _) = Sample();
         var file = Path.Combine(_root, "locked.mbproj");
         File.WriteAllText(file, "{}");

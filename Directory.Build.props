@@ -11,6 +11,9 @@
          fails the build once a GitHub remote exists. The source revision is not embedded anyway (see
          MusicBurner.App.csproj, IncludeSourceRevisionInInformationalVersion). -->
     <EnableSourceLink>false</EnableSourceLink>
+    <!-- Older SDK feature bands (10.0.1xx, as on Linux) still read the repository through Microsoft.Build.Tasks.Git,
+         which rejects SHA-256 repositories ("Unsupported repository extension 'objectformat'"). -->
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
   </PropertyGroup>
   <PropertyGroup Label="Supply chain">
     <!-- packages.lock.json pins every package, transitive ones included, with its content hash. CI (CI=true) and
